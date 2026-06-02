@@ -144,13 +144,15 @@ Acceptance for Phase 1.b: met — pool deploys, NATS consumer registered, KEDA s
 
 These playbooks REPLACE today's Python pods.  Each one is pure YAML using existing tool kinds.
 
-- [ ] **`system/outbox_publisher`** — replaces `python -m noetl.outbox_publisher`.  Per the data-access-boundary rule, claim + mark go through the server API; only the NATS publish is a direct tool call:
+- [x] **`system/outbox_publisher.yaml`** — ✅ shipped 2026-06-02 via [noetl/ops#142](https://github.com/noetl/ops/pull/142).  Per the data-access-boundary rule, claim + mark go through the server API; only the NATS publish is a direct tool call:
   1. `tool: http POST /api/internal/outbox/claim` — server runs the SELECT FOR UPDATE SKIP LOCKED + IN_FLIGHT marking; returns the batch.
   2. `tool: nats` (iterator over batch rows) — publish JSON payload to `noetl.events.<tenant>.<org>.<eid>.<shard>`.
   3. `tool: http POST /api/internal/outbox/mark-published` — server marks the batch PUBLISHED.
-  4. (On per-row publish failure) `tool: http POST /api/internal/outbox/mark-failed` — server marks with exponential backoff.
+  4. (On per-row publish failure) `tool: http POST /api/internal/outbox/mark-failed` — server marks with exponential backoff (deferred; happy-path only in first cut).
 
-  Triggered by KEDA on `GET /api/internal/outbox/pending-count` (KEDA's HTTP scaler) OR by a NATS `system/outbox.tick` notification from a server-side LISTEN/NOTIFY bridge (TBD).
+  Triggered by KEDA on `GET /api/internal/outbox/pending-count` OR `POST /api/execute path=system/outbox_publisher` manually.  Auth via `auth: { type: bearer, credential: NOETL_INTERNAL_API_TOKEN }` — alias resolved by the worker's `load_keychain_env_allowlist` from the pod's `NOETL_INTERNAL_API_TOKEN` env (wired via [noetl/ops#143](https://github.com/noetl/ops/pull/143)).
+
+  End-to-end kind validation pending Phase 2.a.2 (server-side `system/*` path routing).
 
   **Execution flow:**
 

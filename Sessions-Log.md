@@ -14,6 +14,74 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-02 (late evening 3) — Phase 2.a.1 system/outbox_publisher playbook shipped
+
+**Agent:** Claude (continuation of same calendar-day session)
+**Repos touched:** `noetl/ops`, `noetl/ai-meta`, `noetl/ai-meta.wiki`
+
+### Headline
+
+First system playbook lands.  `system/outbox_publisher.yaml` registered in the new `playbooks/system/` namespace.  Together with the system pool deployment (Phase 1.b) and the `/api/internal/*` endpoints (Phase 1.a), the platform now has the **shape** to retire the Python outbox publisher pod — just needs two small wiring pieces to actually flip.
+
+### What landed
+
+| PR | What |
+|---|---|
+| [noetl/ops#142](https://github.com/noetl/ops/pull/142) | `playbooks/system/outbox_publisher.yaml` — claim_batch → publish_batch (NATS iterator) → mark_published.  Uses `tool: http` for the server API calls + `tool: nats` for the publish.  Auth via `auth: {type: bearer, credential: NOETL_INTERNAL_API_TOKEN}`. |
+| ai-meta@`8bf66f1` | Pointer bump for #142. |
+
+### Tracking issue + sub-tasks
+
+[noetl/ai-meta#50](https://github.com/noetl/ai-meta/issues/50) — Phase 2.a tracker with three sub-tasks:
+
+| Sub-task | PR | Status |
+|---|---|---|
+| 2.a.1 Playbook YAML | [noetl/ops#142](https://github.com/noetl/ops/pull/142) | ✅ merged |
+| 2.a.2 Server-side `system/*` routing | (TBD) | Not started |
+| 2.a.3 Bearer-token wiring (deployment env) | [noetl/ops#143](https://github.com/noetl/ops/pull/143) | Open |
+
+### Surprise: Phase 2.a.3 is configuration-only
+
+Originally estimated 2-3 hours of Rust work in `noetl/worker`.  Reality: the worker already supports `NOETL_KEYCHAIN_ENV_VARS` (comma-separated allow-list that lifts env-var values into `ctx.secrets` verbatim).  One Deployment env line + corrected `auth:` block in the playbook covers the wiring.  See [Sessions-Log 2.a.3 detail](#) ← actual entry below.
+
+### Auth flow diagram
+
+```
+K8s Secret noetl-internal-api-token
+    │ (key=token)
+    ▼
+Pod env: NOETL_INTERNAL_API_TOKEN=<token>
+       + NOETL_KEYCHAIN_ENV_VARS=NOETL_INTERNAL_API_TOKEN
+    │
+    │ load_keychain_env_allowlist() (worker startup)
+    ▼
+ctx.secrets["NOETL_INTERNAL_API_TOKEN"] = "<token>"
+    │
+    │ playbook dispatch: tool: http with
+    │   auth: { type: bearer, credential: NOETL_INTERNAL_API_TOKEN }
+    ▼
+AuthResolver.resolve_bearer() → ctx.get_secret("NOETL_INTERNAL_API_TOKEN")
+    │
+    ▼
+HTTP request: Authorization: Bearer <token>
+    │
+    │ server's /api/internal/* gate
+    ▼
+secrets.compare_digest(token, env[NOETL_INTERNAL_API_TOKEN]) → 200 OK
+```
+
+### Open from this session
+
+- [noetl/ops#143](https://github.com/noetl/ops/pull/143) Phase 2.a.3 deployment env update — awaiting merge.
+- Phase 2.a.2 server-side routing — not started.
+
+### Next session
+
+1. **Phase 2.a.2 server-side routing** — extend `pool_routing.py` so `system/*` playbook commands publish to `noetl.commands.system.<eid>`.  Two design options (path-based vs `system_*` kinds) noted in #50.
+2. **End-to-end kind validation** once #143 + 2.a.2 land: register playbook → trigger via `/api/execute` → observe system pool claim, call `/api/internal/*`, publish to NATS, status flip.
+
+---
+
 ## 2026-06-02 (late evening 2) — Phase 1.b system worker pool deployed
 
 **Agent:** Claude (continuation of same calendar-day session)
