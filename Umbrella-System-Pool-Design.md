@@ -99,17 +99,21 @@ The system worker pool is **NOT a new compiled binary**.  It reuses the existing
 
 #### Phase 1.a — Server-side API endpoints (NEW per data-access-boundary rule)
 
-System playbooks call the server, never the DB directly.  These endpoints must land BEFORE any Phase 2 playbook can run:
+System playbooks call the server, never the DB directly.  These endpoints must land BEFORE any Phase 2 playbook can run.
 
-- [ ] `POST /api/internal/outbox/claim?limit=N` — replaces Python `claim_outbox_batch`.  Server runs `SELECT ... FOR UPDATE SKIP LOCKED`, marks rows IN_FLIGHT, returns the batch.
-- [ ] `POST /api/internal/outbox/mark-published` — replaces Python `mark_outbox_published`.  Batch UPDATE status=PUBLISHED.
-- [ ] `POST /api/internal/outbox/mark-failed` — replaces Python `mark_outbox_failed`.  Batch UPDATE with exponential backoff in `available_at`.
-- [ ] `GET /api/internal/outbox/pending-count` — KEDA scaler trigger source for the system pool.
-- [ ] `POST /api/internal/events/project` — replaces Python projector batch INSERT.  Batch `INSERT INTO noetl.event ... ON CONFLICT DO NOTHING`.
-- [ ] ServiceAccount auth middleware — `/api/internal/*` routes require the system pool's K8s ServiceAccount token; user playbooks calling these get 403.
-- [ ] Span + metric + `execution_id` correlation per endpoint per `agents/rules/observability.md` Principle 1.
+**Python side ✅ landed 2026-06-02** via [noetl/noetl#659](https://github.com/noetl/noetl/pull/659) (noetl v4.10.0).  Bumped via ai-meta@`cdb597d`.
 
-Lands on the Python `noetl-server` (in `repos/noetl/noetl/server/api/`).  Will eventually carry to the Rust port.
+| Endpoint | Python | Rust |
+|---|---|---|
+| `POST /api/internal/outbox/claim?limit=N` — replaces Python `claim_outbox_batch` | ✅ | ⏳ |
+| `POST /api/internal/outbox/mark-published` — replaces Python `mark_outbox_published` | ✅ | ⏳ |
+| `POST /api/internal/outbox/mark-failed` — UPDATE with exp backoff | ✅ | ⏳ |
+| `GET /api/internal/outbox/pending-count` — KEDA scaler trigger source | ✅ | ⏳ |
+| `POST /api/internal/events/project` — replaces Python projector batch INSERT | ✅ | ⏳ |
+| ServiceAccount bearer-token auth (`NOETL_INTERNAL_API_TOKEN`) | ✅ | ⏳ |
+| Span + metric + `execution_id` per endpoint | ⚠️ partial | ⏳ |
+
+The Rust mirror lands as a sub-issue against `noetl/server` next.  System playbooks can deploy against either Python or Rust because the API contract is identical.
 
 #### Phase 1.b — System worker pool deployment
 

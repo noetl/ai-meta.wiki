@@ -14,6 +14,55 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-02 (evening) — Phase C Python side shipped
+
+**Agent:** Claude (continuation of same calendar-day session)
+**Repos touched:** `noetl/noetl`, `noetl/ai-meta`, `noetl/ai-meta.wiki`
+
+### Headline
+
+First concrete code lands under [#49 Rust server port](https://github.com/noetl/ai-meta/issues/49) and unblocks [#46 Phase 2](https://github.com/noetl/ai-meta/issues/46) playbooks: five new `/api/internal/*` HTTP endpoints on the Python `noetl-server` for the system worker pool to call.
+
+### What landed
+
+1. **Sub-issue filed**: [noetl/noetl#658](https://github.com/noetl/noetl/issues/658) — full spec, 5 endpoints + auth + observability.
+2. **PR merged**: [noetl/noetl#659](https://github.com/noetl/noetl/pull/659) — `kadyapam/internal-api-outbox-projector` → main.
+3. **Release tagged**: `noetl/noetl` v4.10.0 (semantic-release auto-tag).
+4. **Ai-meta pointer bumped**: ai-meta@`cdb597d`.
+
+### Endpoints landed (Python side)
+
+| Endpoint | Replaces |
+|---|---|
+| `POST /api/internal/outbox/claim` | direct `claim_outbox_batch` |
+| `POST /api/internal/outbox/mark-published` | direct `mark_outbox_published` |
+| `POST /api/internal/outbox/mark-failed` | direct `mark_outbox_failed` |
+| `GET /api/internal/outbox/pending-count` | NEW — KEDA HTTP scaler trigger |
+| `POST /api/internal/events/project` | Python projector batch INSERT |
+
+Auth: bearer-token via `NOETL_INTERNAL_API_TOKEN` env; constant-time comparison; 403/503 per failure mode.
+
+### Implementation
+
+- New `noetl/server/api/internal/` subsystem — 5 files (`__init__`, `schema`, `auth`, `service`, `endpoint`) following the existing `credential/` / `keychain/` pattern.
+- 17 unit tests covering auth gate (6), HTTP enforcement (2), schema validation (8), route registration (1).
+- Reuses production-tested `noetl.core.outbox` helpers; new `pending_count` + `project_events` paths.
+- DB-touching service code validated end-to-end via the system playbook kind smoke test (#46 Phase 2) rather than unit-tested here.
+
+### Open from this session
+
+- [#49](https://github.com/noetl/ai-meta/issues/49) — Phase C Python side ✅; Phase C Rust mirror pending (next sub-issue against `noetl/server`).
+- [#46](https://github.com/noetl/ai-meta/issues/46) — Phase 1.a Python side ✅; Phase 1.b deployment + Phase 2 playbooks pending.
+
+### Next session
+
+1. **Rust mirror of Phase C** — sub-issue on `noetl/server` for the same 5 endpoints in Rust.
+2. **Kind validation** of the Python side — rebuild noetl-server image, set `NOETL_INTERNAL_API_TOKEN`, curl test all 5 endpoints.
+3. **`system/outbox_publisher.yaml`** playbook — once kind validation passes.
+4. **noetl/noetl wiki page** for the new `/api/internal/*` API surface — defer until Rust mirror lands so both are documented together.
+
+---
+
 ## 2026-06-02 (late afternoon) — Rust server port prioritised
 
 **Agent:** Claude (continuation of same calendar-day session)

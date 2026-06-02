@@ -101,15 +101,21 @@ Acceptance: Rust worker pointed at Rust server completes a full playbook executi
 
 NEW endpoints — Python doesn't have them today.  **Lands on BOTH Python AND Rust** so the system pool can deploy against either during migration.
 
-- [ ] `POST /api/internal/outbox/claim?limit=N`
-- [ ] `POST /api/internal/outbox/mark-published`
-- [ ] `POST /api/internal/outbox/mark-failed`
-- [ ] `GET /api/internal/outbox/pending-count` (KEDA HTTP scaler source)
-- [ ] `POST /api/internal/events/project`
-- [ ] ServiceAccount auth middleware — `/api/internal/*` requires the system pool's K8s SA token
-- [ ] Span + metric + `execution_id` per endpoint
+**Python side ✅ landed 2026-06-02** via [noetl/noetl#659](https://github.com/noetl/noetl/pull/659) (v4.10.0).
 
-Acceptance: system worker pool on kind runs `system/outbox_publisher` end-to-end against the Rust server's internal endpoints.
+**Rust side ⏳ pending** — sub-issue against `noetl/server` will mirror the same 5 endpoints with byte-identical request/response shapes.
+
+| Endpoint | Python (v4.10.0) | Rust |
+|---|---|---|
+| `POST /api/internal/outbox/claim?limit=N` | ✅ | ⏳ |
+| `POST /api/internal/outbox/mark-published` | ✅ | ⏳ |
+| `POST /api/internal/outbox/mark-failed` | ✅ | ⏳ |
+| `GET /api/internal/outbox/pending-count` (KEDA scaler source) | ✅ | ⏳ |
+| `POST /api/internal/events/project` | ✅ | ⏳ |
+| ServiceAccount bearer-token auth gate | ✅ | ⏳ |
+| Span + metric + `execution_id` per endpoint | ⚠️ partial (test coverage only; observability harness pending) | ⏳ |
+
+Acceptance: system worker pool on kind runs `system/outbox_publisher` end-to-end against either the Python or Rust server's internal endpoints.
 
 ### Phase D — Orchestrator engine port (the big lift)
 

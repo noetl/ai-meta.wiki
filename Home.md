@@ -37,8 +37,8 @@ session decisions.
 
 | # | Opened | Last update | Umbrella | Status | Wiki page |
 |---|---|---|---|---|---|
-| **[#49][i49]** | 2026-06-02 | 2026-06-02 | **Rust server FastAPI parity port — primary** | Skeleton at v2.0.1; Phase C (internal endpoints) ready to pick up first | [Umbrella: Rust Server Port](Umbrella-Rust-Server-Port) |
-| **[#46][i46]** | 2026-06-02 | 2026-06-02 | **System worker pool + system playbooks — primary** | Design done (ADR v2 landing); Phase 1.a (server API endpoints) gated on #49 Phase C | [Umbrella: System Pool Design](Umbrella-System-Pool-Design) |
+| **[#49][i49]** | 2026-06-02 | 2026-06-02 | **Rust server FastAPI parity port — primary** | Phase C Python side ✅ landed via [noetl/noetl#659](https://github.com/noetl/noetl/pull/659); Rust mirror pending | [Umbrella: Rust Server Port](Umbrella-Rust-Server-Port) |
+| **[#46][i46]** | 2026-06-02 | 2026-06-02 | **System worker pool + system playbooks — primary** | Phase 1.a Python side ✅; Phase 1.b deployment + Phase 2 playbooks pending kind validation | [Umbrella: System Pool Design](Umbrella-System-Pool-Design) |
 | [#43][i43] | 2026-06-02 | 2026-06-02 | R-3 Phase C-2: container tool kind callback for K8s Job dispatch | In flight (design) | [Umbrella: Container Tool Callback](Umbrella-Container-Tool-Callback) |
 | [#47][i47] | 2026-06-02 | 2026-06-02 | Rust worker: implement `task_sequence` tool kind (regression gap) | Ready to pick up | [Umbrella: Rust Worker Parity Gaps](Umbrella-Rust-Worker-Parity-Gaps) |
 | [#48][i48] | 2026-06-02 | 2026-06-02 | Rust worker: postgres tool credential alias resolution (regression gap) | Ready to pick up | [Umbrella: Rust Worker Parity Gaps](Umbrella-Rust-Worker-Parity-Gaps) |

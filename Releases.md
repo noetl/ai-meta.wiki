@@ -15,6 +15,7 @@ Maintained alongside submodule pointer bumps.
 
 | Date | Repo | Version | Headline |
 |---|---|---|---|
+| **2026-06-02** | `noetl/noetl` | **v4.10.0** | Internal API endpoints (`/api/internal/outbox/*` + `/events/project`) for system worker pool — [#659](https://github.com/noetl/noetl/pull/659) |
 | **2026-06-02** | `noetl/worker` | **v5.9.0 republish** | Native multi-arch (amd64 + arm64); replaces failed QEMU build |
 | **2026-06-01** | `noetl/noetl` | **v4.8.0** | KEDA multi-trigger ScaledObject generator; `pool_routing.py` |
 | **2026-05-31** | `noetl/tools` | **v2.16.0** | NATS MCP dispatch tool kind |
@@ -69,7 +70,8 @@ Maintained alongside submodule pointer bumps.
 
 | Version | Date | Notes | GitHub Release |
 |---|---|---|---|
-| **v4.8.0** | 2026-06-01 | KEDA multi-trigger ScaledObject generator; pool routing module (`pool_routing.py`) | [release](https://github.com/noetl/noetl/releases/tag/v4.8.0) |
+| **v4.10.0** | 2026-06-02 | Internal API endpoints (`/api/internal/outbox/{claim,mark-published,mark-failed,pending-count}` + `/api/internal/events/project`) for the system worker pool; bearer-token gated.  Unblocks [#46 Phase 2](https://github.com/noetl/ai-meta/issues/46) system playbooks. | [release](https://github.com/noetl/noetl/releases/tag/v4.10.0) |
+| v4.8.0 | 2026-06-01 | KEDA multi-trigger ScaledObject generator; pool routing module (`pool_routing.py`) | [release](https://github.com/noetl/noetl/releases/tag/v4.8.0) |
 | v4.7.0 | 2026-05-30 | terminal-event fast path + handle_event perf tuning rounds 1-5 | [release](https://github.com/noetl/noetl/releases/tag/v4.7.0) |
 
 ## Untagged / continuous
