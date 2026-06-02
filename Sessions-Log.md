@@ -14,6 +14,59 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-02 (late evening 6) — #47 task_sequence routed to python pool
+
+**Agent:** Claude (continuation of same calendar-day session)
+**Repos touched:** `noetl/noetl`, `noetl/ops`, `noetl/noetl.wiki`, `noetl/ai-meta`, `noetl/ai-meta.wiki`
+
+### Headline
+
+Gap #1 of the regression-surfaced Rust parity umbrella closes.  `task_sequence` is now routed to the python pool segment, so the ~25 sub-playbooks in the regression suite that use `task_sequence` no longer fail with `Tool not found: task_sequence` on the Rust pool.
+
+### Decision
+
+Option B — route to python.  Reading the Python source disambiguated the question: `task_sequence` is an **engine-level pipeline construct** (1.2k LoC `TaskSequenceExecutor` with pipeline-local `_prev` threading, per-task flow-control rules, ~11 special-case engine sites keyed off the `:task_sequence` step suffix), not a tool kind in the noetl-tools sense.  Porting to Rust would be multi-week work with no runtime benefit since each task's inner tool already dispatches through the worker's `_execute_tool` callback.
+
+### What landed
+
+| PR | What |
+|---|---|
+| [noetl/noetl#662](https://github.com/noetl/noetl/pull/662) → **v4.12.0** | One-line addition to `POOL_FILTER_MAP`: `"task_sequence": "python"`.  Two new unit tests + parametrize extensions.  36/36 pool_routing tests pass. |
+| [noetl/ops#145](https://github.com/noetl/ops/pull/145) | Kind validation rig: `automation/development/validate-task-sequence-routing.sh` + fixture playbook with a 2-task python pipeline (`tool_kind=task_sequence`). |
+| ai-meta@`<this-commit>` | Pointer bump for noetl `dd2615b5 → 1838cca0` + ops `66282e7 → d103443` + ai-meta-wiki + noetl-wiki. |
+
+### Kind validation (this session)
+
+```
+==> Sampling consumer deltas
+    Python pool delta:  1
+    Rust pool   delta:  0
+
+    ✅ Python pool claimed the task_sequence command (delta=1 ≥ 1)
+    ✅ Rust pool did NOT claim the task_sequence command (delta=0)
+
+==> Probing noetl.event for command.issued events
+    command.issued    pipe:task_sequence  tool=task_sequence  status=PENDING
+    command.claimed   pipe:task_sequence                       status=RUNNING
+    call.done         pipe:task_sequence                       status=COMPLETED
+    command.completed pipe:task_sequence                       status=COMPLETED
+
+==> Scanning Rust pool logs for 'Tool not found: task_sequence'
+    ✅ Rust worker did not log 'Tool not found: task_sequence'
+```
+
+### Wiki
+
+- noetl wiki: [`pool_routing`](https://github.com/noetl/noetl/wiki/pool_routing) subject-shape table lists `task_sequence` in the `python` row; precedence prose enumerates the Python-only kinds explicitly and explains the engine-level nature of `task_sequence`.
+- ai-meta wiki: Umbrella-Rust-Worker-Parity-Gaps status (#47 ✅ shipped) + Sessions-Log entry + Releases timeline rows for noetl v4.12.0 and ops d103443.
+
+### Next session
+
+1. **#48 — Rust worker postgres credential alias resolution.**  The last Rust parity gap.  Implementation sketch: extend `repos/worker/src/executor/command.rs` so `tool.auth` strings resolve through the keychain endpoint before dispatch; apply uniformly to postgres + http + duckdb + snowflake + gcs.  Closes the umbrella.
+2. Then **#49 Rust server FastAPI parity** continues; Phase C kind-val deferred.
+
+---
+
 ## 2026-06-02 (late evening 5) — Phase 2.a.2 path-based pool routing shipped
 
 **Agent:** Claude (continuation of same calendar-day session)
