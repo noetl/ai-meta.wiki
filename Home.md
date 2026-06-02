@@ -97,6 +97,8 @@ Quick view of the production repos and their current versions:
 
 ## Architecture at a glance
 
+### Today
+
 ```
               ┌──────────────────┐
               │  Gateway         │  noetl/gateway  v2.14.1
@@ -122,7 +124,7 @@ Quick view of the production repos and their current versions:
                     ┌─────────┐  ┌──────────┐  ┌─────────────┐
                     │ Python  │  │ Rust     │  │ system-pool │
                     │ worker  │  │ worker   │  │ (proposed)  │
-                    │ pool    │  │ v5.9.0   │  │ #45 #46     │
+                    │ pool    │  │ v5.9.0   │  │ #46         │
                     └─────────┘  └──────────┘  └─────────────┘
                        agent       shared          system_*
                        kind        kinds           kinds
@@ -133,10 +135,71 @@ Per-pool NATS routing scheme details: [noetl/ai-meta#42][i42]
 
 [i42]: https://github.com/noetl/ai-meta/issues/42
 
-**In-flight migration:** Python → Rust on the runtime hot path
-(see [Umbrella: Rust Worker Migration](Umbrella-Rust-Worker-Migration))
-and the parallel non-worker services
-(see [Umbrella: Python Services to Rust](Umbrella-Python-Services-To-Rust)).
+### Two primary umbrellas interlock
+
+```
+   ┌──────────────────────┐          ┌──────────────────────────┐
+   │  noetl/ai-meta #49   │          │   noetl/ai-meta #46      │
+   │  Rust server port    │          │   System pool playbooks  │
+   │                      │          │                          │
+   │  Phase A: reads      │          │                          │
+   │  Phase B: writes     │          │                          │
+   │  Phase C: internal   ├─────────►│  Phase 2:                │
+   │   endpoints          │ unblocks │   system/outbox_publisher│
+   │                      │          │   system/projector       │
+   │  Phase D: engine     │          │                          │
+   │  Phase E: SSE etc    │          │  Phase 1.b: deployment   │
+   │  Phase F: shards     │          │                          │
+   │                      │          │  retires Python pods:    │
+   │  (Phase C lands on   │          │   - noetl-outbox-        │
+   │   both Python+Rust   │          │     publisher            │
+   │   in parallel)       │          │   - noetl-projector      │
+   └──────────┬───────────┘          └──────────┬───────────────┘
+              │                                 │
+              │ produces                        │ consumes
+              ▼                                 ▼
+   ┌──────────────────────────────────────────────────────────────┐
+   │ HTTP API surface (server is the data gatekeeper)             │
+   │                                                              │
+   │  POST /api/internal/outbox/claim                             │
+   │  POST /api/internal/outbox/mark-published                    │
+   │  POST /api/internal/outbox/mark-failed                       │
+   │  GET  /api/internal/outbox/pending-count                     │
+   │  POST /api/internal/events/project                           │
+   └──────────────────────────────────────────────────────────────┘
+```
+
+Phase C of #49 is the **single PR that unblocks both umbrellas' next phases**.  Lands on both Python (`noetl/noetl`) and Rust (`noetl/server`) — system playbooks call HTTP, not DB, so they don't care which server is responding.
+
+### Long-term Python trajectory
+
+```
+TODAY (2026-06-02):           AFTER #46 PHASE 2:           LONG TERM:
+
+PYTHON:                       PYTHON:                       PYTHON:
+  noetl-server (FastAPI)        noetl-server                   (none in platform)
+  noetl-worker (Py pool)        noetl-worker (Py pool)
+  noetl-outbox-publisher        ❌ retired                     Python lives INSIDE
+  noetl-projector               ❌ retired                     containers dispatched
+  Python tool impls             Python tool impls              by the container tool
+  DSL parser (Python)           DSL parser (Python)            kind (#43):
+                                                                 - Agent container
+RUST:                         RUST:                              - Tenant containers
+  noetl-worker (user pool)      noetl-worker (user pool)
+  noetl/server (skeleton)       noetl/server (Phase C done)    Each container is a
+  noetl/cli                     noetl/cli                      one-shot K8s Job;
+  noetl/tools                   noetl/tools                    exits when done.
+  noetl/executor                noetl/executor
+                                noetl-worker-system-pool      Platform runtime is
+                                (Rust, runs system playbooks) 100% Rust; Python is
+                                                              a container payload.
+```
+
+Python becomes an implementation detail of containers NoETL dispatches — not a platform runtime requirement.  Same shape as Kubernetes: the orchestrator doesn't care what's inside the container.
+
+**In-flight migration tracking:**
+- Compiled-core Rust port: [Umbrella: Rust Server Port](Umbrella-Rust-Server-Port) (#49)
+- Plug-in ring system playbooks: [Umbrella: System Pool Design](Umbrella-System-Pool-Design) (#46)
 
 ## Sessions log
 

@@ -11,6 +11,39 @@
 
 Port the Python `noetl-server` (FastAPI / uvicorn, ~15-20k LoC, 87 route decorators) to the existing Rust `noetl/server` crate.  **Full HTTP API parity** so the gateway + workers + CLI don't notice a swap.  Cutover via strangler-fig at the ingress layer.
 
+## Visual — interlock with #46
+
+```
+   ┌──────────────────────┐          ┌──────────────────────────┐
+   │  noetl/ai-meta #49   │          │   noetl/ai-meta #46      │
+   │  Rust server port    │          │   System pool playbooks  │
+   │  (THIS UMBRELLA)     │          │                          │
+   │                      │          │                          │
+   │  Phase A: reads      │          │                          │
+   │  Phase B: writes     │          │                          │
+   │  Phase C: internal   ├─────────►│  Phase 2:                │
+   │   endpoints          │ unblocks │   system/outbox_publisher│
+   │                      │          │   system/projector       │
+   │  Phase D: engine     │          │                          │
+   │  Phase E: SSE etc    │          │  Phase 1.b: deployment   │
+   │  Phase F: shards     │          │                          │
+   └──────────┬───────────┘          └──────────┬───────────────┘
+              │                                 │
+              │ produces                        │ consumes
+              ▼                                 ▼
+   ┌──────────────────────────────────────────────────────────────┐
+   │ HTTP API surface (server is the data gatekeeper)             │
+   │                                                              │
+   │  POST /api/internal/outbox/claim                             │
+   │  POST /api/internal/outbox/mark-published                    │
+   │  POST /api/internal/outbox/mark-failed                       │
+   │  GET  /api/internal/outbox/pending-count                     │
+   │  POST /api/internal/events/project                           │
+   └──────────────────────────────────────────────────────────────┘
+```
+
+**Phase C** lands on **both** Python (`noetl/noetl`) and Rust (`noetl/server`) in parallel — system playbooks call HTTP, not DB, so they don't care which server is responding.  This is the single PR that unblocks both umbrellas' next phases.
+
 ## Why now
 
 Three architectural decisions in the same 2026-06-02 session converge to make this a top priority:

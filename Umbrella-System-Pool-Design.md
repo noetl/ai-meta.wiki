@@ -16,6 +16,56 @@ Build the **system worker pool** — a privileged Rust worker pool that runs pla
 
 Model analogy: Oracle's SYS schema (privileged namespace, platform extends itself with its own primitives) plus PostgreSQL extensions (`CREATE EXTENSION` loads compiled code at runtime via `dlopen`).
 
+## Visual — interlock with #49
+
+```
+   ┌──────────────────────┐          ┌──────────────────────────┐
+   │  noetl/ai-meta #49   │          │   noetl/ai-meta #46      │
+   │  Rust server port    │          │   System pool playbooks  │
+   │                      │          │   (THIS UMBRELLA)        │
+   │                      │          │                          │
+   │  Phase C: internal   ├─────────►│  Phase 2:                │
+   │   endpoints          │ unblocks │   system/outbox_publisher│
+   │                      │          │   system/projector       │
+   └──────────┬───────────┘          └──────────┬───────────────┘
+              │                                 │
+              │ produces                        │ consumes
+              ▼                                 ▼
+   ┌──────────────────────────────────────────────────────────────┐
+   │ HTTP API surface (server is the data gatekeeper)             │
+   │                                                              │
+   │  POST /api/internal/outbox/claim                             │
+   │  POST /api/internal/outbox/mark-published                    │
+   │  POST /api/internal/outbox/mark-failed                       │
+   │  GET  /api/internal/outbox/pending-count                     │
+   │  POST /api/internal/events/project                           │
+   └──────────────────────────────────────────────────────────────┘
+```
+
+## Long-term Python trajectory
+
+```
+TODAY (2026-06-02):           AFTER #46 PHASE 2:           LONG TERM:
+
+PYTHON:                       PYTHON:                       PYTHON:
+  noetl-server (FastAPI)        noetl-server                   (none in platform)
+  noetl-worker (Py pool)        noetl-worker (Py pool)
+  noetl-outbox-publisher        ❌ retired                     Python lives INSIDE
+  noetl-projector               ❌ retired                     containers dispatched
+  Python tool impls             Python tool impls              by the container tool
+  DSL parser (Python)           DSL parser (Python)            kind (#43):
+                                                                 - Agent container
+RUST:                         RUST:                              - Tenant containers
+  noetl-worker (user pool)      noetl-worker (user pool)
+  noetl/server (skeleton)       noetl/server (Phase C done)    Each container is a
+  noetl/cli                     noetl/cli                      one-shot K8s Job;
+  noetl/tools                   noetl/tools                    exits when done.
+  noetl/executor                noetl/executor
+                                noetl-worker-system-pool      Platform runtime is
+                                (Rust, runs system playbooks) 100% Rust; Python is
+                                                              a container payload.
+```
+
 ## The big idea
 
 Instead of writing more compiled Rust services, **encode services as playbooks**.  Three properties land for free:

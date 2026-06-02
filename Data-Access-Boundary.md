@@ -17,6 +17,50 @@ NoETL-owned tables: `noetl.event`, `noetl.command`,
 `noetl.credential`, `noetl.keychain`, `noetl.runtime`, any
 future `noetl.*`.
 
+## Visual
+
+```
+   ┌──────────────────┐    HTTP     ┌──────────────────────┐
+   │ Rust worker      │────────────►│  NoETL server        │
+   │ (user pool)      │             │  (Python today,      │
+   └──────────────────┘             │   Rust eventually)   │
+                                    │                      │
+   ┌──────────────────┐    HTTP     │  ▲                   │
+   │ noetl-worker-    │────────────►│  │ ONLY this talks   │
+   │ system-pool      │             │  │ to Postgres       │
+   └──────────────────┘             │  │                   │
+                                    └──┼───────────────────┘
+                                       │
+                                       │ SQL
+                                       ▼
+                                    ┌──────────────────────┐
+                                    │  Postgres            │
+                                    │  noetl.event         │
+                                    │  noetl.command       │
+                                    │  noetl.outbox        │
+                                    │  noetl.catalog       │
+                                    │  noetl.credential    │
+                                    │  ...                 │
+                                    └──────────────────────┘
+
+
+                       Exception — external subsystems
+                       (auth, credential rotation, alerting)
+                                       │
+                                       │ direct via tool kinds
+                                       ▼
+                                    ┌──────────────────────┐
+                                    │  External systems    │
+                                    │  (Auth0, Vault,      │
+                                    │   PagerDuty, ...)    │
+                                    └──────────────────────┘
+```
+
+Workers calling `/api/internal/*` carry the system pool's
+service-account token; user-pool workers can't call those
+routes (403).  Everything else (`/api/events`, `/api/catalog/*`,
+etc.) is open to all worker pools with appropriate auth.
+
 ## Why
 
 Three load-bearing reasons:
