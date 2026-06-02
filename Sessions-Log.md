@@ -83,7 +83,7 @@ The compiled-Rust rewrite of publisher + projector + server is **dropped**.  The
    - Phase 2: migration system playbooks (`system/outbox_publisher`, `system/projector`).
    - Phase 3: additional system playbooks (`system/auth`, `system/rbac`, `system/scheduled_cleanup`, etc.).
    - Phase 4: YAML → WASM compilation pipeline + hot reload + tenant override.
-5. **ADR v2 in flight** on `noetl/docs` branch `kadyapam/system-pool-publisher-projector-pivot`.  Publisher + projector reclassified from "compiled core" → "plug-in ring".  Compiled core shrinks to HTTP routing + dispatch + tool registry + worker binary + scrub.
+5. **ADR v2 merged** via [noetl/docs#177](https://github.com/noetl/docs/pull/177) (docs@`4535a60`; ai-meta pointer bump `8b7e9a7`).  Publisher + projector reclassified from "compiled core" → "plug-in ring".  Compiled core shrinks to HTTP routing + dispatch + tool registry + worker binary + scrub.  Also adds the "Data access boundary" section per the new agents/rules/data-access-boundary.md rule.  Live at <https://noetl.dev/docs/architecture/system_pool_and_wasm_plugins>.
 6. **ai-meta wiki dashboard refreshed** — Home, Umbrella-* pages, Sessions Log all reflect the pivot.
 
 ### Why the pivot
