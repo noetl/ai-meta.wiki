@@ -1,7 +1,9 @@
 # Umbrella — System Pool + WASM Plug-in Surface (design)
 
 **ai-task:** [noetl/ai-meta#46](https://github.com/noetl/ai-meta/issues/46)
-· **Status:** Design (ADR landed, no implementation)
+· **Opened:** 2026-06-02
+· **Last update:** 2026-06-02 (ADR merged + wiki pages live)
+· **Status:** Design (ADR landed, no implementation started)
 · **ADR:** [System Worker Pool and WASM Plug-in Surface](https://noetl.dev/docs/architecture/system_pool_and_wasm_plugins)
 · **Sibling design:** [Umbrella: Python Services to Rust](Umbrella-Python-Services-To-Rust)
 
@@ -128,10 +130,13 @@ cleanup) where the bootstrap problem doesn't exist.
 
 ## Recent activity
 
-- 2026-06-02 — ADR landed
-  ([noetl/docs#176](https://github.com/noetl/docs/pull/176)).
-  Cross-linked wiki pages on noetl-server + noetl-ops live.
-  Issue filed.  No implementation started.
+| Date | Event |
+|---|---|
+| **2026-06-02** | Issue filed during the [noetl/ai-meta#45](https://github.com/noetl/ai-meta/issues/45) placement discussion when the project lead proposed the Oracle-SYS-analogue model. |
+| **2026-06-02** | Hot-reload trade-off matrix (libloading / WASM / sub-process / closure JIT) captured as comment on #46. |
+| **2026-06-02** | ADR merged via [noetl/docs#176](https://github.com/noetl/docs/pull/176) → published at <https://noetl.dev/docs/architecture/system_pool_and_wasm_plugins>. |
+| **2026-06-02** | Cross-linked wiki pages live: [noetl-server wiki — Runtime shape](https://github.com/noetl/server/wiki/runtime-shape) (capability surface for system WASM modules) and [noetl-ops wiki — System worker pool](https://github.com/noetl/ops/wiki/system-worker-pool) (KEDA scaler, Deployment, RBAC reserved shapes). |
+| **2026-06-02** | No implementation started.  Open ADR questions (5) remain to be answered before sub-issues open. |
 
 ## Next concrete steps
 

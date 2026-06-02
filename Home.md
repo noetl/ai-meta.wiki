@@ -1,6 +1,7 @@
 # NoETL Ecosystem Dashboard
 
-**Last refreshed:** 2026-06-02 by Claude session
+**Last refreshed:** 2026-06-02 (Claude session — Rust worker v5.9.0 validation + system pool ADR)
+**Refresh cadence:** every session that lands meaningful cross-repo work (per `agents/rules/wiki-maintenance.md` Rule 0a)
 
 Single pane of glass for the NoETL platform.  Every active umbrella,
 every submodule, every release lands here so a single page shows
@@ -21,14 +22,30 @@ Six open umbrellas in the [`ai-task` queue][ai-task].  Each has a
 dedicated page below with status, sub-tasks, related PRs, and
 session decisions.
 
-| # | Umbrella | Status | Wiki page |
-|---|---|---|---|
-| [#30][i30] | Execute Appendix H — phased Rust migration of runtime hot path | In flight (R-2 / R-3) | [Umbrella: Rust Worker Migration](Umbrella-Rust-Worker-Migration) |
-| [#43][i43] | R-3 Phase C-2: container tool kind callback for K8s Job dispatch | In flight (design) | [Umbrella: Container Tool Callback](Umbrella-Container-Tool-Callback) |
-| [#45][i45] | Replace remaining Python runtime components with Rust (server, outbox-publisher, projector) | Design (ADR landed) | [Umbrella: Python Services to Rust](Umbrella-Python-Services-To-Rust) |
-| [#46][i46] | Design: "system" worker pool — privileged playbook plug-in surface | Design (ADR landed) | [Umbrella: System Pool Design](Umbrella-System-Pool-Design) |
-| [#47][i47] | Rust worker: implement `task_sequence` tool kind (regression gap) | Ready to pick up | [Umbrella: Rust Worker Parity Gaps](Umbrella-Rust-Worker-Parity-Gaps) |
-| [#48][i48] | Rust worker: postgres tool credential alias resolution (regression gap) | Ready to pick up | [Umbrella: Rust Worker Parity Gaps](Umbrella-Rust-Worker-Parity-Gaps) |
+| # | Opened | Last update | Umbrella | Status | Wiki page |
+|---|---|---|---|---|---|
+| [#30][i30] | 2026-05-30 | 2026-06-02 | Execute Appendix H — phased Rust migration of runtime hot path | In flight (R-2 / R-3) | [Umbrella: Rust Worker Migration](Umbrella-Rust-Worker-Migration) |
+| [#43][i43] | 2026-06-02 | 2026-06-02 | R-3 Phase C-2: container tool kind callback for K8s Job dispatch | In flight (design) | [Umbrella: Container Tool Callback](Umbrella-Container-Tool-Callback) |
+| [#45][i45] | 2026-06-02 | 2026-06-02 | Replace remaining Python runtime components with Rust (server, outbox-publisher, projector) | Design (ADR landed 2026-06-02) | [Umbrella: Python Services to Rust](Umbrella-Python-Services-To-Rust) |
+| [#46][i46] | 2026-06-02 | 2026-06-02 | Design: "system" worker pool — privileged playbook plug-in surface | Design (ADR landed 2026-06-02) | [Umbrella: System Pool Design](Umbrella-System-Pool-Design) |
+| [#47][i47] | 2026-06-02 | 2026-06-02 | Rust worker: implement `task_sequence` tool kind (regression gap) | Ready to pick up | [Umbrella: Rust Worker Parity Gaps](Umbrella-Rust-Worker-Parity-Gaps) |
+| [#48][i48] | 2026-06-02 | 2026-06-02 | Rust worker: postgres tool credential alias resolution (regression gap) | Ready to pick up | [Umbrella: Rust Worker Parity Gaps](Umbrella-Rust-Worker-Parity-Gaps) |
+
+### Recently closed (last 7 days)
+
+| # | Closed | Title |
+|---|---|---|
+| [#44](https://github.com/noetl/ai-meta/issues/44) | 2026-06-02 | noetl/worker release: publish multi-arch (amd64 + arm64) container image |
+| [#42](https://github.com/noetl/ai-meta/issues/42) | 2026-06-02 | R-3 Phase C-1: agent tool kind — design + unblock the Rust-side execution path |
+| [#41](https://github.com/noetl/ai-meta/issues/41) | 2026-06-02 | R-3 Phase B-4: KEDA dual-scaling — add ScaledObject for the Rust worker pool |
+| [#40](https://github.com/noetl/ai-meta/issues/40) | 2026-06-02 | R-3 Phase B-3: noetl/worker — bump noetl-tools to ^2.16 |
+| [#39](https://github.com/noetl/ai-meta/issues/39) | 2026-06-02 | R-3 Phase B-2: add 'mcp' tool kind to noetl-tools |
+| [#38](https://github.com/noetl/ai-meta/issues/38) | 2026-06-02 | R-3 Phase B-1: add 'nats' tool kind to noetl-tools |
+| [#37](https://github.com/noetl/ai-meta/issues/37) | 2026-06-01 | Status endpoint reports completed=False for ~30s (projection lag) |
+| [#36](https://github.com/noetl/ai-meta/issues/36) | 2026-06-01 | Server batch projector chokes on inline mixed-type rows |
+| [#35](https://github.com/noetl/ai-meta/issues/35) | 2026-06-01 | Refresh validate-rust-worker-r2 rig |
+| [#34](https://github.com/noetl/ai-meta/issues/34) | 2026-06-01 | Worker ExecutionContext.secrets unpopulated from envFrom |
+| [#33](https://github.com/noetl/ai-meta/issues/33) | 2026-06-01 | R-2.3 Phase C2 — Flight server TLS + bearer-token auth + mTLS |
 
 [ai-task]: https://github.com/noetl/ai-meta/issues?q=is%3Aissue+is%3Aopen+label%3Aai-task
 [i30]: https://github.com/noetl/ai-meta/issues/30
@@ -43,17 +60,17 @@ session decisions.
 See the [Repo Map](Repo-Map) page for the full submodule inventory.
 Quick view of the production repos and their current versions:
 
-| Repo | Role | Version | Recent |
-|---|---|---|---|
-| [`noetl/noetl`][r-noetl] | Python control plane + DSL | v4.8.0 | KEDA multi-trigger landed (#657) |
-| [`noetl/server`][r-server] | Rust control plane (early skeleton) | v2.0.1 | Receives put_result from Rust worker |
-| [`noetl/worker`][r-worker] | Rust NATS pull worker | **v5.9.0** | Multi-arch image (amd64 + arm64 native) |
-| [`noetl/tools`][r-tools] | Shared tool registry crate | v2.16.0 | 14 tool kinds |
-| [`noetl/cli`][r-cli] | Rust CLI + local-mode runner | v4.8.0 | Includes noetl-executor crate |
-| [`noetl/gateway`][r-gateway] | Gatekeeper — auth + SSE | v2.14.1 | Runtime contract Auth0 |
-| [`noetl/ops`][r-ops] | Helm + manifests | (untagged) | Routing flag flipped via #138 |
-| [`noetl/docs`][r-docs] | Docusaurus site | (untagged) | ADR for system pool landed (#176) |
-| [`noetl/travel`][r-travel] | Reference SPA (domain-fork example) | (untagged) | Production |
+| Repo | Role | Version | Last commit | Recent |
+|---|---|---|---|---|
+| [`noetl/noetl`][r-noetl] | Python control plane + DSL | v4.8.0 | 2026-06-01 | KEDA multi-trigger landed via [#657](https://github.com/noetl/noetl/pull/657) |
+| [`noetl/server`][r-server] | Rust control plane (early skeleton) | v2.0.1 | 2026-05-31 | Receives put_result from Rust worker |
+| [`noetl/worker`][r-worker] | Rust NATS pull worker | **v5.9.0** | 2026-06-01 | Multi-arch image (amd64 + arm64 native) via [#39](https://github.com/noetl/worker/pull/39) |
+| [`noetl/tools`][r-tools] | Shared tool registry crate | v2.16.0 | 2026-06-02 | 14 tool kinds; NATS MCP dispatch |
+| [`noetl/cli`][r-cli] | Rust CLI + local-mode runner | v4.8.0 | 2026-06-02 | Includes `noetl-executor` crate |
+| [`noetl/gateway`][r-gateway] | Gatekeeper — auth + SSE | v2.14.1 | 2026-05-29 | Runtime contract Auth0 |
+| [`noetl/ops`][r-ops] | Helm + manifests | (untagged) | 2026-06-01 | Routing flag flipped via [#138](https://github.com/noetl/ops/pull/138) |
+| [`noetl/docs`][r-docs] | Docusaurus site | (untagged) | 2026-06-02 | ADR for system pool landed via [#176](https://github.com/noetl/docs/pull/176) |
+| [`noetl/travel`][r-travel] | Reference SPA (domain-fork example) | (untagged) | 2026-05-28 | Production |
 
 [r-noetl]: https://github.com/noetl/noetl
 [r-server]: https://github.com/noetl/server
@@ -113,17 +130,30 @@ and the parallel non-worker services
 Chronological notes on what each session accomplished — see
 [Sessions Log](Sessions-Log).
 
-**Most recent:**
+**Most recent (top of log):**
 
-- **2026-06-02** — v5.9.0 worker multi-arch republish; routing
-  flag flip end-to-end on kind; regression run surfaced
-  noetl/ai-meta#47 + #48 (Rust worker parity gaps); system-pool
-  ADR + wikis landed.
-  [Session details](Sessions-Log#2026-06-02-rust-worker-v590-validation--system-pool-adr)
-- **2026-06-01** — PR-5 routing flag cutover landed on ops main;
-  noetl/ai-meta#44 multi-arch publishing umbrella opened.
-- **2026-05-30** — PR-2c worker noetl-tools registry adoption
-  completed (8 sub-PRs).
+- **2026-06-02** — *Rust worker v5.9.0 validation + system pool ADR*.
+  Republished v5.9.0 as native multi-arch; per-pool NATS routing
+  proven end-to-end on kind (468 commands through `noetl_worker_pool_shared`);
+  master regression run (53 sub-playbooks, ~40 min) surfaced two
+  Rust-worker parity gaps; system-pool ADR landed via
+  [noetl/docs#176](https://github.com/noetl/docs/pull/176); ai-meta
+  wiki initialised as ecosystem dashboard (this site).  Filed:
+  [#45](https://github.com/noetl/ai-meta/issues/45),
+  [#46](https://github.com/noetl/ai-meta/issues/46),
+  [#47](https://github.com/noetl/ai-meta/issues/47),
+  [#48](https://github.com/noetl/ai-meta/issues/48).
+  [Session details](Sessions-Log#2026-06-02--rust-worker-v590-validation--system-pool-adr)
+- **2026-06-01** — *PR-5 routing flag cutover + multi-arch umbrella*.
+  `NOETL_COMMAND_ROUTING_ENABLED=true` merged on ops via
+  [noetl/ops#138](https://github.com/noetl/ops/pull/138).  Filed
+  [#44](https://github.com/noetl/ai-meta/issues/44).
+- **2026-05-31** — *Tools v2.16.0 + NATS MCP dispatch*.
+  `noetl/tools` v2.16.0; `noetl/server` v2.0.1 with event envelope
+  EE-3.
+- **2026-05-30** — *PR-2c noetl-tools registry sweep complete*.
+  8 sub-PRs under [#36](https://github.com/noetl/ai-meta/issues/36)
+  closed; [noetl/cli#19](https://github.com/noetl/cli/issues/19) closed.
 
 ## Releases
 
@@ -132,10 +162,12 @@ to GitHub Releases pages.
 
 Recent (2026-06):
 
-- `noetl/worker` **v5.9.0** — multi-arch native arm64 image; KEDA
-  multi-trigger scaler.
-- `noetl/cli` **v4.8.0** — port-conflict probe + global `--context`
-  flag.
+- **2026-06-02** — `noetl/worker` **v5.9.0** republish — native
+  multi-arch image (amd64 + arm64); KEDA multi-trigger scaler.
+- **2026-05-31** — `noetl/server` **v2.0.1** — event envelope EE-3.
+- **2026-05-31** — `noetl/tools` **v2.16.0** — NATS MCP dispatch.
+- **2026-05-30** — `noetl/cli` **v4.8.0** — port-conflict probe +
+  global `--context` flag.
 
 ## Conventions
 

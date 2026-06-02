@@ -1,7 +1,9 @@
 # Umbrella — Container Tool Kind: K8s Job Callback Design
 
 **ai-task:** [noetl/ai-meta#43](https://github.com/noetl/ai-meta/issues/43)
-· **Status:** In flight (design)
+· **Opened:** 2026-06-02
+· **Last update:** 2026-06-02
+· **Status:** In flight (design conversation; no implementation)
 · **Parent umbrella:** [Rust Worker Migration](Umbrella-Rust-Worker-Migration)
 (specifically R-3 Phase C-2)
 
@@ -58,8 +60,10 @@ exits.
 
 ## Recent activity
 
-- 2026-06-01 — issue filed as part of R-3 phase C-2.  No
-  implementation yet; design conversation ongoing.
+| Date | Event |
+|---|---|
+| **2026-06-02** | Issue filed as part of R-3 phase C-2 (after #42 closed with the agent-tool-kind routing decision). |
+| **2026-06-02** | No implementation yet; design conversation ongoing. Connects to [Umbrella: Python Services to Rust](Umbrella-Python-Services-To-Rust) — the container watcher is a candidate for the four-binary `noetl/server` crate layout. |
 
 ## Next concrete steps
 

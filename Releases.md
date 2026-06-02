@@ -3,11 +3,29 @@
 Per-repo release history with links to GitHub Releases pages.
 Maintained alongside submodule pointer bumps.
 
+**Last refreshed:** 2026-06-02
+
 > **How this page stays current.** Every `chore(sync): bump <repo>
 > to <sha>` commit in ai-meta should add a line here if the bumped
 > SHA is a tagged release.  See
 > [Wiki Convention](Wiki-Convention) and
 > [Sessions Log](Sessions-Log) for cross-references.
+
+## Timeline (all repos, last 14 days)
+
+| Date | Repo | Version | Headline |
+|---|---|---|---|
+| **2026-06-02** | `noetl/worker` | **v5.9.0 republish** | Native multi-arch (amd64 + arm64); replaces failed QEMU build |
+| **2026-06-01** | `noetl/noetl` | **v4.8.0** | KEDA multi-trigger ScaledObject generator; `pool_routing.py` |
+| **2026-05-31** | `noetl/tools` | **v2.16.0** | NATS MCP dispatch tool kind |
+| **2026-05-31** | `noetl/server` | **v2.0.1** | Event envelope EE-3 (snowflake event_id, `meta.attempts`) |
+| **2026-05-30** | `noetl/cli` | **v4.8.0** | Port-conflict probe; global `--context` flag |
+| **2026-05-29** | `noetl/gateway` | **v2.14.1** | Runtime contract Auth0 exposure |
+| **2026-05-29** | `noetl/server` | v1.0.3 | Skeleton at ~1,967 LoC engine |
+| **2026-05-28** | `noetl/tools` | v2.12.0 | result_fetch tool kind (Flight client → server) |
+| **2026-05-28** | `noetl/tools` | v2.11.0 | Tabular encoder helper |
+| **2026-05-27** | `noetl/cli` | v4.7.0 | `noetl context init --from-gateway` |
+| **2026-05-27** | `noetl/worker` | v5.1.0 | Initial noetl-tools registry adoption (PR-2c sweep) |
 
 ## noetl/worker
 

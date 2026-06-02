@@ -2,8 +2,11 @@
 
 **ai-task:** [#47](https://github.com/noetl/ai-meta/issues/47),
 [#48](https://github.com/noetl/ai-meta/issues/48)
+· **Surfaced:** 2026-06-02 (kind regression run)
+· **Filed:** 2026-06-02
+· **Last update:** 2026-06-02
 · **Parent umbrella:** [Rust Worker Migration](Umbrella-Rust-Worker-Migration)
-· **Status:** Ready to pick up (both filed, no implementation)
+· **Status:** Ready to pick up (both filed, no implementation started)
 
 ## Goal
 
@@ -88,8 +91,10 @@ ERROR noetl_worker::worker: Command execution failed
 
 ## Recent activity
 
-- 2026-06-02 — both gaps surfaced + filed during kind regression
-  validation against worker v5.9.0.
+| Date | Event |
+|---|---|
+| **2026-06-02** | Both gaps **surfaced + filed** during kind regression run against worker v5.9.0 (master_regression_test execution_id `640418956389385052`). [Session details](Sessions-Log#2026-06-02--rust-worker-v590-validation--system-pool-adr). |
+| **2026-06-02** | Run statistics: 53 sub-playbooks attempted, 17 COMPLETED / 53 FAILED / 15 zombie RUNNING.  468 commands processed through `noetl_worker_pool_shared` consumer. |
 
 ## Next concrete steps
 

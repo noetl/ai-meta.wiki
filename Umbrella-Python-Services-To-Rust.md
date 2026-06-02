@@ -1,7 +1,9 @@
 # Umbrella — Python Services to Rust (compiled rewrite)
 
 **ai-task:** [noetl/ai-meta#45](https://github.com/noetl/ai-meta/issues/45)
-· **Status:** Design (ADR landed, no implementation)
+· **Opened:** 2026-06-02
+· **Last update:** 2026-06-02 (ADR merged via [noetl/docs#176](https://github.com/noetl/docs/pull/176))
+· **Status:** Design (ADR landed, no implementation started)
 · **ADR:** [System Worker Pool and WASM Plug-in Surface](https://noetl.dev/docs/architecture/system_pool_and_wasm_plugins)
 · **Sibling design:** [Umbrella: System Pool Design](Umbrella-System-Pool-Design)
 
@@ -108,10 +110,12 @@ for the design + tracking.
 
 ## Recent activity
 
-- 2026-06-02 — ADR landed
-  ([noetl/docs#176](https://github.com/noetl/docs/pull/176)).
-  Cross-linked wiki pages on noetl-server + noetl-ops live.
-  Issues filed.  No code work started yet.
+| Date | Event |
+|---|---|
+| **2026-06-02** | Issue filed during session 2026-06-02; placement analysis comment captured the same-crate/four-binary decision. |
+| **2026-06-02** | ADR merged via [noetl/docs#176](https://github.com/noetl/docs/pull/176) → published at <https://noetl.dev/docs/architecture/system_pool_and_wasm_plugins>. Bumped via ai-meta@`eda6eed`. |
+| **2026-06-02** | Cross-linked wiki pages went live: [noetl-server wiki — Runtime shape](https://github.com/noetl/server/wiki/runtime-shape) and [noetl-ops wiki — System worker pool](https://github.com/noetl/ops/wiki/system-worker-pool). |
+| **2026-06-02** | No code work started yet. |
 
 ## Next concrete steps
 
