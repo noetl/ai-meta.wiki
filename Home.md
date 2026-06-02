@@ -201,6 +201,9 @@ ecosystem — pointers into the rule files in
   before GKE ([rule][r-deploy]).
 - [Execution model](Execution-Model) — the foundational shape
   ([rule][r-exec]).
+- [Data access boundary](Data-Access-Boundary) — NoETL data via
+  server API only; workers never touch `noetl.*` direct
+  ([rule][r-data]).
 - [Observability](Observability) — metrics + traceability +
   snowflake IDs ([rule][r-obs]).
 
@@ -210,6 +213,7 @@ ecosystem — pointers into the rule files in
 [r-handoff]: https://github.com/noetl/ai-meta/blob/main/agents/rules/handoffs.md
 [r-deploy]: https://github.com/noetl/ai-meta/blob/main/agents/rules/deployment-validation.md
 [r-exec]: https://github.com/noetl/ai-meta/blob/main/agents/rules/execution-model.md
+[r-data]: https://github.com/noetl/ai-meta/blob/main/agents/rules/data-access-boundary.md
 [r-obs]: https://github.com/noetl/ai-meta/blob/main/agents/rules/observability.md
 
 ## How to use this dashboard

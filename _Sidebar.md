@@ -21,6 +21,7 @@
 - [Handoffs](Handoffs)
 - [Deployment Validation](Deployment-Validation)
 - [Execution Model](Execution-Model)
+- [Data Access Boundary](Data-Access-Boundary)
 - [Observability](Observability)
 
 ### Per-repo wikis

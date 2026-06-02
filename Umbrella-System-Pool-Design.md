@@ -26,6 +26,14 @@ Instead of writing more compiled Rust services, **encode services as playbooks**
 
 WASM compilation makes the perf argument moot — a YAML playbook compiled to WASM runs at near-native speed inside the worker's wasmtime host.
 
+## Data access boundary (2026-06-02 PM refinement)
+
+System playbooks that manipulate NoETL platform state — `system/outbox_publisher`, `system/projector`, `system/scheduled_cleanup` — use **server HTTP API only**, not direct postgres access against `noetl.*` tables.  Rationale: connection pool isolation, sharding readiness, single point of consistency.  Full rule: [`agents/rules/data-access-boundary.md`](https://github.com/noetl/ai-meta/blob/main/agents/rules/data-access-boundary.md).
+
+External-subsystem playbooks — `system/auth`, `system/credential_rotate`, `system/notify_alert` — are exempt; they target Auth0 / Vault / PagerDuty etc. and use tool kinds direct.
+
+This adds a sub-task to Phase 1: the server must expose new `/api/internal/*` endpoints before any playbook in Phase 2 can run.
+
 ## Phases
 
 | Phase | What | Status |
@@ -39,31 +47,48 @@ WASM compilation makes the perf argument moot — a YAML playbook compiled to WA
 
 The system worker pool is **NOT a new compiled binary**.  It reuses the existing `noetl/worker` Rust binary with distinct configuration.  Sub-tasks:
 
+#### Phase 1.a — Server-side API endpoints (NEW per data-access-boundary rule)
+
+System playbooks call the server, never the DB directly.  These endpoints must land BEFORE any Phase 2 playbook can run:
+
+- [ ] `POST /api/internal/outbox/claim?limit=N` — replaces Python `claim_outbox_batch`.  Server runs `SELECT ... FOR UPDATE SKIP LOCKED`, marks rows IN_FLIGHT, returns the batch.
+- [ ] `POST /api/internal/outbox/mark-published` — replaces Python `mark_outbox_published`.  Batch UPDATE status=PUBLISHED.
+- [ ] `POST /api/internal/outbox/mark-failed` — replaces Python `mark_outbox_failed`.  Batch UPDATE with exponential backoff in `available_at`.
+- [ ] `GET /api/internal/outbox/pending-count` — KEDA scaler trigger source for the system pool.
+- [ ] `POST /api/internal/events/project` — replaces Python projector batch INSERT.  Batch `INSERT INTO noetl.event ... ON CONFLICT DO NOTHING`.
+- [ ] ServiceAccount auth middleware — `/api/internal/*` routes require the system pool's K8s ServiceAccount token; user playbooks calling these get 403.
+- [ ] Span + metric + `execution_id` correlation per endpoint per `agents/rules/observability.md` Principle 1.
+
+Lands on the Python `noetl-server` (in `repos/noetl/noetl/server/api/`).  Will eventually carry to the Rust port.
+
+#### Phase 1.b — System worker pool deployment
+
 - [ ] Helm Deployment `noetl-worker-system-pool` — image `ghcr.io/noetl/worker:<v>`, distinct ServiceAccount, env `NATS_CONSUMER=noetl_worker_pool_system` + `NATS_FILTER_SUBJECT=noetl.commands.system.>`.
 - [ ] KEDA ScaledObject — smaller cap (5) and tighter lag threshold (5) than user pools.  Pre-sketched at [noetl-ops wiki — System worker pool](https://github.com/noetl/ops/wiki/system-worker-pool).
 - [ ] `POOL_FILTER_MAP` extension in `repos/noetl/noetl/core/runtime/pool_routing.py` — `system_*` tool kinds route to the `system` pool segment.
 - [ ] Server-side validation — only catalog entries under `system/` path may declare `system_*` tool kinds.
-- [ ] RBAC for the system pool's ServiceAccount — read keychain, write `noetl.event`, mutate catalog.
+- [ ] RBAC for the system pool's ServiceAccount — read keychain, **NO direct DB access** (must use `/api/internal/*` endpoints per the data-access-boundary rule).
 - [ ] Helm `workerPools.system` values section (opt-in, default disabled).
 - [ ] Kind validation rig — `repos/ops/automation/development/system-pool-validation.yaml` + `validate-system-pool.sh`.
 
-Acceptance: `noetl-worker-system-pool` deployment scales 1→N on `noetl_worker_pool_system` consumer lag; commands published to `noetl.commands.system.<eid>` get claimed by the system pool and not by user pools.
+Acceptance: `noetl-worker-system-pool` deployment scales 1→N on `noetl_worker_pool_system` consumer lag; commands published to `noetl.commands.system.<eid>` get claimed by the system pool and not by user pools.  A trivial `system/echo` playbook executes end-to-end as smoke test.
 
 ### Phase 2 — Migration system playbooks (retire Python pods)
 
 These playbooks REPLACE today's Python pods.  Each one is pure YAML using existing tool kinds.
 
-- [ ] **`system/outbox_publisher`** — replaces `python -m noetl.outbox_publisher`.  Steps:
-  1. `tool: postgres` — claim outbox batch (`SELECT outbox_id FROM noetl.outbox WHERE status IN ('PENDING', 'FAILED') ... FOR UPDATE SKIP LOCKED`, mark IN_FLIGHT, attempts+1).
+- [ ] **`system/outbox_publisher`** — replaces `python -m noetl.outbox_publisher`.  Per the data-access-boundary rule, claim + mark go through the server API; only the NATS publish is a direct tool call:
+  1. `tool: http POST /api/internal/outbox/claim` — server runs the SELECT FOR UPDATE SKIP LOCKED + IN_FLIGHT marking; returns the batch.
   2. `tool: nats` (iterator over batch rows) — publish JSON payload to `noetl.events.<tenant>.<org>.<eid>.<shard>`.
-  3. `tool: postgres` — mark rows PUBLISHED on success, FAILED with exponential backoff on error.
+  3. `tool: http POST /api/internal/outbox/mark-published` — server marks the batch PUBLISHED.
+  4. (On per-row publish failure) `tool: http POST /api/internal/outbox/mark-failed` — server marks with exponential backoff.
 
-  Triggered by KEDA on outbox depth OR by NATS `system/outbox.tick` subject from a server-side LISTEN/NOTIFY bridge (TBD).
+  Triggered by KEDA on `GET /api/internal/outbox/pending-count` (KEDA's HTTP scaler) OR by a NATS `system/outbox.tick` notification from a server-side LISTEN/NOTIFY bridge (TBD).
 
-- [ ] **`system/projector`** — replaces `python -m noetl.projector`.  Steps:
-  1. `tool: nats` — subscribe to `noetl.events.>` with consumer name = `system-projector-<shard_id>` (derived from worker pod name).
-  2. `tool: postgres` — batch INSERT into `noetl.event` with `ON CONFLICT (event_id) DO NOTHING` for idempotency.
-  3. Ack the NATS batch.
+- [ ] **`system/projector`** — replaces `python -m noetl.projector`.  Same boundary rule — write to `noetl.event` goes through the server:
+  1. `tool: nats` — pull batch from `noetl.events.>` (consumer name = `system-projector-<shard_id>`, derived from worker pod name).
+  2. `tool: http POST /api/internal/events/project` — server runs the batch INSERT with `ON CONFLICT (event_id) DO NOTHING`.
+  3. Ack the NATS batch on server 2xx.
 
   Sharded — one playbook execution per shard, shard derived from worker_id.
 
