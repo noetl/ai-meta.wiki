@@ -30,7 +30,9 @@ The five-hop auth flow (K8s Secret → pod env → keychain → tool: http → s
 | PR | What |
 |---|---|
 | [noetl/ops#143](https://github.com/noetl/ops/pull/143) | Deployment env wiring (15-line manifest patch — two env vars on the worker container). |
-| ai-meta@`<this-commit>` | Pointer bump for ops to `b6dd205`. |
+| [noetl/docs#178](https://github.com/noetl/docs/pull/178) | ADR Implementation status block — adds a "2026-06-02" status table to `system_pool_and_wasm_plugins.md` mirroring the umbrella-page matrix so the operator-facing ADR tracks the same phase status as the wiki. |
+| ai-meta@`fcc8216` | Pointer bump for ops `b77244e → b6dd205` + wiki `6d3b450 → dc392ee`. |
+| ai-meta@`<docs-bump>` | Pointer bump for docs `4535a60 → 8fa004a` (docs PR #178 squash-merge). |
 
 ### Kind verification
 
