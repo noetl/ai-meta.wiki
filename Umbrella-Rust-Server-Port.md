@@ -136,6 +136,56 @@ Acceptance: full execution lifecycle handled by Rust server, replayable against 
 - [ ] Helm chart values: `server.replicas` → `server.shards`
 - [ ] **Production cutover** — flip ingress; Python server retires
 
+#### Sharding sequence — request flow with N shards
+
+```
+Client          Gateway          Server-Shard-0    Server-Shard-1     Postgres
+  │                │                   │                 │                │
+  │ POST /api/execute                  │                 │                │
+  │ (no execution_id yet)              │                 │                │
+  ├───────────────►│                   │                 │                │
+  │                │ pick any shard    │                 │                │
+  │                │ (load-balance)    │                 │                │
+  │                ├──────────────────►│                 │                │
+  │                │                   │ generate eid    │                │
+  │                │                   │ (snowflake)     │                │
+  │                │                   │ INSERT execution│                │
+  │                │                   ├─────────────────┼───────────────►│
+  │                │ ◄─────────────────┤                 │                │
+  │ ◄──────────────┤ {execution_id: 12345}               │                │
+  │                │                                     │                │
+  │ GET /api/executions/12345                            │                │
+  │ X-Execution-ID: 12345                                │                │
+  ├───────────────►│                                     │                │
+  │                │ shard = 12345 % 2 = 1               │                │
+  │                ├─────────────────────────────────────►│                │
+  │                │                                     │ SELECT state    │
+  │                │                                     ├────────────────►│
+  │                │ ◄───────────────────────────────────┤                │
+  │ ◄──────────────┤ {status: RUNNING, ...}              │                │
+  │                                                                       │
+  │  Phase C internal endpoints (system pool calls)                       │
+  │                                                                       │
+  │  POST /api/internal/outbox/claim                                      │
+  │  X-Execution-ID: not required (claim is shard-aware via worker pod)   │
+  ├───────────────►│                                                      │
+  │                │  outbox claim fans out across all shards via         │
+  │                │  per-shard `outbox-publisher-<shard>` subscription   │
+  │                │  (each system pool worker pod owns a shard slice    │
+  │                │   like the projector does today)                     │
+  ▼                ▼                                                      ▼
+```
+
+**Sharding rules:**
+
+| Resource | Strategy |
+|---|---|
+| `noetl.execution` / `noetl.event` / `noetl.command` / `noetl.outbox` | Per-execution_id sharding (write to owning shard) |
+| `noetl.catalog` / `noetl.credential` / `noetl.keychain` | Shared (read from any shard, write to designated leader shard) |
+| `noetl.runtime` (worker heartbeats) | Per-pool sharding (worker_id hash) |
+
+Migration to sharded mode is **N=1 first** (no functional change), then scale to N=3 with `executionID % N` routing.
+
 ## Out of scope
 
 - System worker pool runtime + system playbooks → [Umbrella: System Pool Design](Umbrella-System-Pool-Design) (#46).  This umbrella **provides the endpoints** #46 needs; #46 builds the deployment + playbooks.

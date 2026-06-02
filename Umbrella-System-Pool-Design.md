@@ -135,6 +135,74 @@ These playbooks REPLACE today's Python pods.  Each one is pure YAML using existi
 
   Triggered by KEDA on `GET /api/internal/outbox/pending-count` (KEDA's HTTP scaler) OR by a NATS `system/outbox.tick` notification from a server-side LISTEN/NOTIFY bridge (TBD).
 
+  **Execution flow:**
+
+  ```
+              ┌──────────────────────────────────┐
+              │  KEDA HTTP scaler monitors:      │
+              │  GET /api/internal/outbox/       │
+              │      pending-count               │
+              │                                  │
+              │  pending > 0 → scale system pool │
+              │                  1 → N replicas  │
+              │                                  │
+              │  Server publishes:               │
+              │  noetl.commands.system.<eid>     │
+              │  for system/outbox_publisher     │
+              └──────────────┬───────────────────┘
+                             │
+                             ▼
+              ┌──────────────────────────────────┐
+              │  noetl-worker-system-pool        │
+              │  (Rust worker, system config:    │
+              │   NATS_CONSUMER=                 │
+              │     noetl_worker_pool_system,    │
+              │   filter=noetl.commands.system.>)│
+              └──────────────┬───────────────────┘
+                             │
+                             │ claims command → dispatches playbook
+                             ▼
+   ┌─────────────────────────────────────────────────────────┐
+   │  Playbook: system/outbox_publisher                      │
+   │                                                         │
+   │  Step 1: claim_batch                                    │
+   │    tool: http                                           │
+   │    POST {server}/api/internal/outbox/claim?limit=100    │
+   │    auth: system-pool-sa-token                           │
+   │    → server: SELECT FOR UPDATE SKIP LOCKED              │
+   │              UPDATE status=IN_FLIGHT, attempts+1        │
+   │    ← {rows: [{outbox_id, payload, ...}, ...]}           │
+   │                                                         │
+   │  Step 2: publish_batch  (iterator over rows)            │
+   │    tool: nats                                           │
+   │    subject: noetl.events.{tenant}.{org}.{eid}.{shard}   │
+   │    payload: item.payload  (already JSON)                │
+   │    → published to NATS NOETL_EVENTS stream              │
+   │                                                         │
+   │  Step 3: mark_published                                 │
+   │    tool: http                                           │
+   │    POST {server}/api/internal/outbox/mark-published     │
+   │    payload: {outbox_ids: publish_batch.success_ids}     │
+   │    → server: UPDATE status=PUBLISHED, published_at=now()│
+   │                                                         │
+   │  Step 4: mark_failed  (per-row failure branch)          │
+   │    tool: http                                           │
+   │    POST {server}/api/internal/outbox/mark-failed        │
+   │    payload: {outbox_id, error, attempts}                │
+   │    → server: UPDATE status=FAILED with backoff in       │
+   │              available_at = now() + 2^attempts seconds  │
+   └─────────────────────────────────────────────────────────┘
+                             │
+                             │ playbook completes
+                             ▼
+   ┌─────────────────────────────────────────────────────────┐
+   │  Worker emits call.done via POST /api/events            │
+   │  → server writes to event_outbox (PENDING)              │
+   │  → next iteration of this playbook picks it up          │
+   │    (bootstrap-tolerant; one-tick delay; audit closes)   │
+   └─────────────────────────────────────────────────────────┘
+  ```
+
 - [ ] **`system/projector`** — replaces `python -m noetl.projector`.  Same boundary rule — write to `noetl.event` goes through the server:
   1. `tool: nats` — pull batch from `noetl.events.>` (consumer name = `system-projector-<shard_id>`, derived from worker pod name).
   2. `tool: http POST /api/internal/events/project` — server runs the batch INSERT with `ON CONFLICT (event_id) DO NOTHING`.
