@@ -14,6 +14,67 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-02 (late evening 5) — Phase 2.a.2 path-based pool routing shipped
+
+**Agent:** Claude (continuation of same calendar-day session)
+**Repos touched:** `noetl/noetl`, `noetl/ops`, `noetl/noetl.wiki`, `noetl/ai-meta`, `noetl/ai-meta.wiki`
+
+### Headline
+
+The last remaining Phase 2.a sub-task lands.  `system/*` playbooks now route to `noetl_worker_pool_system` regardless of tool kind — `system/outbox_publisher`'s `tool: http` + `tool: nats` steps reach the system pool, not the shared one.
+
+### What landed
+
+| PR | What |
+|---|---|
+| [noetl/noetl#661](https://github.com/noetl/noetl/pull/661) → **v4.11.0** | Path-based routing core: `POOL_PATH_PREFIX_MAP`, `pool_segment_for_path`, `playbook_path` threaded through 4 emit call sites (`execution.py`, `events.py`, `batch.py`, `command_reaper.py`), `_publish_commands_with_recovery` accepts 6-tuples (backward-compat 4/5-tuple unpack), new `catalog_path_for(catalog_id)` LRU cache (1024 entries, immutable per id, negative caching), 18 new tests + KEDA drift-guard for `scaledobject-worker-system-pool.yaml`. |
+| [noetl/ops#144](https://github.com/noetl/ops/pull/144) | Kind validation rig: `automation/development/validate-system-pool-routing.sh` + two `tool: python` fixture playbooks (one under `system/`, one under `tests/fixtures/`).  Asserts consumer-delivery deltas via the NATS HTTP monitoring endpoint. |
+| ai-meta@`<this-commit>` | Pointer bump for noetl `27fdaacc → dd2615b5` + ops `b6dd205 → 66282e7` + ai-meta-wiki `20c1351 → <next>` + noetl-wiki `37ffb06 → cd39fa3`. |
+
+### Design picked
+
+Option (a) path-based — captures intent at the right layer.  Playbook authors keep normal tool kinds; the **catalog path** is the source of privilege.  Path-based segment wins over tool-kind segment, so a `system/foo` playbook with `tool: http` reaches `system`, but `agent` outside `system/` still reaches `python`.  Subject shape stays `noetl.commands.<pool>.<execution_id>` per noetl/ai-meta#42.
+
+### Kind validation (this session)
+
+```
+==> Sampling consumer deltas
+    system pool delivered (after):  3  (delta=1)
+    shared pool delivered (after):  599  (delta=1)
+
+    ✅ system pool received system-playbook command: delta=1 (≥ 1)
+    ✅ shared pool received user-playbook command: delta=1 (≥ 1)
+
+==> Probing noetl.event for command.issued events
+    exec=640685381582586090 type=command.issued step=start tool=python path=system/routing_test
+    exec=640685384325660911 type=command.issued step=start tool=python path=tests/fixtures/routing_test
+
+==> All routing assertions passed
+```
+
+### Phase 2.a complete
+
+| Sub-task | PR | Status |
+|---|---|---|
+| 2.a.1 Playbook YAML | noetl/ops#142 | ✅ |
+| 2.a.2 Server-side `system/*` routing | noetl/noetl#661 + noetl/ops#144 | ✅ |
+| 2.a.3 Bearer-token wiring | noetl/ops#143 | ✅ |
+
+End-to-end outbox publishing is one small playbook-auth-block fix away from working — flagged in [#50 comment](https://github.com/noetl/ai-meta/issues/50#issuecomment-4607808949).  The merged `system/outbox_publisher.yaml` uses the non-existent `{{ secret(...) }}` template helper and the `internal_api_token` alias instead of the verbatim `NOETL_INTERNAL_API_TOKEN` env-var name the worker actually lifts.  Small follow-up PR on noetl/ops.
+
+### Wiki
+
+- noetl wiki: new [`pool_routing` page](https://github.com/noetl/noetl/wiki/pool_routing) covers the contract, the cache, the precedence rule, and the validation harness.  Sidebar + Home table updated in lockstep (Rule 2b).
+- ai-meta wiki: Umbrella-System-Pool-Design status matrix updated (Phase 2.a.2 ⏳ → ✅); Releases timeline rows; Home active-umbrella row.
+
+### Next session
+
+1. **System playbook auth-block fix** — small `noetl/ops` PR adjusting `playbooks/system/outbox_publisher.yaml` to use `auth: { type: bearer, credential: NOETL_INTERNAL_API_TOKEN }` instead of the broken `{{ secret(...) }}` template.
+2. **End-to-end outbox-publisher kind validation** once the playbook fix lands.
+3. **Move on to #47** (Rust worker `task_sequence` tool kind regression gap) or **#48** (postgres credential alias resolution gap), per "go in order".
+
+---
+
 ## 2026-06-02 (late evening 4) — Phase 2.a.3 keychain env wiring shipped
 
 **Agent:** Claude (continuation of same calendar-day session)

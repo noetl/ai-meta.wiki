@@ -60,9 +60,11 @@ Model analogy: Oracle's SYS schema (privileged namespace, platform extends itsel
 |     Playbook registered, uses tool: http + tool: nats          |
 |     auth: { type: bearer, credential: NOETL_INTERNAL_API_TOKEN }
 |                                                                |
-|  Phase 2.a.2 — server-side system/* routing         ⏳ pending |
-|     pool_routing.py extension for system/* playbook paths      |
-|     publishes commands to noetl.commands.system.<eid>          |
+|  Phase 2.a.2 — server-side system/* routing         ✅ shipped |
+|     pool_routing.py POOL_PATH_PREFIX_MAP + catalog_path_for    |
+|     LRU cache.  Subject: noetl.commands.system.<eid>.          |
+|     PRs noetl/noetl#661 (v4.11.0) + noetl/ops#144 merged.      |
+|     Kind-validated: consumer-delivery delta = 1 each pool.     |
 |                                                                |
 |  Phase 2.a.3 — deployment env wiring                ✅ shipped |
 |     NOETL_KEYCHAIN_ENV_VARS=NOETL_INTERNAL_API_TOKEN added      |

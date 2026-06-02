@@ -15,6 +15,8 @@ Maintained alongside submodule pointer bumps.
 
 | Date | Repo | Version | Headline |
 |---|---|---|---|
+| **2026-06-02** | `noetl/ops` | (untagged @ `66282e7`) | Kind validation rig for system-pool path-based routing — [#144](https://github.com/noetl/ops/pull/144).  Pairs with noetl/noetl#661. |
+| **2026-06-02** | `noetl/noetl` | **v4.11.0** | Path-based pool routing for `system/*` playbooks (POOL_PATH_PREFIX_MAP + catalog_path_for LRU cache + 6-tuple publish path) — [#661](https://github.com/noetl/noetl/pull/661).  #46 Phase 2.a.2 complete. |
 | **2026-06-02** | `noetl/ops` | (untagged @ `b6dd205`) | System pool deployment env wiring — `NOETL_KEYCHAIN_ENV_VARS=NOETL_INTERNAL_API_TOKEN` — [#143](https://github.com/noetl/ops/pull/143).  #46 Phase 2.a.3 complete. |
 | **2026-06-02** | `noetl/ops` | (untagged @ `b77244e`) | `playbooks/system/outbox_publisher.yaml` — first system playbook — [#142](https://github.com/noetl/ops/pull/142).  #46 Phase 2.a.1 complete. |
 | **2026-06-02** | `noetl/ops` | (untagged @ `a529e55`) | System worker pool deployment manifests + `/api/internal/*` validation rig — [#141](https://github.com/noetl/ops/pull/141), [#139](https://github.com/noetl/ops/pull/139).  #46 Phase 1.b complete. |
@@ -78,6 +80,7 @@ Maintained alongside submodule pointer bumps.
 
 | Version | Date | Notes | GitHub Release |
 |---|---|---|---|
+| **v4.11.0** | 2026-06-02 | Path-based pool routing for `system/*` playbooks.  Extends `pool_routing.py` with `POOL_PATH_PREFIX_MAP` (privileged catalog path → pool segment); precedence rule: path wins over tool kind.  Adds `catalog_path_for(catalog_id)` LRU cache.  Threads `playbook_path` through the publish pipeline (4 emit call sites + `_publish_commands_with_recovery` + reaper).  Closes [#46 Phase 2.a.2](https://github.com/noetl/ai-meta/issues/46).  Merged via [#661](https://github.com/noetl/noetl/pull/661). | [release](https://github.com/noetl/noetl/releases/tag/v4.11.0) |
 | **v4.10.1** | 2026-06-02 | Kind-validation fixes for v4.10.0: router prefix `/api/internal` → `/internal`; dict-row tuple subscript in pending-count; `noetl.event` schema match (partitioned table, NOT NULL cols, ON CONFLICT DO NOTHING).  Merged via [#660](https://github.com/noetl/noetl/pull/660). | [release](https://github.com/noetl/noetl/releases/tag/v4.10.1) |
 | **v4.10.0** | 2026-06-02 | Internal API endpoints (`/api/internal/outbox/{claim,mark-published,mark-failed,pending-count}` + `/api/internal/events/project`) for the system worker pool; bearer-token gated.  Unblocks [#46 Phase 2](https://github.com/noetl/ai-meta/issues/46) system playbooks. | [release](https://github.com/noetl/noetl/releases/tag/v4.10.0) |
 | v4.8.0 | 2026-06-01 | KEDA multi-trigger ScaledObject generator; pool routing module (`pool_routing.py`) | [release](https://github.com/noetl/noetl/releases/tag/v4.8.0) |
