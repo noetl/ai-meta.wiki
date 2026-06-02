@@ -42,6 +42,39 @@ Model analogy: Oracle's SYS schema (privileged namespace, platform extends itsel
    └──────────────────────────────────────────────────────────────┘
 ```
 
+## Implementation status (2026-06-02)
+
+```
++----------------------------------------------------------------+
+|                                                                |
+|  Phase 1.a — server /api/internal/* endpoints       ✅ shipped |
+|     Python (v4.10.1) ✅ kind-validated                         |
+|     Rust   (v2.1.1)  ✅ unit-tested (kind-val pending)         |
+|                                                                |
+|  Phase 1.b — system worker pool deployment          ✅ shipped |
+|     Pool deployed + idle on noetl_worker_pool_system           |
+|     KEDA ScaledObject READY                                    |
+|     Bearer token mounted, /api/internal call works             |
+|                                                                |
+|  Phase 2.a.1 — system/outbox_publisher.yaml         ✅ shipped |
+|     Playbook registered, uses tool: http + tool: nats          |
+|     auth: { type: bearer, credential: NOETL_INTERNAL_API_TOKEN }
+|                                                                |
+|  Phase 2.a.2 — server-side system/* routing         ⏳ pending |
+|     pool_routing.py extension for system/* playbook paths      |
+|     publishes commands to noetl.commands.system.<eid>          |
+|                                                                |
+|  Phase 2.a.3 — deployment env wiring                ⏳ in PR   |
+|     NOETL_KEYCHAIN_ENV_VARS=NOETL_INTERNAL_API_TOKEN            |
+|     PR #143 open                                               |
+|                                                                |
+|  Phase 2.b — system/projector.yaml                  ⏳ blocked |
+|  Phase 3   — additional playbooks (auth, RBAC, etc.) ⏳ later  |
+|  Phase 4   — WASM compilation                       ⏳ later  |
+|                                                                |
++----------------------------------------------------------------+
+```
+
 ## Long-term Python trajectory
 
 ```
@@ -75,6 +108,64 @@ Instead of writing more compiled Rust services, **encode services as playbooks**
 3. **Tenant override** — tenants can supply `<tenant>/system/<name>` to customise platform behavior for their tenant without forking the platform.
 
 WASM compilation makes the perf argument moot — a YAML playbook compiled to WASM runs at near-native speed inside the worker's wasmtime host.
+
+## Auth flow — Secret to API call (kind-validated 2026-06-02)
+
+The bearer-token plumbing that connects a K8s Secret to a system playbook's `tool: http` call uses **only existing NoETL primitives** — no new code required.  Five hops:
+
+```
++------------------------------------------+
+|  K8s Secret  noetl-internal-api-token    |
+|    key=token, value=<32-byte hex token>  |
++--------------------+---------------------+
+                     |
+                     | valueFrom.secretKeyRef
+                     v
++------------------------------------------+
+|  Pod env (worker-system-pool)            |
+|    NOETL_INTERNAL_API_TOKEN=<token>      |
+|    NOETL_KEYCHAIN_ENV_VARS=NOETL_INTERNAL_API_TOKEN
++--------------------+---------------------+
+                     |
+                     | worker startup
+                     | load_keychain_env_allowlist()
+                     v
++------------------------------------------+
+|  ctx.secrets["NOETL_INTERNAL_API_TOKEN"] |
+|    = "<token>" (verbatim env-var name    |
+|       used as the keychain alias)        |
++--------------------+---------------------+
+                     |
+                     | playbook command dispatch
+                     v
++------------------------------------------+
+|  tool: http                              |
+|    auth:                                 |
+|      type: bearer                        |
+|      credential: NOETL_INTERNAL_API_TOKEN|
+|                                          |
+|  AuthResolver.resolve_bearer():          |
+|    ctx.get_secret("NOETL_INTERNAL_..")   |
++--------------------+---------------------+
+                     |
+                     | HTTPS request
+                     v
++------------------------------------------+
+|  GET/POST /api/internal/outbox/...       |
+|    Authorization: Bearer <token>         |
++--------------------+---------------------+
+                     |
+                     | server auth gate
+                     | secrets.compare_digest(provided, expected)
+                     v
++------------------------------------------+
+|  noetl-server                            |
+|    NOETL_INTERNAL_API_TOKEN env match    |
+|  ✅ 200 OK with payload                  |
++------------------------------------------+
+```
+
+Each hop reuses an existing primitive: K8s Secret, env-var mount, `NOETL_KEYCHAIN_ENV_VARS` allow-list, `AuthResolver`, `secrets.compare_digest` server gate.  Phase 2.a.3 turned out to be configuration-only (no Rust code).
 
 ## Data access boundary (2026-06-02 PM refinement)
 

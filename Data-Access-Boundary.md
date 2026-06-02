@@ -61,6 +61,56 @@ service-account token; user-pool workers can't call those
 routes (403).  Everything else (`/api/events`, `/api/catalog/*`,
 etc.) is open to all worker pools with appropriate auth.
 
+## Auth flow detail (kind-validated 2026-06-02)
+
+The bearer-token plumbing reuses **only existing NoETL primitives** — no new code:
+
+```
++------------------------------------------+
+|  K8s Secret  noetl-internal-api-token    |
+|    key=token, value=<32-byte hex>        |
++--------------------+---------------------+
+                     |
+                     | valueFrom.secretKeyRef
+                     v
++------------------------------------------+
+|  Pod env (worker-system-pool)            |
+|    NOETL_INTERNAL_API_TOKEN=<token>      |
+|    NOETL_KEYCHAIN_ENV_VARS=NOETL_INTERNAL_API_TOKEN
++--------------------+---------------------+
+                     |
+                     | worker startup
+                     | load_keychain_env_allowlist()
+                     v
++------------------------------------------+
+|  ctx.secrets["NOETL_INTERNAL_API_TOKEN"] |
+|    = "<token>"                           |
++--------------------+---------------------+
+                     |
+                     | playbook command dispatch
+                     v
++------------------------------------------+
+|  tool: http                              |
+|    auth:                                 |
+|      type: bearer                        |
+|      credential: NOETL_INTERNAL_API_TOKEN|
+|  AuthResolver.resolve_bearer():          |
+|    ctx.get_secret("NOETL_INTERNAL_..")   |
++--------------------+---------------------+
+                     |
+                     | HTTPS
+                     v
++------------------------------------------+
+|  /api/internal/* + Authorization header  |
+|    server: secrets.compare_digest        |
+|  ✅ 200 OK                               |
++------------------------------------------+
+```
+
+Five hops, each an existing primitive: K8s Secret, env mount, `NOETL_KEYCHAIN_ENV_VARS` allow-list, `AuthResolver`, server's constant-time comparison gate.
+
+**Phase 2.a.3 turned out to be configuration-only** — no Rust code change.  The deployment manifest adds two env vars; the playbook references the alias via the standard `auth:` block.
+
 ## Why
 
 Three load-bearing reasons:

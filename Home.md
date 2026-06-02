@@ -105,10 +105,11 @@ Quick view of the production repos and their current versions:
               │  (Rust)          │  auth · SSE · subscriptions
               └────────┬─────────┘
                        │ HTTPS
-              ┌────────▼─────────┐
-              │  Server (Python) │  noetl/noetl    v4.8.0
-              │  noetl-server    │  catalog · execute · events
-              └────────┬─────────┘
+              ┌────────▼─────────────────────────────────────┐
+              │  noetl-server (Python v4.10.1 + Rust v2.1.1) │
+              │  catalog · execute · events · /api/internal  │
+              │  [✅ /api/internal/* on both servers]        │
+              └────────┬─────────────────────────────────────┘
                        │
         ┌──────────────┼──────────────────┐
         │              │                  │
@@ -116,19 +117,36 @@ Quick view of the production repos and their current versions:
   ┌──────────┐  ┌────────────┐    ┌────────────┐
   │ outbox-  │  │ projector  │    │ NATS       │
   │ publisher│  │ (Python)   │    │ JetStream  │
-  │ (Python) │  │            │    │            │
-  └──────────┘  └────────────┘    └─────┬──────┘
+  │ (Python) │  │            │    │ NOETL_*    │
+  │ ↓ to-be- │  │ ↓ to-be-   │    └─────┬──────┘
+  │ retired  │  │ retired    │          │
+  └──────────┘  └────────────┘          │
                                         │
-                          ┌─────────────┼────────────┐
-                          ▼             ▼            ▼
-                    ┌─────────┐  ┌──────────┐  ┌─────────────┐
-                    │ Python  │  │ Rust     │  │ system-pool │
-                    │ worker  │  │ worker   │  │ (proposed)  │
-                    │ pool    │  │ v5.9.0   │  │ #46         │
-                    └─────────┘  └──────────┘  └─────────────┘
-                       agent       shared          system_*
-                       kind        kinds           kinds
+                  ┌─────────────────────┼─────────────────────┐
+                  ▼                     ▼                     ▼
+            ┌──────────┐          ┌──────────┐         ┌──────────────────┐
+            │ Python   │          │ Rust     │         │ worker-system-   │
+            │ worker   │          │ worker   │         │ pool (Rust ✅)   │
+            │ pool     │          │ pool     │         │ + NOETL_INTERNAL │
+            │          │          │ v5.9.0   │         │   _API_TOKEN env │
+            └──────────┘          └──────────┘         └──────────────────┘
+              agent kind            shared kinds          system_* kinds
+              consumer:             consumer:             consumer:
+              noetl_worker_pool     ..._pool_shared       ..._pool_system
+              filter:               filter:               filter:
+              (legacy)              noetl.commands.       noetl.commands.
+                                    shared.>              system.>
+
+[Status legend: ✅ = shipped + kind-validated; ↓ = to-be-retired by
+ system playbook taking over its function]
 ```
+
+**What's live on kind right now (2026-06-02 end of session):**
+
+- `noetl-server` (Python v4.10.1 + Rust v2.1.1 unit-tested) — `/api/internal/*` endpoints; kind-validated on Python.
+- `worker-system-pool` deployed + idle on `noetl.commands.system.>` consumer; bearer token mounted from K8s Secret.
+- `system/outbox_publisher.yaml` registered in the catalog (after [noetl/ops#142](https://github.com/noetl/ops/pull/142) merged).
+- `outbox-publisher` (Python) + `projector` (Python) **still running** — handover happens once Phase 2.a.2 server routing lands.
 
 Per-pool NATS routing scheme details: [noetl/ai-meta#42][i42]
 (merged 2026-06-01).
