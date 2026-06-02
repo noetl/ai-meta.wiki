@@ -38,7 +38,7 @@ session decisions.
 | # | Opened | Last update | Umbrella | Status | Wiki page |
 |---|---|---|---|---|---|
 | **[#49][i49]** | 2026-06-02 | 2026-06-02 | **Rust server FastAPI parity port — primary** | Phase C ✅ shipped + **kind-validated on Python** (v4.10.1); Rust v2.1.1 unit-tested, kind-validation deferred | [Umbrella: Rust Server Port](Umbrella-Rust-Server-Port) |
-| **[#46][i46]** | 2026-06-02 | 2026-06-02 | **System worker pool + system playbooks — primary** | Phase 1.a ✅ **kind-validated (Python)**; Phase 1.b deployment + Phase 2 playbooks ready to start | [Umbrella: System Pool Design](Umbrella-System-Pool-Design) |
+| **[#46][i46]** | 2026-06-02 | 2026-06-02 | **System worker pool + system playbooks — primary** | Phase 1.a ✅ kind-validated (Python); Phase 1.b ✅ **system pool deployed on kind**; Phase 2.a playbook is next | [Umbrella: System Pool Design](Umbrella-System-Pool-Design) |
 | [#43][i43] | 2026-06-02 | 2026-06-02 | R-3 Phase C-2: container tool kind callback for K8s Job dispatch | In flight (design) | [Umbrella: Container Tool Callback](Umbrella-Container-Tool-Callback) |
 | [#47][i47] | 2026-06-02 | 2026-06-02 | Rust worker: implement `task_sequence` tool kind (regression gap) | Ready to pick up | [Umbrella: Rust Worker Parity Gaps](Umbrella-Rust-Worker-Parity-Gaps) |
 | [#48][i48] | 2026-06-02 | 2026-06-02 | Rust worker: postgres tool credential alias resolution (regression gap) | Ready to pick up | [Umbrella: Rust Worker Parity Gaps](Umbrella-Rust-Worker-Parity-Gaps) |

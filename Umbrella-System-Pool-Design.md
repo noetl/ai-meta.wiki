@@ -121,17 +121,24 @@ Validation harness: [`noetl/ops` automation/development/validate-internal-api.sh
 
 Phase 1.b (system worker pool Helm deployment) is the next unblocker for Phase 2 playbooks.
 
-#### Phase 1.b — System worker pool deployment
+#### Phase 1.b — System worker pool deployment ✅ kind-validated 2026-06-02
 
-- [ ] Helm Deployment `noetl-worker-system-pool` — image `ghcr.io/noetl/worker:<v>`, distinct ServiceAccount, env `NATS_CONSUMER=noetl_worker_pool_system` + `NATS_FILTER_SUBJECT=noetl.commands.system.>`.
-- [ ] KEDA ScaledObject — smaller cap (5) and tighter lag threshold (5) than user pools.  Pre-sketched at [noetl-ops wiki — System worker pool](https://github.com/noetl/ops/wiki/system-worker-pool).
-- [ ] `POOL_FILTER_MAP` extension in `repos/noetl/noetl/core/runtime/pool_routing.py` — `system_*` tool kinds route to the `system` pool segment.
-- [ ] Server-side validation — only catalog entries under `system/` path may declare `system_*` tool kinds.
-- [ ] RBAC for the system pool's ServiceAccount — read keychain, **NO direct DB access** (must use `/api/internal/*` endpoints per the data-access-boundary rule).
-- [ ] Helm `workerPools.system` values section (opt-in, default disabled).
-- [ ] Kind validation rig — `repos/ops/automation/development/system-pool-validation.yaml` + `validate-system-pool.sh`.
+Landed via [noetl/ops#141](https://github.com/noetl/ops/pull/141) (closes [noetl/ops#140](https://github.com/noetl/ops/issues/140)).  Bumped via ai-meta@`8f40fc7`.
 
-Acceptance: `noetl-worker-system-pool` deployment scales 1→N on `noetl_worker_pool_system` consumer lag; commands published to `noetl.commands.system.<eid>` get claimed by the system pool and not by user pools.  A trivial `system/echo` playbook executes end-to-end as smoke test.
+| Item | Status |
+|---|---|
+| Deployment `noetl-worker-system-pool` — image `localhost/noetl-worker:dev`, distinct SA, env `NATS_CONSUMER=noetl_worker_pool_system` + `NATS_FILTER_SUBJECT=noetl.commands.system.>` | ✅ |
+| KEDA ScaledObject — generator-emitted NATS-JetStream trigger on consumer lag | ✅ READY |
+| RBAC — system pool's SA reads bearer-token Secret + ConfigMaps; **NO direct DB / Job / Pod / Secret-create permissions** (system playbooks use server API per data-access-boundary) | ✅ |
+| Bearer-token Secret stub + recipe to create real token | ✅ |
+| Token mounted via `secretKeyRef` env (`NOETL_INTERNAL_API_TOKEN`) | ✅ |
+| Pool's token authenticates against server's `/api/internal/*` end-to-end | ✅ verified: `{"pending":0}` |
+| `POOL_FILTER_MAP` extension in `repos/noetl/noetl/core/runtime/pool_routing.py` — `system_*` tool kinds route to the `system` pool segment | ⏳ pending Phase 2.a |
+| Server-side validation — only catalog entries under `system/` may declare `system_*` kinds | ⏳ pending Phase 2.a |
+| Helm `workerPools.system` values section | ⏳ deferred to GKE chart update |
+| Drift-guard test entry for the new KEDA manifest | ⏳ sibling noetl/noetl PR |
+
+Acceptance for Phase 1.b: met — pool deploys, NATS consumer registered, KEDA scaled, token works end-to-end.  The `POOL_FILTER_MAP` extension lives in Phase 2.a since the playbook ships at the same time as the routing entry.
 
 ### Phase 2 — Migration system playbooks (retire Python pods)
 

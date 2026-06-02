@@ -15,6 +15,7 @@ Maintained alongside submodule pointer bumps.
 
 | Date | Repo | Version | Headline |
 |---|---|---|---|
+| **2026-06-02** | `noetl/ops` | (untagged @ `a529e55`) | System worker pool deployment manifests + `/api/internal/*` validation rig — [#141](https://github.com/noetl/ops/pull/141), [#139](https://github.com/noetl/ops/pull/139).  #46 Phase 1.b complete. |
 | **2026-06-02** | `noetl/server` | **v2.1.1** | events/project schema-match fix (partitioned table, NOT NULL cols, ON CONFLICT DO NOTHING) — [#13](https://github.com/noetl/server/pull/13) |
 | **2026-06-02** | `noetl/noetl` | **v4.10.1** | Internal API kind-validation fixes (router prefix, dict-row, noetl.event schema) — [#660](https://github.com/noetl/noetl/pull/660) |
 | **2026-06-02** | `noetl/server` | **v2.1.0** | Rust mirror of `/api/internal/*` endpoints — [#12](https://github.com/noetl/server/pull/12).  Closes #49 Phase C on the Rust side. |

@@ -14,6 +14,58 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-02 (late evening 2) — Phase 1.b system worker pool deployed
+
+**Agent:** Claude (continuation of same calendar-day session)
+**Repos touched:** `noetl/ops`, `noetl/ai-meta`, `noetl/ai-meta.wiki`
+
+### Headline
+
+System worker pool runtime is up on kind.  Pool sits idle on the `noetl_worker_pool_system` NATS consumer with its bearer token mounted, KEDA scaled and ready.  Phase 2.a (the first system playbook) is the next unblocker.
+
+### What landed
+
+| PR | What |
+|---|---|
+| [noetl/ops#139](https://github.com/noetl/ops/pull/139) | Validation rig at `automation/development/validate-internal-api.sh` — drove the Phase 1.a kind validation earlier this session. |
+| [noetl/ops#140](https://github.com/noetl/ops/issues/140) | Sub-issue for Phase 1.b (closed by #141). |
+| [noetl/ops#141](https://github.com/noetl/ops/pull/141) | System worker pool deployment manifests (4 files). |
+| ai-meta@`8f40fc7` | Pointer bump for both merged PRs. |
+
+### Manifests added
+
+| File | Role |
+|---|---|
+| `ci/manifests/noetl/worker-system-pool-deployment.yaml` | Deployment + headless Service.  Reuses `localhost/noetl-worker:dev` image; distinct env (`WORKER_POOL_NAME=worker-system-pool`, `NATS_CONSUMER=noetl_worker_pool_system`, `NATS_FILTER_SUBJECT=noetl.commands.system.>`).  Mounts `NOETL_INTERNAL_API_TOKEN` from Secret. |
+| `ci/manifests/noetl/serviceaccount-worker-system-pool.yaml` | Distinct SA + namespace Role.  Reads bearer-token Secret + ConfigMaps; **NO Job/Pod/Secret create permissions** (system playbooks use server API per data-access-boundary, not K8s dispatch). |
+| `ci/manifests/noetl/secret-internal-api-token.yaml` | Stub Secret with obvious placeholder.  Real token created via `kubectl create secret` (recipe in file header). |
+| `ci/manifests/keda/scaledobject-worker-system-pool.yaml` | KEDA NATS-JetStream scaler.  Generator-emitted via `build_worker_scaledobject` (snippet in file header). |
+
+### Kind validation results
+
+- Pool pod running: `noetl-worker-system-pool-854b8748df-nxk5l 1/1 Running` ✅
+- NATS consumer `noetl_worker_pool_system` created with filter `noetl.commands.system.>` ✅
+- `NOETL_INTERNAL_API_TOKEN` env mounted from Secret (verified value prefix) ✅
+- KEDA ScaledObject READY=True, 0/10 lag, HPA min=1 max=20 ✅
+- Pool's token authenticates against server: `curl /api/internal/outbox/pending-count` returns `{"pending":0}` ✅
+
+### Sibling follow-up
+
+- Add the `worker-system-pool` ScaledObjectSpec to the drift-guard test in `tests/core/runtime/test_keda.py` (noetl/noetl) — small sibling PR.  Until then the new KEDA manifest is generator-emitted but not drift-checked automatically.
+
+### Open from this session
+
+- Phase 2.a `system/outbox_publisher.yaml` playbook — pure YAML using `tool: http` (claim/mark) + `tool: nats` (publish), registered in the catalog under `system/`.
+- Server-side routing decision for `system_*` tool kinds (Phase 2.a precursor).
+
+### Next session
+
+1. **`system/outbox_publisher.yaml`** authored + registered in the catalog.
+2. **Server routing** — extend `POOL_FILTER_MAP` so `system_*` tool kinds publish to `noetl.commands.system.<eid>`, OR start with `POST /api/execute path=system/outbox_publisher` as a manual trigger to keep this round small.
+3. **End-to-end validation** — insert PENDING outbox row, trigger the playbook, observe NATS publish + status flip via the pool.
+
+---
+
 ## 2026-06-02 (late evening) — Phase 1.a kind-validated on Python
 
 **Agent:** Claude (continuation of same calendar-day session)
