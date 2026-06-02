@@ -14,6 +14,49 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-02 (late evening 4) — Phase 2.a.3 keychain env wiring shipped
+
+**Agent:** Claude (continuation of same calendar-day session)
+**Repos touched:** `noetl/ops`, `noetl/ai-meta`, `noetl/ai-meta.wiki`
+
+### Headline
+
+`noetl/ops#143` merged.  The system pool's deployment manifest now sets `NOETL_KEYCHAIN_ENV_VARS=NOETL_INTERNAL_API_TOKEN`, so on worker startup `load_keychain_env_allowlist()` lifts the bearer token into `ctx.secrets["NOETL_INTERNAL_API_TOKEN"]` where the playbook's `auth: { type: bearer, credential: NOETL_INTERNAL_API_TOKEN }` block can resolve it via the standard `AuthResolver`.
+
+The five-hop auth flow (K8s Secret → pod env → keychain → tool: http → server gate) is now in place end-to-end without any new Rust code — same five existing primitives codified in the [Data-Access-Boundary](Data-Access-Boundary) page.
+
+### What landed
+
+| PR | What |
+|---|---|
+| [noetl/ops#143](https://github.com/noetl/ops/pull/143) | Deployment env wiring (15-line manifest patch — two env vars on the worker container). |
+| ai-meta@`<this-commit>` | Pointer bump for ops to `b6dd205`. |
+
+### Kind verification
+
+- Manifest applied to kind, deployment rolled out.
+- New pod `noetl-worker-system-pool-77f444459f-zxtff` running.
+- Env vars verified live on the pod:
+  - `NOETL_KEYCHAIN_ENV_VARS=NOETL_INTERNAL_API_TOKEN` ✅
+  - `NOETL_INTERNAL_API_TOKEN=b59f5ac7…` (token prefix) ✅
+  - `WORKER_POOL_NAME=worker-system-pool` ✅
+  - `NATS_CONSUMER=noetl_worker_pool_system` ✅
+
+### Phase 2.a sub-task status
+
+| Sub-task | PR | Status |
+|---|---|---|
+| 2.a.1 Playbook YAML | [noetl/ops#142](https://github.com/noetl/ops/pull/142) | ✅ merged |
+| 2.a.2 Server-side `system/*` routing | (TBD) | ⏳ Not started — last remaining piece |
+| 2.a.3 Bearer-token wiring (deployment env) | [noetl/ops#143](https://github.com/noetl/ops/pull/143) | ✅ merged |
+
+### Next session
+
+1. **Phase 2.a.2 server-side routing** — only remaining sub-task before end-to-end kind validation of the system playbook is possible.  Extend `pool_routing.py` so `system/*` playbook commands publish to `noetl.commands.system.<eid>`.  Two design options (path-based vs `system_*` kinds) noted in [#50](https://github.com/noetl/ai-meta/issues/50).
+2. **End-to-end kind validation** once 2.a.2 lands: register playbook → trigger via `/api/execute` → observe system pool claim, call `/api/internal/*`, publish to NATS, status flip.
+
+---
+
 ## 2026-06-02 (late evening 3) — Phase 2.a.1 system/outbox_publisher playbook shipped
 
 **Agent:** Claude (continuation of same calendar-day session)

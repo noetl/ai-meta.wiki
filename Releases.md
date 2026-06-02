@@ -15,6 +15,7 @@ Maintained alongside submodule pointer bumps.
 
 | Date | Repo | Version | Headline |
 |---|---|---|---|
+| **2026-06-02** | `noetl/ops` | (untagged @ `b6dd205`) | System pool deployment env wiring — `NOETL_KEYCHAIN_ENV_VARS=NOETL_INTERNAL_API_TOKEN` — [#143](https://github.com/noetl/ops/pull/143).  #46 Phase 2.a.3 complete. |
 | **2026-06-02** | `noetl/ops` | (untagged @ `b77244e`) | `playbooks/system/outbox_publisher.yaml` — first system playbook — [#142](https://github.com/noetl/ops/pull/142).  #46 Phase 2.a.1 complete. |
 | **2026-06-02** | `noetl/ops` | (untagged @ `a529e55`) | System worker pool deployment manifests + `/api/internal/*` validation rig — [#141](https://github.com/noetl/ops/pull/141), [#139](https://github.com/noetl/ops/pull/139).  #46 Phase 1.b complete. |
 | **2026-06-02** | `noetl/server` | **v2.1.1** | events/project schema-match fix (partitioned table, NOT NULL cols, ON CONFLICT DO NOTHING) — [#13](https://github.com/noetl/server/pull/13) |

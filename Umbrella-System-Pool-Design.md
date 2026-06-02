@@ -64,9 +64,9 @@ Model analogy: Oracle's SYS schema (privileged namespace, platform extends itsel
 |     pool_routing.py extension for system/* playbook paths      |
 |     publishes commands to noetl.commands.system.<eid>          |
 |                                                                |
-|  Phase 2.a.3 — deployment env wiring                ⏳ in PR   |
-|     NOETL_KEYCHAIN_ENV_VARS=NOETL_INTERNAL_API_TOKEN            |
-|     PR #143 open                                               |
+|  Phase 2.a.3 — deployment env wiring                ✅ shipped |
+|     NOETL_KEYCHAIN_ENV_VARS=NOETL_INTERNAL_API_TOKEN added      |
+|     PR noetl/ops#143 merged; manifest applied to kind          |
 |                                                                |
 |  Phase 2.b — system/projector.yaml                  ⏳ blocked |
 |  Phase 3   — additional playbooks (auth, RBAC, etc.) ⏳ later  |
