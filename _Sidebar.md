@@ -1,0 +1,36 @@
+### NoETL Dashboard
+
+- **[Home](Home)** — overview
+- [Repo Map](Repo-Map)
+- [Releases](Releases)
+- [Sessions Log](Sessions-Log)
+
+### Active Umbrellas
+
+- [Rust Worker Migration](Umbrella-Rust-Worker-Migration) ([#30](https://github.com/noetl/ai-meta/issues/30))
+- [Container Tool Callback](Umbrella-Container-Tool-Callback) ([#43](https://github.com/noetl/ai-meta/issues/43))
+- [Python Services → Rust](Umbrella-Python-Services-To-Rust) ([#45](https://github.com/noetl/ai-meta/issues/45))
+- [System Pool Design](Umbrella-System-Pool-Design) ([#46](https://github.com/noetl/ai-meta/issues/46))
+- [Rust Worker Parity Gaps](Umbrella-Rust-Worker-Parity-Gaps) ([#47](https://github.com/noetl/ai-meta/issues/47) · [#48](https://github.com/noetl/ai-meta/issues/48))
+- [Event Envelope Reconciliation](Umbrella-Event-Envelope) ([#51 in TaskList](#))
+
+### Conventions
+
+- [Issue Tracking](Issue-Tracking)
+- [Wiki Convention](Wiki-Convention)
+- [Handoffs](Handoffs)
+- [Deployment Validation](Deployment-Validation)
+- [Execution Model](Execution-Model)
+- [Observability](Observability)
+
+### Per-repo wikis
+
+- [noetl/noetl wiki](https://github.com/noetl/noetl/wiki) — app + DSL
+- [noetl/server wiki](https://github.com/noetl/server/wiki) — Rust control plane
+- [noetl/worker wiki](https://github.com/noetl/worker/wiki) — Rust pull worker
+- [noetl/tools wiki](https://github.com/noetl/tools/wiki) — tool registry crate
+- [noetl/cli wiki](https://github.com/noetl/cli/wiki) — CLI + local mode
+- [noetl/gateway wiki](https://github.com/noetl/gateway/wiki) — gatekeeper
+- [noetl/ops wiki](https://github.com/noetl/ops/wiki) — Helm + manifests
+- [noetl/travel wiki](https://github.com/noetl/travel/wiki) — domain SPA reference
+- [Docs site](https://noetl.dev/docs) — engineer-facing architecture

@@ -1,0 +1,87 @@
+# Repo Map
+
+Every submodule under `repos/` mapped to its role in the NoETL
+ecosystem.  Use this when you don't know which repo to open.
+
+## Production repos (active development)
+
+### Control plane
+
+| Repo | Language | Role | Wiki | Current |
+|---|---|---|---|---|
+| [`noetl/noetl`](https://github.com/noetl/noetl) | Python | Control plane (server, projector, outbox-publisher), DSL semantics, playbook runtime | [wiki](https://github.com/noetl/noetl/wiki) | v4.8.0 |
+| [`noetl/server`](https://github.com/noetl/server) | Rust | Rust port of the control plane (early skeleton; receives `put_result` from Rust worker today) | [wiki](https://github.com/noetl/server/wiki) | v2.0.1 |
+| [`noetl/gateway`](https://github.com/noetl/gateway) | Rust | Auth + SSE + subscription gatekeeper (Auth0 PKCE, runtime contract exposure) | [wiki](https://github.com/noetl/gateway/wiki) | v2.14.1 |
+
+### Workers
+
+| Repo | Language | Role | Wiki | Current |
+|---|---|---|---|---|
+| [`noetl/worker`](https://github.com/noetl/worker) | Rust | NATS pull worker; consumes commands, executes tools, emits events | [wiki](https://github.com/noetl/worker/wiki) | **v5.9.0** |
+| `noetl-worker` (Python pool) | Python | Lives inside `noetl/noetl`; still handles `agent` tool kind per `POOL_FILTER_MAP` | (in main wiki) | (with noetl/noetl) |
+
+### CLI + tools
+
+| Repo | Language | Role | Wiki | Current |
+|---|---|---|---|---|
+| [`noetl/cli`](https://github.com/noetl/cli) | Rust | The `noetl` CLI binary; includes `noetl-executor` shared crate for local-mode execution | [wiki](https://github.com/noetl/cli/wiki) | v4.8.0 |
+| [`noetl/tools`](https://github.com/noetl/tools) | Rust | Shared tool-kind registry crate (14 kinds: http, postgres, duckdb, gcs, snowflake, ...) | [wiki](https://github.com/noetl/tools/wiki) | v2.16.0 |
+
+### Operations
+
+| Repo | Language | Role | Wiki | Current |
+|---|---|---|---|---|
+| [`noetl/ops`](https://github.com/noetl/ops) | YAML/Helm | Kubernetes manifests, Helm chart, KEDA scalers, NATS supercluster, deployment automation | [wiki](https://github.com/noetl/ops/wiki) | (untagged) |
+| [`noetl/doctor`](https://github.com/noetl/doctor) | Rust | Operational health checks + diagnostics | [wiki](https://github.com/noetl/doctor/wiki) | — |
+| [`noetl/e2e`](https://github.com/noetl/e2e) | YAML | End-to-end regression test fixtures (152 playbooks; 36 enabled) | [wiki](https://github.com/noetl/e2e/wiki) | — |
+
+### Documentation
+
+| Repo | Role | Wiki / Site |
+|---|---|---|
+| [`noetl/docs`](https://github.com/noetl/docs) | Docusaurus site at <https://noetl.dev/docs> — engineer-facing architecture, ADRs, Appendix H | <https://noetl.dev/docs> |
+| `noetl-wiki` | Application reference wiki for noetl/noetl | [wiki](https://github.com/noetl/noetl/wiki) |
+
+### Reference applications
+
+| Repo | Role | Wiki |
+|---|---|---|
+| [`noetl/travel`](https://github.com/noetl/travel) | Reference SPA — domain-fork example built on NoETL (travel itinerary widgets, gateway integration) | [wiki](https://github.com/noetl/travel/wiki) |
+| [`noetl/gui`](https://github.com/noetl/gui) | Operator GUI for catalog browse + execution monitor | [wiki](https://github.com/noetl/gui/wiki) |
+
+### Distribution
+
+| Repo | Role | Wiki |
+|---|---|---|
+| [`noetl/apt`](https://github.com/noetl/apt) | Debian package repository for CLI binaries | [wiki](https://github.com/noetl/apt/wiki) |
+
+## Meta / orchestration
+
+| Repo | Role |
+|---|---|
+| [`noetl/ai-meta`](https://github.com/noetl/ai-meta) | **This repo.** Cross-repo orchestration: shared `agents/rules/`, `memory/`, `sync/`, submodule pointers (`repos/`), `handoffs/`, and **this wiki** (the ecosystem dashboard) |
+
+## Wikis as separate Git submodules
+
+Every per-repo wiki is itself a Git repo at `<repo>.wiki.git`.
+ai-meta pins each wiki as a submodule under `repos/<name>-wiki/`
+so wiki updates land in the same coordinated change set as code
+updates.  See [`agents/rules/wiki-maintenance.md`][r-wiki].
+
+Wiki submodules tracked here:
+
+- `repos/noetl-wiki/` → application docs
+- `repos/noetl-server-wiki/` → Rust control plane
+- `repos/noetl-worker-wiki/` → Rust pull worker
+- `repos/noetl-tools-wiki/` → tool registry
+- `repos/noetl-cli-wiki/` → CLI
+- `repos/noetl-gateway-wiki/` → gatekeeper
+- `repos/noetl-ops-wiki/` → manifests + Helm
+- `repos/noetl-travel-wiki/` → SPA reference
+- `repos/noetl-doctor-wiki/` → diagnostics
+- `repos/noetl-e2e-wiki/` → e2e harness
+- `repos/noetl-gui-wiki/` → operator GUI
+- `repos/noetl-apt-wiki/` → APT repo
+- `repos/ai-meta-wiki/` → **this wiki** (the dashboard)
+
+[r-wiki]: https://github.com/noetl/ai-meta/blob/main/agents/rules/wiki-maintenance.md
