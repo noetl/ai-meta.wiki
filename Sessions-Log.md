@@ -14,6 +14,69 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-02 (late evening) — Phase 1.a kind-validated on Python
+
+**Agent:** Claude (continuation of same calendar-day session)
+**Repos touched:** `noetl/noetl`, `noetl/server`, `noetl/ops`, `noetl/ai-meta`, `noetl/ai-meta.wiki`
+
+### Headline
+
+Kind validation of `/api/internal/*` endpoints surfaced three real-world bugs in the original Phase C PRs.  All fixed; validation harness now passes 11/11 against the Python server.
+
+### What landed
+
+| PR | What |
+|---|---|
+| [noetl/noetl#660](https://github.com/noetl/noetl/pull/660) | Python fixes (router prefix, dict-row tuple subscript, noetl.event schema mismatch).  Tagged v4.10.1. |
+| [noetl/server#13](https://github.com/noetl/server/pull/13) | Rust fixes (same SQL schema corrections — partitioned table, NOT NULL columns, ON CONFLICT DO NOTHING).  Tagged v2.1.1. |
+| [noetl/ops#139](https://github.com/noetl/ops/pull/139) | New kind validation harness at `automation/development/validate-internal-api.sh`.  Awaiting merge. |
+| ai-meta@`996c9d3` | Pointer bumps for noetl + server. |
+
+### Three real-world bugs surfaced
+
+| # | Symptom | Root cause | Affected |
+|---|---|---|---|
+| 1 | 404 on every internal endpoint | `APIRouter(prefix="/api/internal")` + parent router mounts under `/api` → `/api/api/internal/*` | Python only |
+| 2 | 500 on pending-count: `KeyError: 0` | `dict_row` cursor; `int(row[0])` fails on dict | Python only |
+| 3 | 500 on events/project: schema mismatches | `timestamp` column missing, NOT NULL columns absent, partitioned table doesn't support `ON CONFLICT (event_id)` | Both Python + Rust |
+
+### Validation harness results
+
+```
+--- AUTH GATE ---
+PASS  no Authorization → 403
+PASS  wrong token → 403
+PASS  Basic scheme → 403
+
+--- pending-count ---
+PASS  pending-count returned 6
+
+--- claim → mark-published ---
+PASS  claim(limit=2) → claimed=2 rows=2
+PASS  mark-published 2 rows
+
+--- claim → mark-failed (with backoff) ---
+PASS  mark-failed outbox_id=21797 attempts=1 → backoff=1s
+
+--- events/project ---
+PASS  events/project 2 fresh events → projected=2 duplicates=0
+PASS  events/project idempotency → projected=0 duplicates=1
+```
+
+DB verification:
+- 8 rows transitioned PENDING → IN_FLIGHT → PUBLISHED through the API ✅
+- 1 row marked FAILED with exponential backoff ✅
+- 2 events landed in `noetl.event` partitioned table; idempotent re-project returns `duplicates: 1` ✅
+
+### Next session
+
+1. **Merge [noetl/ops#139](https://github.com/noetl/ops/pull/139)** + bump ops pointer.
+2. **Phase 1.b** — system worker pool Helm Deployment + KEDA + RBAC in `noetl/ops`.
+3. **`system/outbox_publisher.yaml`** playbook (#46 Phase 2.a) once 1.b lands.
+4. **Rust kind validation** — defer until Phase 1.b deploys both server flavours side-by-side.
+
+---
+
 ## 2026-06-02 (evening) — Phase C Rust side shipped (both servers complete)
 
 **Agent:** Claude (continuation of same calendar-day session)

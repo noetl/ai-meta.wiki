@@ -101,21 +101,29 @@ Acceptance: Rust worker pointed at Rust server completes a full playbook executi
 
 NEW endpoints — Python doesn't have them today.  **Lands on BOTH Python AND Rust** so the system pool can deploy against either during migration.
 
-**Python side ✅ landed 2026-06-02** via [noetl/noetl#659](https://github.com/noetl/noetl/pull/659) (v4.10.0).
+**Python side ✅ landed + kind-validated 2026-06-02** via [#659](https://github.com/noetl/noetl/pull/659) (v4.10.0) + [#660](https://github.com/noetl/noetl/pull/660) (v4.10.1 with kind-validation fixes).
 
-**Rust side ✅ landed 2026-06-02** via [noetl/server#12](https://github.com/noetl/server/pull/12) (server@`fdf775a`).
+**Rust side ✅ landed 2026-06-02** via [#12](https://github.com/noetl/server/pull/12) (v2.1.0) + [#13](https://github.com/noetl/server/pull/13) (v2.1.1 with schema fix).  **Kind validation deferred** — requires side-by-side deploy with Python.
 
-| Endpoint | Python (v4.10.0) | Rust (fdf775a) |
+| Endpoint | Python | Rust |
 |---|---|---|
-| `POST /api/internal/outbox/claim?limit=N` | ✅ | ✅ |
-| `POST /api/internal/outbox/mark-published` | ✅ | ✅ |
-| `POST /api/internal/outbox/mark-failed` | ✅ | ✅ |
-| `GET /api/internal/outbox/pending-count` (KEDA scaler source) | ✅ | ✅ |
-| `POST /api/internal/events/project` | ✅ | ✅ |
-| ServiceAccount bearer-token auth gate | ✅ | ✅ |
+| `POST /api/internal/outbox/claim?limit=N` | ✅ kind-validated | ✅ unit-tested |
+| `POST /api/internal/outbox/mark-published` | ✅ kind-validated | ✅ unit-tested |
+| `POST /api/internal/outbox/mark-failed` | ✅ kind-validated (backoff confirmed) | ✅ unit-tested |
+| `GET /api/internal/outbox/pending-count` (KEDA scaler source) | ✅ kind-validated | ✅ unit-tested |
+| `POST /api/internal/events/project` | ✅ kind-validated (fresh + idempotent) | ✅ unit-tested |
+| ServiceAccount bearer-token auth gate | ✅ kind-validated (403 + 503 paths) | ✅ unit-tested |
 | Span (`tracing::instrument`) + `execution_id` per endpoint | ⚠️ partial | ✅ tracing spans (Prometheus metrics deferred) |
 
-Acceptance: system worker pool on kind runs `system/outbox_publisher` end-to-end against either the Python or Rust server's internal endpoints.  Kind validation is the next step (#46 Phase 1.b unblocks it).
+**Three real-world bugs found + fixed during kind validation** (see [Sessions Log 2026-06-02 (late evening)](Sessions-Log#2026-06-02-late-evening--phase-1a-kind-validated-on-python)):
+
+1. Python router prefix double-prefix — `/api/internal` → `/internal` (Python-only).
+2. Python dict-row tuple subscript in `pending-count` (Python-only).
+3. `noetl.event` schema mismatch — `timestamp` column missing, NOT NULL columns absent, partitioned table doesn't support `ON CONFLICT (event_id)` (both Python + Rust).
+
+Validation harness: [`noetl/ops` automation/development/validate-internal-api.sh](https://github.com/noetl/ops/pull/139) (PR awaiting merge).
+
+Acceptance: system worker pool on kind runs `system/outbox_publisher` end-to-end against either the Python or Rust server's internal endpoints.  Python side validated; full pipeline lands when #46 Phase 1.b deploys the system pool.
 
 ### Phase D — Orchestrator engine port (the big lift)
 

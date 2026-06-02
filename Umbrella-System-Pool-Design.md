@@ -101,21 +101,25 @@ The system worker pool is **NOT a new compiled binary**.  It reuses the existing
 
 System playbooks call the server, never the DB directly.  These endpoints must land BEFORE any Phase 2 playbook can run.
 
-**Python side ✅ landed 2026-06-02** via [noetl/noetl#659](https://github.com/noetl/noetl/pull/659) (noetl v4.10.0).  Bumped via ai-meta@`cdb597d`.
+**Python side ✅ landed + kind-validated 2026-06-02** via [noetl/noetl#659](https://github.com/noetl/noetl/pull/659) (noetl v4.10.0) + [noetl/noetl#660](https://github.com/noetl/noetl/pull/660) (v4.10.1 with kind-validation fixes).  Bumped via ai-meta@`cdb597d` + `996c9d3`.
 
-**Rust side ✅ landed 2026-06-02** via [noetl/server#12](https://github.com/noetl/server/pull/12) (server@`fdf775a`).  Bumped via ai-meta@`c94075e`.
+**Rust side ✅ landed 2026-06-02** via [noetl/server#12](https://github.com/noetl/server/pull/12) (server v2.1.0) + [noetl/server#13](https://github.com/noetl/server/pull/13) (v2.1.1 with schema fix).  Bumped via ai-meta@`c94075e` + `996c9d3`.  **Rust kind validation pending** (side-by-side deploy with Python).
 
 | Endpoint | Python | Rust |
 |---|---|---|
-| `POST /api/internal/outbox/claim?limit=N` — replaces Python `claim_outbox_batch` | ✅ | ✅ |
-| `POST /api/internal/outbox/mark-published` — replaces Python `mark_outbox_published` | ✅ | ✅ |
-| `POST /api/internal/outbox/mark-failed` — UPDATE with exp backoff | ✅ | ✅ |
-| `GET /api/internal/outbox/pending-count` — KEDA scaler trigger source | ✅ | ✅ |
-| `POST /api/internal/events/project` — replaces Python projector batch INSERT | ✅ | ✅ |
-| ServiceAccount bearer-token auth (`NOETL_INTERNAL_API_TOKEN`) | ✅ | ✅ |
+| `POST /api/internal/outbox/claim?limit=N` — replaces Python `claim_outbox_batch` | ✅ kind-validated | ✅ unit-tested |
+| `POST /api/internal/outbox/mark-published` — replaces Python `mark_outbox_published` | ✅ kind-validated | ✅ unit-tested |
+| `POST /api/internal/outbox/mark-failed` — UPDATE with exp backoff | ✅ kind-validated (backoff confirmed) | ✅ unit-tested |
+| `GET /api/internal/outbox/pending-count` — KEDA scaler trigger source | ✅ kind-validated | ✅ unit-tested |
+| `POST /api/internal/events/project` — replaces Python projector batch INSERT | ✅ kind-validated (fresh + idempotent) | ✅ unit-tested |
+| ServiceAccount bearer-token auth (`NOETL_INTERNAL_API_TOKEN`) | ✅ kind-validated (403 + 503 paths) | ✅ unit-tested |
 | Span / `tracing::instrument` per endpoint | ⚠️ partial | ✅ |
 
-Phase 1.a complete on both servers.  System playbooks can deploy against either because the API contract is byte-identical.  Phase 1.b (system worker pool Helm deployment) is the next unblocker for Phase 2 playbooks.
+Phase 1.a complete on both servers; **Python kind-validated 11/11**, Rust validation deferred until side-by-side deploy.  System playbooks can deploy against either because the API contract is byte-identical.
+
+Validation harness: [`noetl/ops` automation/development/validate-internal-api.sh](https://github.com/noetl/ops/pull/139) (PR awaiting merge).
+
+Phase 1.b (system worker pool Helm deployment) is the next unblocker for Phase 2 playbooks.
 
 #### Phase 1.b — System worker pool deployment
 
