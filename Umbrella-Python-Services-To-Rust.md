@@ -1,11 +1,12 @@
-# Umbrella — Python Services to Rust (compiled rewrite)
+# Umbrella — Python Services to Rust (compiled rewrite) — CLOSED 2026-06-02
 
-**ai-task:** [noetl/ai-meta#45](https://github.com/noetl/ai-meta/issues/45)
+**ai-task:** [noetl/ai-meta#45](https://github.com/noetl/ai-meta/issues/45) (CLOSED)
 · **Opened:** 2026-06-02
-· **Last update:** 2026-06-02 (ADR merged via [noetl/docs#176](https://github.com/noetl/docs/pull/176))
-· **Status:** Design (ADR landed, no implementation started)
-· **ADR:** [System Worker Pool and WASM Plug-in Surface](https://noetl.dev/docs/architecture/system_pool_and_wasm_plugins)
-· **Sibling design:** [Umbrella: System Pool Design](Umbrella-System-Pool-Design)
+· **Closed:** 2026-06-02 (same day)
+· **Status:** ❌ Superseded by [Umbrella: System Pool Design](Umbrella-System-Pool-Design)
+· **ADR (v2 revised):** [System Worker Pool and WASM Plug-in Surface](https://noetl.dev/docs/architecture/system_pool_and_wasm_plugins)
+
+> **Closed 2026-06-02** before any code work landed.  The "compiled Rust rewrite of publisher + projector + server" framing was dropped within hours of being filed: the team decided that publisher + projector belong as **system playbooks** (not compiled Rust binaries), executed on the system worker pool.  The HTTP server stays Python for now; its migration is a separate concern from the playbook-plug-in story.  See the closing comment on the issue for the full audit trail.  All future migration work flows through [Umbrella: System Pool Design](Umbrella-System-Pool-Design).
 
 ## Goal
 

@@ -1,10 +1,13 @@
-# Umbrella — Rust Worker Migration (Appendix H)
+# Umbrella — Rust Worker Migration (Appendix H) — CLOSED 2026-06-02
 
-**ai-task:** [noetl/ai-meta#30](https://github.com/noetl/ai-meta/issues/30)
+**ai-task:** [noetl/ai-meta#30](https://github.com/noetl/ai-meta/issues/30) (CLOSED)
 · **Opened:** 2026-05-30
-· **Last update:** 2026-06-02
-· **Status:** In flight (R-2 / R-3 phases)
+· **Closed:** 2026-06-02
+· **Status:** ✅ R-1 / R-2 / R-3 work landed; R-4 superseded by system-playbook approach
+· **Successor:** [Umbrella: System Pool Design](Umbrella-System-Pool-Design) — the rest of migration goes via system playbooks on the system worker pool, not via more compiled Rust binaries
 · **Blueprint:** [Appendix H of the global hybrid cloud architecture](https://noetl.dev/docs/architecture/noetl_global_hybrid_cloud_grid_distributed_architecture_blueprint#h-rust-migration-path-and-unified-executor-roadmap)
+
+> **Closed 2026-06-02** with R-1 + R-2 + R-3 done.  R-4 was a "6-month checkpoint to decide whether to port `_handle_event_inner` to Rust"; superseded by the architecture decision that remaining migration goes via compilable + pluggable system playbooks.  Three R-3 follow-up gaps remain in their own umbrellas: [#43](https://github.com/noetl/ai-meta/issues/43), [#47](https://github.com/noetl/ai-meta/issues/47), [#48](https://github.com/noetl/ai-meta/issues/48).  See the closing comment on the issue for the full audit trail.
 
 ## Goal
 

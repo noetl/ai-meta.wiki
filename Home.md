@@ -1,7 +1,15 @@
 # NoETL Ecosystem Dashboard
 
-**Last refreshed:** 2026-06-02 (Claude session — Rust worker v5.9.0 validation + system pool ADR)
+**Last refreshed:** 2026-06-02 (Claude session — architecture pivot: rest of migration goes via system playbooks; #30, #45 closed; #46 promoted to primary umbrella)
 **Refresh cadence:** every session that lands meaningful cross-repo work (per `agents/rules/wiki-maintenance.md` Rule 0a)
+
+> **2026-06-02 architectural decision.** The remaining Python
+> runtime services (outbox publisher, projector) migrate via
+> **compilable + pluggable system playbooks** on the system worker
+> pool — not via new compiled Rust binaries.  See
+> [Umbrella: System Pool Design (primary migration umbrella)](Umbrella-System-Pool-Design)
+> for the full plan.  Closed: [#30 Appendix H](https://github.com/noetl/ai-meta/issues/30)
+> and [#45 Python services → Rust](https://github.com/noetl/ai-meta/issues/45).
 
 Single pane of glass for the NoETL platform.  Every active umbrella,
 every submodule, every release lands here so a single page shows
@@ -18,16 +26,14 @@ what's in flight, what shipped, what's next.
 
 ## Active umbrellas
 
-Six open umbrellas in the [`ai-task` queue][ai-task].  Each has a
+Four open umbrellas in the [`ai-task` queue][ai-task].  Each has a
 dedicated page below with status, sub-tasks, related PRs, and
 session decisions.
 
 | # | Opened | Last update | Umbrella | Status | Wiki page |
 |---|---|---|---|---|---|
-| [#30][i30] | 2026-05-30 | 2026-06-02 | Execute Appendix H — phased Rust migration of runtime hot path | In flight (R-2 / R-3) | [Umbrella: Rust Worker Migration](Umbrella-Rust-Worker-Migration) |
+| **[#46][i46]** | 2026-06-02 | 2026-06-02 | **System worker pool + WASM plug-ins — primary migration umbrella** | Design done (ADR landed); Step 1 ready to pick up | [Umbrella: System Pool Design](Umbrella-System-Pool-Design) |
 | [#43][i43] | 2026-06-02 | 2026-06-02 | R-3 Phase C-2: container tool kind callback for K8s Job dispatch | In flight (design) | [Umbrella: Container Tool Callback](Umbrella-Container-Tool-Callback) |
-| [#45][i45] | 2026-06-02 | 2026-06-02 | Replace remaining Python runtime components with Rust (server, outbox-publisher, projector) | Design (ADR landed 2026-06-02) | [Umbrella: Python Services to Rust](Umbrella-Python-Services-To-Rust) |
-| [#46][i46] | 2026-06-02 | 2026-06-02 | Design: "system" worker pool — privileged playbook plug-in surface | Design (ADR landed 2026-06-02) | [Umbrella: System Pool Design](Umbrella-System-Pool-Design) |
 | [#47][i47] | 2026-06-02 | 2026-06-02 | Rust worker: implement `task_sequence` tool kind (regression gap) | Ready to pick up | [Umbrella: Rust Worker Parity Gaps](Umbrella-Rust-Worker-Parity-Gaps) |
 | [#48][i48] | 2026-06-02 | 2026-06-02 | Rust worker: postgres tool credential alias resolution (regression gap) | Ready to pick up | [Umbrella: Rust Worker Parity Gaps](Umbrella-Rust-Worker-Parity-Gaps) |
 
@@ -35,6 +41,8 @@ session decisions.
 
 | # | Closed | Title |
 |---|---|---|
+| [#45](https://github.com/noetl/ai-meta/issues/45) | **2026-06-02** | Replace remaining Python runtime components with Rust (server, outbox-publisher, projector) — superseded by #46 |
+| [#30](https://github.com/noetl/ai-meta/issues/30) | **2026-06-02** | Execute Appendix H — phased Rust migration of runtime hot path; R-1/R-2/R-3 work landed, R-4 superseded |
 | [#44](https://github.com/noetl/ai-meta/issues/44) | 2026-06-02 | noetl/worker release: publish multi-arch (amd64 + arm64) container image |
 | [#42](https://github.com/noetl/ai-meta/issues/42) | 2026-06-02 | R-3 Phase C-1: agent tool kind — design + unblock the Rust-side execution path |
 | [#41](https://github.com/noetl/ai-meta/issues/41) | 2026-06-02 | R-3 Phase B-4: KEDA dual-scaling — add ScaledObject for the Rust worker pool |
@@ -43,9 +51,6 @@ session decisions.
 | [#38](https://github.com/noetl/ai-meta/issues/38) | 2026-06-02 | R-3 Phase B-1: add 'nats' tool kind to noetl-tools |
 | [#37](https://github.com/noetl/ai-meta/issues/37) | 2026-06-01 | Status endpoint reports completed=False for ~30s (projection lag) |
 | [#36](https://github.com/noetl/ai-meta/issues/36) | 2026-06-01 | Server batch projector chokes on inline mixed-type rows |
-| [#35](https://github.com/noetl/ai-meta/issues/35) | 2026-06-01 | Refresh validate-rust-worker-r2 rig |
-| [#34](https://github.com/noetl/ai-meta/issues/34) | 2026-06-01 | Worker ExecutionContext.secrets unpopulated from envFrom |
-| [#33](https://github.com/noetl/ai-meta/issues/33) | 2026-06-01 | R-2.3 Phase C2 — Flight server TLS + bearer-token auth + mTLS |
 
 [ai-task]: https://github.com/noetl/ai-meta/issues?q=is%3Aissue+is%3Aopen+label%3Aai-task
 [i30]: https://github.com/noetl/ai-meta/issues/30
@@ -132,13 +137,24 @@ Chronological notes on what each session accomplished — see
 
 **Most recent (top of log):**
 
-- **2026-06-02** — *Rust worker v5.9.0 validation + system pool ADR*.
-  Republished v5.9.0 as native multi-arch; per-pool NATS routing
-  proven end-to-end on kind (468 commands through `noetl_worker_pool_shared`);
-  master regression run (53 sub-playbooks, ~40 min) surfaced two
-  Rust-worker parity gaps; system-pool ADR landed via
-  [noetl/docs#176](https://github.com/noetl/docs/pull/176); ai-meta
-  wiki initialised as ecosystem dashboard (this site).  Filed:
+- **2026-06-02 (afternoon)** — *Architecture pivot: rest of
+  migration moves to system playbooks*.  Closed
+  [#30](https://github.com/noetl/ai-meta/issues/30) (Appendix H
+  worker migration: R-1/R-2/R-3 done, R-4 superseded) and
+  [#45](https://github.com/noetl/ai-meta/issues/45) (compiled
+  Rust rewrite plan dropped).  Promoted
+  [#46](https://github.com/noetl/ai-meta/issues/46) to primary
+  migration umbrella with expanded scope.  ADR revised (v2) on
+  docs site — publisher + projector reclassified from compiled
+  core → plug-in ring.
+  [Session details](Sessions-Log#2026-06-02-afternoon--architecture-pivot-system-playbooks)
+- **2026-06-02 (morning)** — *Rust worker v5.9.0 validation +
+  system pool ADR (v1)*.  Republished v5.9.0 as native multi-
+  arch; per-pool NATS routing proven end-to-end on kind (468
+  commands through `noetl_worker_pool_shared`); master
+  regression run surfaced two Rust-worker parity gaps; system-
+  pool ADR landed via [noetl/docs#176](https://github.com/noetl/docs/pull/176);
+  ai-meta wiki initialised as ecosystem dashboard.  Filed:
   [#45](https://github.com/noetl/ai-meta/issues/45),
   [#46](https://github.com/noetl/ai-meta/issues/46),
   [#47](https://github.com/noetl/ai-meta/issues/47),

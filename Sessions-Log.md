@@ -14,6 +14,59 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-02 (afternoon) — Architecture pivot: system playbooks
+
+**Agent:** Claude (continuation of same calendar-day session)
+**Repos touched:** `noetl/ai-meta`, `noetl/ai-meta.wiki`, `noetl/server`, `noetl/docs`
+
+### Headline
+
+After noetl/server#10 was filed and the Cargo.toml refactor started for the Rust publisher binary, the user surfaced an architectural correction:
+
+> wait — publisher should go to the system worker pool noetl playbook
+
+> let's close 30 and rest of migration should go to system noetl playbooks compilable and pluggable
+
+The compiled-Rust rewrite of publisher + projector + server is **dropped**.  The remaining Python services migrate via **system playbooks** on the system worker pool — same pattern as user playbooks, but routed to a privileged pool with capability-based access to keychain + event log + catalog mutations.
+
+### What landed
+
+1. **noetl/server#10 closed** as superseded; uncommitted publisher-binary branch discarded locally.
+2. **noetl/ai-meta#30 closed** (Appendix H umbrella).  R-1/R-2/R-3 work landed (worker migration done); R-4 superseded by the playbook approach.  Full audit trail in the closing comment.
+3. **noetl/ai-meta#45 closed** (Python services → Rust).  Compiled-rewrite framing dropped; redirected to #46.
+4. **noetl/ai-meta#46 promoted to primary migration umbrella**.  Expanded scope captures:
+   - Phase 1: system worker pool runtime (reuses `noetl/worker` binary; new NATS consumer config + Helm deployment).
+   - Phase 2: migration system playbooks (`system/outbox_publisher`, `system/projector`).
+   - Phase 3: additional system playbooks (`system/auth`, `system/rbac`, `system/scheduled_cleanup`, etc.).
+   - Phase 4: YAML → WASM compilation pipeline + hot reload + tenant override.
+5. **ADR v2 in flight** on `noetl/docs` branch `kadyapam/system-pool-publisher-projector-pivot`.  Publisher + projector reclassified from "compiled core" → "plug-in ring".  Compiled core shrinks to HTTP routing + dispatch + tool registry + worker binary + scrub.
+6. **ai-meta wiki dashboard refreshed** — Home, Umbrella-* pages, Sessions Log all reflect the pivot.
+
+### Why the pivot
+
+The original ADR (v1) classified publisher + projector as compiled core for throughput reasons.  But:
+
+- Publisher fires per **batch** (default 100 rows), not per row.  Amortised, playbook dispatch is invisible.
+- Projector batches inserts too.  Same amortisation.
+- Pluggability matters even for system services — tenant-specific behavior, custom multi-region fan-out.
+- WASM compilation closes the perf gap for the playbooks that need it.
+
+The system playbook approach gives audit + replay + versioning + tenant override for free.  Same primitives the platform uses for everything else.
+
+### Open from this session
+
+- [#46](https://github.com/noetl/ai-meta/issues/46) — system worker pool + system playbooks.  Phase 1 + the first system playbook (`system/outbox_publisher`) ready to pick up.
+- [#43](https://github.com/noetl/ai-meta/issues/43), [#47](https://github.com/noetl/ai-meta/issues/47), [#48](https://github.com/noetl/ai-meta/issues/48) — orthogonal to this pivot; remain open in their own umbrellas.
+
+### Next session
+
+1. Land ADR v2 PR on `noetl/docs`.
+2. File Phase 1 sub-issue(s) on `noetl/ops` for the Helm deployment + manifest work.
+3. Build the system worker pool on kind (no new Rust code — just deployment config).
+4. Write `system/outbox_publisher.yaml`.
+
+---
+
 ## 2026-06-02 — Rust worker v5.9.0 validation + system pool ADR
 
 **Agent:** Claude (multi-hour session)
