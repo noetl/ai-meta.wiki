@@ -15,6 +15,7 @@ Maintained alongside submodule pointer bumps.
 
 | Date | Repo | Version | Headline |
 |---|---|---|---|
+| **2026-06-02** | `noetl/server` | (untagged @ `fdf775a`) | Rust mirror of `/api/internal/*` endpoints — [#12](https://github.com/noetl/server/pull/12).  Closes #49 Phase C on the Rust side. |
 | **2026-06-02** | `noetl/noetl` | **v4.10.0** | Internal API endpoints (`/api/internal/outbox/*` + `/events/project`) for system worker pool — [#659](https://github.com/noetl/noetl/pull/659) |
 | **2026-06-02** | `noetl/worker` | **v5.9.0 republish** | Native multi-arch (amd64 + arm64); replaces failed QEMU build |
 | **2026-06-01** | `noetl/noetl` | **v4.8.0** | KEDA multi-trigger ScaledObject generator; `pool_routing.py` |
@@ -56,6 +57,7 @@ Maintained alongside submodule pointer bumps.
 
 | Version | Date | Notes | GitHub Release |
 |---|---|---|---|
+| (untagged) | 2026-06-02 | Rust mirror of `/api/internal/*` endpoints (5 outbox + projector routes; bearer-token auth gate; tracing spans).  Merged via [#12](https://github.com/noetl/server/pull/12) (server@`fdf775a`).  Awaits a `v2.0.2` or similar release tag when semantic-release fires. | — |
 | **v2.0.1** | 2026-05-31 | Event envelope EE-3 (snowflake event_id, `meta.attempts`) | [release](https://github.com/noetl/server/releases/tag/v2.0.1) |
 | v1.0.3 | 2026-05-29 | Skeleton at ~1,967 LoC engine | [release](https://github.com/noetl/server/releases/tag/v1.0.3) |
 

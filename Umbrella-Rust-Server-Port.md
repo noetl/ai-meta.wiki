@@ -103,19 +103,19 @@ NEW endpoints — Python doesn't have them today.  **Lands on BOTH Python AND Ru
 
 **Python side ✅ landed 2026-06-02** via [noetl/noetl#659](https://github.com/noetl/noetl/pull/659) (v4.10.0).
 
-**Rust side ⏳ pending** — sub-issue against `noetl/server` will mirror the same 5 endpoints with byte-identical request/response shapes.
+**Rust side ✅ landed 2026-06-02** via [noetl/server#12](https://github.com/noetl/server/pull/12) (server@`fdf775a`).
 
-| Endpoint | Python (v4.10.0) | Rust |
+| Endpoint | Python (v4.10.0) | Rust (fdf775a) |
 |---|---|---|
-| `POST /api/internal/outbox/claim?limit=N` | ✅ | ⏳ |
-| `POST /api/internal/outbox/mark-published` | ✅ | ⏳ |
-| `POST /api/internal/outbox/mark-failed` | ✅ | ⏳ |
-| `GET /api/internal/outbox/pending-count` (KEDA scaler source) | ✅ | ⏳ |
-| `POST /api/internal/events/project` | ✅ | ⏳ |
-| ServiceAccount bearer-token auth gate | ✅ | ⏳ |
-| Span + metric + `execution_id` per endpoint | ⚠️ partial (test coverage only; observability harness pending) | ⏳ |
+| `POST /api/internal/outbox/claim?limit=N` | ✅ | ✅ |
+| `POST /api/internal/outbox/mark-published` | ✅ | ✅ |
+| `POST /api/internal/outbox/mark-failed` | ✅ | ✅ |
+| `GET /api/internal/outbox/pending-count` (KEDA scaler source) | ✅ | ✅ |
+| `POST /api/internal/events/project` | ✅ | ✅ |
+| ServiceAccount bearer-token auth gate | ✅ | ✅ |
+| Span (`tracing::instrument`) + `execution_id` per endpoint | ⚠️ partial | ✅ tracing spans (Prometheus metrics deferred) |
 
-Acceptance: system worker pool on kind runs `system/outbox_publisher` end-to-end against either the Python or Rust server's internal endpoints.
+Acceptance: system worker pool on kind runs `system/outbox_publisher` end-to-end against either the Python or Rust server's internal endpoints.  Kind validation is the next step (#46 Phase 1.b unblocks it).
 
 ### Phase D — Orchestrator engine port (the big lift)
 

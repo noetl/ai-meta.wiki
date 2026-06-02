@@ -14,6 +14,48 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-02 (evening) — Phase C Rust side shipped (both servers complete)
+
+**Agent:** Claude (continuation of same calendar-day session)
+**Repos touched:** `noetl/server`, `noetl/ai-meta`, `noetl/ai-meta.wiki`
+
+### Headline
+
+Rust mirror of the `/api/internal/*` endpoints lands.  System worker pool's playbooks can now deploy against EITHER Python or Rust noetl-server — byte-identical contract.
+
+### What landed
+
+1. **Sub-issue filed**: [noetl/server#11](https://github.com/noetl/server/issues/11) with full implementation spec referencing the Python source as the contract.
+2. **PR merged**: [noetl/server#12](https://github.com/noetl/server/pull/12) — `kadyapam/internal-api-rust-mirror` → main.
+3. **Server pointer bumped**: ai-meta@`c94075e` → noetl/server `fdf775a`.
+
+### Implementation
+
+- New `src/services/internal.rs` (~360 LoC) — DB logic (`claim_batch`, `mark_published_batch`, `mark_failed_row`, `pending_count`, `project_events`) + `OutboxRow` / `EventEnvelope` types with `#[serde(flatten)]` for extras.
+- New `src/handlers/internal.rs` (~430 LoC) — 5 axum handlers + `RequireInternalApiToken` extractor + request/response shapes.
+- Bearer-token auth via `subtle::ConstantTimeEq` — same 403/503 semantics as Python.
+- 15 unit tests (8 auth-gate via `#[serial_test::serial]` + 7 backoff math) — all pass.
+- New deps: `subtle = "2.6"`, `serial_test = "3"` (dev).
+
+### Phase status now
+
+- **[#49 Phase C](https://github.com/noetl/ai-meta/issues/49) ✅ complete on both servers** — was the gating phase for #46 Phase 2.
+- **[#46 Phase 1.a](https://github.com/noetl/ai-meta/issues/46) ✅ complete on both servers.**
+
+### Open from this session
+
+- Phase 1.b deployment (Helm + KEDA + RBAC) — not started.
+- Phase 2.a `system/outbox_publisher.yaml` — blocked on kind validation of 1.a.
+- Phase 2.b `system/projector.yaml` — blocked on 2.a.
+
+### Next session
+
+1. **Kind validation** of both Python + Rust internal API surfaces — rebuild both images, set `NOETL_INTERNAL_API_TOKEN`, curl-test all 5 endpoints against real outbox rows + events; diff harness ensures byte-identical responses.
+2. **`noetl/ops`** sub-issue for `worker-system-pool` Helm Deployment + KEDA HTTP scaler + RBAC (#46 Phase 1.b).
+3. **`system/outbox_publisher.yaml`** playbook (#46 Phase 2.a) once 1.b lands.
+
+---
+
 ## 2026-06-02 (evening) — Phase C Python side shipped
 
 **Agent:** Claude (continuation of same calendar-day session)

@@ -103,17 +103,19 @@ System playbooks call the server, never the DB directly.  These endpoints must l
 
 **Python side ✅ landed 2026-06-02** via [noetl/noetl#659](https://github.com/noetl/noetl/pull/659) (noetl v4.10.0).  Bumped via ai-meta@`cdb597d`.
 
+**Rust side ✅ landed 2026-06-02** via [noetl/server#12](https://github.com/noetl/server/pull/12) (server@`fdf775a`).  Bumped via ai-meta@`c94075e`.
+
 | Endpoint | Python | Rust |
 |---|---|---|
-| `POST /api/internal/outbox/claim?limit=N` — replaces Python `claim_outbox_batch` | ✅ | ⏳ |
-| `POST /api/internal/outbox/mark-published` — replaces Python `mark_outbox_published` | ✅ | ⏳ |
-| `POST /api/internal/outbox/mark-failed` — UPDATE with exp backoff | ✅ | ⏳ |
-| `GET /api/internal/outbox/pending-count` — KEDA scaler trigger source | ✅ | ⏳ |
-| `POST /api/internal/events/project` — replaces Python projector batch INSERT | ✅ | ⏳ |
-| ServiceAccount bearer-token auth (`NOETL_INTERNAL_API_TOKEN`) | ✅ | ⏳ |
-| Span + metric + `execution_id` per endpoint | ⚠️ partial | ⏳ |
+| `POST /api/internal/outbox/claim?limit=N` — replaces Python `claim_outbox_batch` | ✅ | ✅ |
+| `POST /api/internal/outbox/mark-published` — replaces Python `mark_outbox_published` | ✅ | ✅ |
+| `POST /api/internal/outbox/mark-failed` — UPDATE with exp backoff | ✅ | ✅ |
+| `GET /api/internal/outbox/pending-count` — KEDA scaler trigger source | ✅ | ✅ |
+| `POST /api/internal/events/project` — replaces Python projector batch INSERT | ✅ | ✅ |
+| ServiceAccount bearer-token auth (`NOETL_INTERNAL_API_TOKEN`) | ✅ | ✅ |
+| Span / `tracing::instrument` per endpoint | ⚠️ partial | ✅ |
 
-The Rust mirror lands as a sub-issue against `noetl/server` next.  System playbooks can deploy against either Python or Rust because the API contract is identical.
+Phase 1.a complete on both servers.  System playbooks can deploy against either because the API contract is byte-identical.  Phase 1.b (system worker pool Helm deployment) is the next unblocker for Phase 2 playbooks.
 
 #### Phase 1.b — System worker pool deployment
 
