@@ -26,16 +26,24 @@ what's in flight, what shipped, what's next.
 
 ## Active umbrellas
 
-Four open umbrellas in the [`ai-task` queue][ai-task].  Each has a
+Five open umbrellas in the [`ai-task` queue][ai-task].  Each has a
 dedicated page below with status, sub-tasks, related PRs, and
 session decisions.
 
+> **Two primary umbrellas — interlocked.**  [#49][i49] (Rust
+> server port) provides the API endpoints [#46][i46] (system pool
+> playbooks) consumes.  Phase C of #49 (internal endpoints)
+> unblocks Phase 2 of #46.
+
 | # | Opened | Last update | Umbrella | Status | Wiki page |
 |---|---|---|---|---|---|
-| **[#46][i46]** | 2026-06-02 | 2026-06-02 | **System worker pool + WASM plug-ins — primary migration umbrella** | Design done (ADR landed); Step 1 ready to pick up | [Umbrella: System Pool Design](Umbrella-System-Pool-Design) |
+| **[#49][i49]** | 2026-06-02 | 2026-06-02 | **Rust server FastAPI parity port — primary** | Skeleton at v2.0.1; Phase C (internal endpoints) ready to pick up first | [Umbrella: Rust Server Port](Umbrella-Rust-Server-Port) |
+| **[#46][i46]** | 2026-06-02 | 2026-06-02 | **System worker pool + system playbooks — primary** | Design done (ADR v2 landing); Phase 1.a (server API endpoints) gated on #49 Phase C | [Umbrella: System Pool Design](Umbrella-System-Pool-Design) |
 | [#43][i43] | 2026-06-02 | 2026-06-02 | R-3 Phase C-2: container tool kind callback for K8s Job dispatch | In flight (design) | [Umbrella: Container Tool Callback](Umbrella-Container-Tool-Callback) |
 | [#47][i47] | 2026-06-02 | 2026-06-02 | Rust worker: implement `task_sequence` tool kind (regression gap) | Ready to pick up | [Umbrella: Rust Worker Parity Gaps](Umbrella-Rust-Worker-Parity-Gaps) |
 | [#48][i48] | 2026-06-02 | 2026-06-02 | Rust worker: postgres tool credential alias resolution (regression gap) | Ready to pick up | [Umbrella: Rust Worker Parity Gaps](Umbrella-Rust-Worker-Parity-Gaps) |
+
+[i49]: https://github.com/noetl/ai-meta/issues/49
 
 ### Recently closed (last 7 days)
 

@@ -14,6 +14,50 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-02 (late afternoon) — Rust server port prioritised
+
+**Agent:** Claude (continuation of same calendar-day session)
+**Repos touched:** `noetl/ai-meta`, `noetl/ai-meta.wiki`
+
+### Headline
+
+User directive: *"prioritize server rust port, taking into account latest architectural decisions"*.
+
+The Rust server port (`noetl/server` crate, v2.0.1 skeleton) is the largest remaining Python piece after the publisher + projector retire via #46.  Made it a top-priority umbrella.
+
+### What landed
+
+1. **[noetl/ai-meta#49 filed](https://github.com/noetl/ai-meta/issues/49)** — Rust server FastAPI parity port.  Phasing reflects the 2026-06-02 architecture decisions:
+   - Phase A: read endpoints (parity diff harness).
+   - Phase B: worker write boundary (`POST /api/events` etc).
+   - **Phase C: `/api/internal/*` endpoints** for the system pool (`outbox/claim`, `outbox/mark-published`, `outbox/mark-failed`, `outbox/pending-count`, `events/project`).  Per data-access-boundary rule.  Lands on BOTH Python AND Rust so system pool can deploy against either during migration.
+   - Phase D: orchestrator engine port (the big lift).
+   - Phase E: SSE + remaining routes.
+   - Phase F: sharding design + cutover (`shard_id = hash(execution_id) % N`, StatefulSet, gateway routing).
+2. **Cross-link with [#46](https://github.com/noetl/ai-meta/issues/46)** — the two umbrellas interlock: #49 provides API; #46 builds the playbooks that consume it.
+3. **Wiki Umbrella-Rust-Server-Port.md created** with the full phasing + constraints + first-three-sub-issues plan.
+4. **Home + Sidebar promote #49 and #46 to "primary" tier**.  Other umbrellas (#43, #47, #48, EE) remain in their own swim lanes.
+
+### Two primary umbrellas
+
+| # | Umbrella | Status |
+|---|---|---|
+| **#49** | Rust server port | Phase C lands FIRST (unblocks #46 Phase 2) |
+| **#46** | System worker pool + system playbooks | Phase 1.a gated on #49 Phase C |
+
+### Open from this session
+
+- [#49](https://github.com/noetl/ai-meta/issues/49) — primary; first three sub-issues defined.
+
+### Next session
+
+1. File Phase C sub-issue on `noetl/server` — `/api/internal/outbox/*` + `/api/internal/events/project` endpoints in Rust.
+2. Parallel sub-issue on `noetl/noetl` — same endpoints in Python (system pool can deploy against either).
+3. Phase A read-endpoint diff harness rig in `repos/ops/automation/development/`.
+4. EE-4 envelope crate scaffold (`noetl-events`).
+
+---
+
 ## 2026-06-02 (afternoon) — Architecture pivot: system playbooks
 
 **Agent:** Claude (continuation of same calendar-day session)

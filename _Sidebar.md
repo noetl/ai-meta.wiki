@@ -7,12 +7,16 @@
 
 ### Active Umbrellas
 
-- [Rust Worker Migration](Umbrella-Rust-Worker-Migration) ([#30](https://github.com/noetl/ai-meta/issues/30))
+- **[Rust Server Port](Umbrella-Rust-Server-Port)** ([#49](https://github.com/noetl/ai-meta/issues/49)) — PRIMARY
+- **[System Pool Design](Umbrella-System-Pool-Design)** ([#46](https://github.com/noetl/ai-meta/issues/46)) — PRIMARY
 - [Container Tool Callback](Umbrella-Container-Tool-Callback) ([#43](https://github.com/noetl/ai-meta/issues/43))
-- [Python Services → Rust](Umbrella-Python-Services-To-Rust) ([#45](https://github.com/noetl/ai-meta/issues/45))
-- [System Pool Design](Umbrella-System-Pool-Design) ([#46](https://github.com/noetl/ai-meta/issues/46))
 - [Rust Worker Parity Gaps](Umbrella-Rust-Worker-Parity-Gaps) ([#47](https://github.com/noetl/ai-meta/issues/47) · [#48](https://github.com/noetl/ai-meta/issues/48))
 - [Event Envelope Reconciliation](Umbrella-Event-Envelope) ([#51 in TaskList](#))
+
+### Closed Umbrellas (2026-06-02)
+
+- [Rust Worker Migration](Umbrella-Rust-Worker-Migration) ([#30](https://github.com/noetl/ai-meta/issues/30))
+- [Python Services → Rust](Umbrella-Python-Services-To-Rust) ([#45](https://github.com/noetl/ai-meta/issues/45))
 
 ### Conventions
 
