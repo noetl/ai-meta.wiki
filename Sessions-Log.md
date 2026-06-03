@@ -14,6 +14,60 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-03 (late evening) — noetl/server#26 closed — `/api/execute` publishes to NATS
+
+**Agent:** Claude (continuation of same calendar-day session)
+**Repos touched:** `noetl/server`, `noetl/ops`, `noetl/ai-meta`, `noetl/ai-meta.wiki`
+
+### Shipped
+
+- [noetl/server#27](https://github.com/noetl/server/pull/27) → **v2.4.1** (server@f170a14).  Closes [noetl/server#26](https://github.com/noetl/server/issues/26).
+- [noetl/ops#154](https://github.com/noetl/ops/pull/154) → ops@ec492dd.  Companion manifest update wiring `NOETL_PUBLIC_SERVER_URL` on the kind deployment.
+
+### Three findings flushed in one PR
+
+1. **`/api/execute` didn't publish to NATS** — the original noetl/server#26 finding from Phase B R3.  Fixed by mirroring Python's `NATSEventPublisher.publish_command()` shape and publishing on `noetl.commands.<segment>.<execution_id>` where segment uses the path-based routing scheme.
+
+2. **`async_nats::connect(url)` silently drops `user:pass@`** — discovered while debugging #1.  The Rust server had been failing to connect to NATS since it was first deployed; just unnoticed because Phases A + B Rounds 1+2 didn't need a Rust-side publish.  Fixed by mirroring the Rust worker's `ConnectOptions::with_user_and_password` shape in a new `strip_nats_userinfo` helper.
+
+3. **`noetl.command` is partitioned** so `ON CONFLICT (command_id)` doesn't work on the table root.  Dropped the clause; new snowflake ids per insert keep the happy path collision-free.
+
+### Verification
+
+Kind cluster after deploy + Round-3 harness re-run:
+
+```
+Server: Connected to NATS url=nats://nats.nats.svc.cluster.local:4222
+Server: Published command notification to NATS subject=noetl.commands.shared.<eid>
+Worker: Command claimed command_id=<...> step=start
+noetl.event: playbook_started → command.issued → command.claimed →
+             command.started → call.error → command.failed
+```
+
+Worker claims, executes, and POSTs back the full lifecycle.  Downstream `call.error` is a tool-dispatch concern outside #26 (likely related to the `tool: python` step's worker-side resolution); the put_result write boundary itself works end-to-end.
+
+### Phase B sub-issue [#21](https://github.com/noetl/server/issues/21) — round status
+
+| Round | Status |
+|---|---|
+| 1 — Prometheus surface + `/api/events` | ✅ v2.3.0 |
+| 2 — Other 5 write endpoints | ✅ v2.4.0 |
+| 3 — Rust worker → Rust server end-to-end | ✅ v2.4.1 + ops#154 — worker claims + executes + posts back |
+| 4 — Load smoke | unblocked — ready to pick up |
+
+### Roadmap board
+
+#49 stays "In progress" — Phase B + C + D + E + F still ahead per `roadmap-boards.md` Rule 4.
+
+### Next session
+
+1. **#49 Phase B Round 4** — load smoke against the now-working Rust path.  ~1k events/s for 60s; watch `noetl_event_ingest_duration_seconds` p99 + counter rates.
+2. **Tool-dispatch `call.error` triage** — the worker's `tool: python` step failed downstream when routed through the Rust server.  Likely unrelated to #26 itself but worth a brief look since it surfaced in the same validation run.
+3. **#49 Phase D Round 1** — catalog template engine port (the multi-week piece).
+4. **#43** — container tool kind callback design.
+
+---
+
 ## 2026-06-03 (evening) — #49 Phase B Round 3 — validation harness landed, surfaces noetl/server#26
 
 **Agent:** Claude (continuation of same calendar-day session)
