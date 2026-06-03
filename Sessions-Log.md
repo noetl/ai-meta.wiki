@@ -14,6 +14,47 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-04 (late evening) — #49 Phase D R3b — iterator fan-out + state aggregation
+
+**Agent:** Claude (continuation of same calendar-day session)
+**Repos touched:** `noetl/server`, `noetl/ai-meta`, `noetl/ai-meta.wiki`
+
+### Headline
+
+Phase D Round 3b of [noetl/ai-meta#49](https://github.com/noetl/ai-meta/issues/49) — `step.loop` iterator fan-out + state aggregation infrastructure.  Second of three Phase D R3 control-flow features (R3a conditionals shipped in [#32](https://github.com/noetl/server/pull/32); R3b iterators here; R3c parallel queued).
+
+### What landed
+
+- [`noetl/server#33`](https://github.com/noetl/server/pull/33) — `feat(orchestrator): step.loop iterator fan-out + state aggregation`
+  - `engine/orchestrator.rs`: when the transition path picks a `next_step` with `step.loop` set, evaluate `loop.in_expr` via the existing `Evaluator::evaluate_loop`, emit ONE `step.enter` (with `iterations_expected` in context), and dispatch one `CommandBuilder::build_iteration_command` per item with `IteratorMetadata` filled in.  Empty collection short-circuits.
+  - `engine/state.rs`: `StepInfo` gains `iterations_expected` + `iteration_command_ids` (HashSet for dedup) + `iteration_results`.  `apply_event` for `command.completed` is iterator-aware: when `iterations_expected` is `Some`, extracts the iteration's `command_id` from event meta / result.context and dedupes against the HashSet so a dual-worker race counts each iteration once.  Step flips to `Completed` only once all N distinct command_ids land.
+  - `handlers/execute.rs::persist_engine_command`: when `command.iterator` is `Some`, includes `iteration_index` / `iteration_total` / `iterator_step` / `item_var` in `cmd_meta` and makes `command_id` unique per iteration (`<exec>:<step>:<event>:i<index>`).
+  - 5 new unit tests; 28/28 engine tests pass.
+
+### Kind validation (partial)
+
+Fixture: `tests/fixtures/r3b_iterator` — 3-step `start → looped (loop.in=[1,2,3]) → end`.
+
+**Orchestrator path validated:** server log confirms `Fanning out 3 iterations for step 'looped' (iterator='item')` and 3 distinct iteration command notifications publish to NATS with command_ids ending `:i0` / `:i1` / `:i2`.  Worker pulls all 3 from NATS and claims them.
+
+**Full e2e completion gated on two follow-ups (NOT in scope for this PR):**
+
+1. **R3b-2 (worker-side):** the worker doesn't inject the iteration variable (`item`, plus `_index` / `_total`) into the Python tool's runtime scope.  `CommandBuilder::build_iteration_command` puts these into the command's **render** context (for Jinja templating) but the worker's Python execution sees `NameError: name 'item' is not defined`.  Needs a `noetl/worker` change.
+2. **R3b-3 (server-side investigation):** subsequent worker batch lifecycle events for iteration `command.completed` don't appear to re-trigger `trigger_orchestrator` — only the initial `start.command.completed` triggers.  Root cause TBD; may relate to how the Rust worker batches lifecycle events.  State aggregation infrastructure is in place + unit-tested; once trigger fires for each iteration, completion drains correctly.
+
+### Pointer bump
+
+- `ai-meta` repos/server bumped to v2.7.0 (`d438659`).
+
+### Next session pickup
+
+- **R3b-2** — worker-side iteration variable injection into Python tool scope.
+- **R3b-3** — investigate why worker batch lifecycle events for looped iterations don't re-trigger `trigger_orchestrator` (only fires once for `start.command.completed`).
+- **R3c** — parallel branches (`NextSpec::List` / `next.arcs` with `mode: inclusive`) — likely already works via existing evaluator path; needs a kind-val fixture to confirm.
+- Then: dual-worker NATS subject race cleanup, EE-4, Phase F sharding.
+
+---
+
 ## 2026-06-04 (evening) — #49 Phase D R3a — `step.when` enable guard
 
 **Agent:** Claude (continuation of same calendar-day session)
