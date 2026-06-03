@@ -14,6 +14,53 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-04 (early morning) — Phase B R3 truly green — args:{} fix lands
+
+**Agent:** Claude (continuation of same calendar-day session, crossing the UTC midnight boundary)
+**Repos touched:** `noetl/server`, `noetl/ai-meta`, `noetl/ai-meta.wiki`
+
+### Shipped
+
+- [noetl/server#28](https://github.com/noetl/server/pull/28) → **v2.4.2** (server@01c4a82).  Triages the `call.error` that surfaced when v2.4.1's Round-3 harness ran the single-step python playbook.
+
+### Root cause
+
+`generate_initial_commands` was serialising `Step.args` (`Option<HashMap<…>>`) via direct `serde_json::json!` interpolation, producing `args: null` when unset.  The worker's `executor/command.rs` copies a missing tool-side `args` from the top-level key, so `null` propagated into the python tool config; `PythonConfig.args: HashMap<…>` rejected it with "expected a map".
+
+Match-arm fix: `None → {}`, `Some(m) → serde_json::to_value(m)`.  Mirrors Python's `input: {}` empty-map default.
+
+### Verification
+
+After deploy + Round-3 harness re-run, the routing_test playbook completes end-to-end with the clean lifecycle:
+
+```
+playbook_started → command.issued → command.claimed →
+command.started → call.done → command.completed
+```
+
+Previously ended in `call.error → command.failed`.
+
+### Phase B sub-issue [#21](https://github.com/noetl/server/issues/21) — round status
+
+| Round | Status |
+|---|---|
+| 1 — Prometheus surface + `/api/events` | ✅ v2.3.0 |
+| 2 — Other 5 write endpoints | ✅ v2.4.0 |
+| 3 — Rust worker → Rust server end-to-end | ✅ v2.4.1 + v2.4.2 + ops#154 — full lifecycle clean |
+| 4 — Load smoke (~1k events/s, p99 < 20ms) | ready to pick up |
+
+### Roadmap board
+
+#49 stays "In progress" per `roadmap-boards.md` Rule 4.
+
+### Next session
+
+1. **#49 Phase B Round 4** — load smoke against the now-clean path.  Counter rates + duration histograms with `status=ok` dominating.  Drive ~1k events/s for 60s; document the p99 baseline.
+2. **#49 Phase D Round 1** — catalog template engine port (the multi-week piece).
+3. **#43** — container tool kind callback design.
+
+---
+
 ## 2026-06-03 (late evening) — noetl/server#26 closed — `/api/execute` publishes to NATS
 
 **Agent:** Claude (continuation of same calendar-day session)
