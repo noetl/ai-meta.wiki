@@ -14,6 +14,47 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-03 (afternoon) — #49 Phase B Round 1 — Prometheus metrics surface landed
+
+**Agent:** Claude (continuation of same calendar-day session)
+**Repos touched:** `noetl/server`, `noetl/ai-meta`, `noetl/ai-meta.wiki`
+
+### Shipped
+
+- [noetl/server#24](https://github.com/noetl/server/pull/24) → **v2.3.0** (server@23d582d).  Adds the global Prometheus `Registry` (lazy `OnceLock`), `GET /metrics` exposition gated by `AppConfig.disable_metrics`, and the first instrumented write boundary: `POST /api/events` is split into wrapper + inner so both Ok and Err paths record `noetl_events_ingested_total{event_type, status}` + `noetl_event_ingest_duration_seconds{event_type}`.
+
+### Verification
+
+Kind cluster, after 3x `POST /api/events`:
+
+```
+noetl_events_ingested_total{event_type="step.enter",status="error"} 3
+noetl_event_ingest_duration_seconds_bucket{event_type="step.enter",le="0.1"} 3
+```
+
+Counter increments and histogram buckets populate live.  Synthetic payloads hit a pre-existing DB constraint and got recorded as `status="error"` — exactly the failure-visibility benefit the metric exists for.
+
+### Phase B sub-issue [#21](https://github.com/noetl/server/issues/21) — round status
+
+| Round | Goal | Status |
+|---|---|---|
+| 1 | Prometheus surface + instrument `POST /api/events` | ✅ v2.3.0 |
+| 2 | Instrument the other 5 Phase B POST endpoints (`/catalog/register`, `/credentials`, `/keychain`, `/worker/pool/register`, `/worker/pool/heartbeat`) | pending |
+| 3 | Rust worker pool pointed at Rust server, end-to-end playbook | pending |
+| 4 | Load smoke (~1k events/s for 60s, p99 < 20ms target) | pending |
+
+### Roadmap board
+
+#49 stays "In progress" — no flip (Phases B–F still ahead).  Per `roadmap-boards.md` Rule 4.
+
+### Next session
+
+1. **#49 Phase B Round 2** — fan the same instrumentation across the other 5 write endpoints.  Mechanical work, ~150 LoC, no new surface.
+2. **#49 Phase D Round 1** — catalog template engine port (single-step playbook → command stream).  The big multi-week piece.
+3. **#43** — container tool kind callback design (still Todo).
+
+---
+
 ## 2026-06-03 (morning) — Four-item plan: #49 Phases B/D scoped + #52 + catalog null-fix
 
 **Agent:** Claude (continuation of same calendar-day session — the early-AM resumption from the late-evening Phase A wrap)
