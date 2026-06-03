@@ -14,6 +14,49 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-02 (late evening 11) — #49 Phase A round 2 + executions timestamp bug fixed
+
+**Agent:** Claude (continuation of same calendar-day session)
+**Repos touched:** `noetl/server`, `noetl/ops`, `noetl/ai-meta`, `noetl/ai-meta.wiki`
+
+### Headline
+
+Extended the parity harness to 8 more read endpoints with auto-discovery of live fixtures (execution_id, playbook path, event_id).  Round 2 surfaced 5 more hard bugs / shape drifts; one was a TIMESTAMP-vs-TIMESTAMPTZ schema-decode mismatch that I fixed in #16.
+
+### What landed
+
+| PR | What |
+|---|---|
+| [noetl/server#16](https://github.com/noetl/server/pull/16) → **v2.1.4** | `noetl.event.created_at` is naive TIMESTAMP but Rust services decoded into `DateTime<Utc>` (TIMESTAMPTZ); both `/api/executions` and `/api/executions/{id}` returned 500.  Added `AT TIME ZONE 'UTC'` to 3 query sites in `ExecutionService::list` + `get`. |
+| [noetl/ops#150](https://github.com/noetl/ops/pull/150) | Round 2 of the parity harness — adds 8 more read endpoints (executions, vars, catalog, runtimes) with kubectl-based auto-discovery of live fixtures. |
+| ai-meta@`<this-commit>` | Pointer bump for server `dd87a58 → b4ab03c` + ops `7f7a624 → bef4784` + ai-meta-wiki. |
+
+### Phase A running tally (rounds 1+2 combined)
+
+- **13 endpoints probed**
+- **7 hard bugs surfaced** (500/404 status-code drift)
+- **2 hard bugs fixed** in noetl/server (column name `data→data_encrypted` in #15; TIMESTAMP timezone in #16)
+- **6 wire-shape drifts** documented, awaiting "which side wins?" calls from a maintainer
+
+### Biggest open shape divergences
+
+| Endpoint | Python shape | Rust shape |
+|---|---|---|
+| `/api/executions/{id}/status` | `completed_steps[]` + `variables{}` + `completion_inferred` | `progress{}` object with step counts |
+| `/api/vars/{exec}` | `{count, execution_id, variables}` object | bare array `[]` |
+| `/api/health` | `{status: "ok"}` | `{status, database, nats, uptime_seconds, version}` |
+| `/api/dashboard/stats` | Wraps at top level AND inside `stats` | Only inside `stats` |
+| `/api/worker/pools` | Same data, different wire shape | — |
+| `/api/runtimes` | 404 (no route) | 200 (route exists) |
+
+### Next session
+
+1. **Continue Phase A round 3** — investigate `/api/catalog/list` 500 + `/api/catalog/{path}/ui_schema` 404 + the bare `/api/executions/{id}` 404; surface more drift.
+2. **Triage shape decisions** — file per-endpoint sub-issues under #49 to pick which side wins each drift case.
+3. **#52** — add `js_consume` to noetl-tools NATS kind.
+
+---
+
 ## 2026-06-02 (late evening 10) — #49 Phase A first pass; credential SQL column-name bug fixed
 
 **Agent:** Claude (continuation of same calendar-day session)
