@@ -14,6 +14,52 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-02 (late evening 12) — #49 Phase A round 3 + roadmap board updated
+
+**Agent:** Claude (continuation of same calendar-day session)
+**Repos touched:** `noetl/server`, `noetl/ai-meta`, `noetl/ai-meta.wiki` + the noetl org roadmap project
+
+### Headline
+
+Round 3 fixed two more schema-convention mismatches in the Rust server (event_type literals + catalog column names), bringing today's noetl/server tally to v2.1.0 → v2.1.5 (6 releases in one day).  Also flushed the noetl org roadmap board: added the primary system-pool umbrella (#46) which had been missing, and flipped both #46 and #49 from Todo → In progress to reflect the active work shipped today.
+
+### What landed
+
+| PR | What |
+|---|---|
+| [noetl/server#17](https://github.com/noetl/server/pull/17) → **v2.1.5** | event_type literals: 6 sites in `ExecutionService` migrated from `playbook_started/completed/failed/cancelled` to dual-form match (`playbook.initialized` and `playbook_started`, etc.) since Python writes dot-style.  catalog column fixes: 5 SELECTs in `db/queries/catalog.rs` aliased `catalog_id AS id` + `created_at AT TIME ZONE 'UTC'`. |
+| ai-meta@`<this-commit>` | Pointer bump for server `b4ab03c → cf0e595` + ai-meta-wiki. |
+| noetl org roadmap | Added #46 (was missing); flipped #46 + #49 to In progress. |
+
+### Roadmap state
+
+| # | Status | Title |
+|---|---|---|
+| #43 | Todo | R-3 Phase C-2: container tool kind callback for K8s Job dispatch |
+| **#46** | **In progress** | Design: "system" worker pool — privileged playbook plug-in surface (PRIMARY) |
+| **#49** | **In progress** | Rust server FastAPI parity port — full HTTP API in noetl/server |
+| #52 | Todo | noetl-tools: add js_consume operation to nats tool kind |
+
+### Phase A running tally (rounds 1-3)
+
+- **13 endpoints probed**
+- **8 hard bugs surfaced** (500/404 status drift)
+- **6 bugs fixed in Rust** across #15 + #16 + #17 — credentials column, executions timestamp, executions event_type, catalog column, catalog timestamp, plus the bare `/api/executions/{id}` 404 unblocked by the event_type fix
+- **2 hard bugs still open**: `/api/catalog/{path}/ui_schema` route not wired; `/api/runtimes` asymmetry (Rust has it, Python doesn't)
+- **5 wire-shape drifts** documented for triage
+
+### Common pattern across all 4 server fixes this session
+
+Every Phase A fix shipped today (#15 column rename, #16 tz cast, #17 event_type + catalog) traces to the same root cause: the Rust SQL was written against an imagined schema rather than the live Python-written one.  Worth a Phase B / D process note to cross-check column names + types against `\\d noetl.*` before each query lands.
+
+### Next session
+
+1. **Continue Phase A round 4** — wire the missing `/api/catalog/{path}/ui_schema` route, decide direction on `/api/runtimes` (add to Python or remove from Rust), close out the wire-shape decisions.
+2. **#52** — add `js_consume` to noetl-tools (unblocks Phase 2.b of #46).
+3. **#49 Phase D** — orchestrator engine port (the multi-week piece).
+
+---
+
 ## 2026-06-02 (late evening 11) — #49 Phase A round 2 + executions timestamp bug fixed
 
 **Agent:** Claude (continuation of same calendar-day session)
