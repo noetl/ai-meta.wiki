@@ -44,11 +44,16 @@ pick up where the last one ended.
     validation.
     - Sub-issue: [noetl/server#18](https://github.com/noetl/server/issues/18) tracks the port
 
-### Open
+### Shipped
 
-- noetl/server#19 — PR awaiting merge
-- noetl/ops#151 — PR awaiting merge
-- noetl/server#18 — sub-issue (full ui_schema port) awaiting pickup
+- **noetl/server#19** merged → **v2.1.6** (server@404b1b1)
+- **noetl/ops#151** merged → ops@881e8db
+- ai-meta pointer bump landing in this same commit
+- Roadmap board: #49 stays "In progress" — Phase A wraps when #18 ships, not now
+
+### Still open
+
+- **noetl/server#18** — sub-issue (full ui_schema port) awaiting pickup; closes out Phase A when it lands.
 
 ### Phase A scoreboard
 
@@ -64,12 +69,12 @@ piece).
 
 ### Next session
 
-1. Land noetl/server#19 + noetl/ops#151 → pointer bump in ai-meta
-   (release server v2.1.6).
-2. Decide pickup order: noetl/server#18 (closes out Phase A
-   cleanly), or pivot to Phase B / Phase D.
-3. #52 — `js_consume` operation on noetl-tools (unblocks Phase 2.b
-   of #46).
+1. **noetl/server#18** — port the `/api/catalog/{path}/ui_schema`
+   YAML inference helper (~260 LoC).  Closes out Phase A cleanly.
+2. **#52** — `js_consume` operation on noetl-tools (unblocks
+   Phase 2.b of #46).
+3. **#49 Phase B** or **Phase D** — worker write boundary verification
+   under load, or the multi-week orchestrator engine port.
 
 ---
 
