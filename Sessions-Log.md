@@ -14,6 +14,65 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-02 (late evening 13) — roadmap-boards rule + #49 Phase A round 4 dispatched
+
+**Agent:** Claude (continuation of same calendar-day session)
+**Repos touched:** `noetl/ai-meta`, `noetl/server`, `noetl/ops`, `noetl/server.wiki`
+
+### Landed
+
+- **New rule: `agents/rules/roadmap-boards.md`** — codifies that
+  every ai-task issue lives on a GitHub Projects v2 board (default:
+  board 3) and status sync rides the same change set as the issue
+  update. Board registry table at the top scales to new boards
+  (per-program, per-customer, per-initiative) by adding a row.
+  Cross-referenced from `issue-tracking.md`, `wiki-maintenance.md`
+  Rule 0a, and the `CLAUDE.md` session-start read list.
+  → ai-meta@e5015cc
+
+- **#49 Phase A round 4** dispatched — closes out the two hard
+  bugs from round 3:
+  - **`/api/runtimes` direction call**: removed from Rust (was a
+    Rust-side innovation with no Python equivalent and no callers
+    across worker/cli/tools/gateway). Restores byte-identical
+    contract per #49 constraint #2.
+    - PR: [noetl/server#19](https://github.com/noetl/server/pull/19) — route registration removed, handler retained with `#[allow(dead_code)]` for the eventual Python backport
+    - Parity harness: [noetl/ops#151](https://github.com/noetl/ops/pull/151) drops the now-moot probe
+  - **`/api/catalog/{path}/ui_schema`**: scoped as a sub-issue rather
+    than inlined. The port is ~260 LoC of YAML parsing + inline-
+    comment directive scanning that deserves its own PR + kind
+    validation.
+    - Sub-issue: [noetl/server#18](https://github.com/noetl/server/issues/18) tracks the port
+
+### Open
+
+- noetl/server#19 — PR awaiting merge
+- noetl/ops#151 — PR awaiting merge
+- noetl/server#18 — sub-issue (full ui_schema port) awaiting pickup
+
+### Phase A scoreboard
+
+| Round | Endpoint | Outcome |
+|---|---|---|
+| 3 → 4 | `/api/runtimes` | ✅ resolved — noetl/server#19 |
+| 3 → 4 | `/api/catalog/{path}/ui_schema` | 🟡 scoped — noetl/server#18 |
+| 1–3 | 6 hard bugs fixed across v2.1.3–v2.1.5 | ✅ shipped |
+
+Phase A wraps when noetl/server#18 lands; then Phase B (worker
+write boundary) or D (orchestrator engine port — the multi-week
+piece).
+
+### Next session
+
+1. Land noetl/server#19 + noetl/ops#151 → pointer bump in ai-meta
+   (release server v2.1.6).
+2. Decide pickup order: noetl/server#18 (closes out Phase A
+   cleanly), or pivot to Phase B / Phase D.
+3. #52 — `js_consume` operation on noetl-tools (unblocks Phase 2.b
+   of #46).
+
+---
+
 ## 2026-06-02 (late evening 12) — #49 Phase A round 3 + roadmap board updated
 
 **Agent:** Claude (continuation of same calendar-day session)
