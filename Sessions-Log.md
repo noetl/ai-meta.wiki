@@ -14,6 +14,46 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-03 (evening) — #49 Phase B Round 3 — validation harness landed, surfaces noetl/server#26
+
+**Agent:** Claude (continuation of same calendar-day session)
+**Repos touched:** `noetl/ops`, `noetl/ai-meta`, `noetl/ai-meta.wiki`
+
+### Shipped
+
+- [noetl/ops#153](https://github.com/noetl/ops/pull/153) → ops@e1832b3.  Adds `automation/development/validate-rust-worker-to-rust-server.sh`: temporarily flips the existing Rust worker pool's `NOETL_SERVER_URL` to point at the Rust server, port-forwards the Rust server, submits `tests/fixtures/routing_test` via `POST /api/execute`, waits for events in `noetl.event`, scrapes `/metrics`, and restores the env on exit (idempotent via trap).
+
+### Finding
+
+First run of the harness surfaced **[noetl/server#26](https://github.com/noetl/server/issues/26)** — Rust server's `/api/execute` records `playbook_started` + `command.issued` events but does NOT:
+- Insert the corresponding row into `noetl.command` (worker claims from there), OR
+- Enqueue a `noetl.outbox` row that the outbox publisher would drain to NATS.
+
+Result: the Rust worker connected fine, consumer-lag poll showed `pending=0` consistently, no command claimed.  Direct DB inspection confirmed 0 rows in both `noetl.command` and `noetl.outbox` for the test execution.
+
+Phase B Round 3's acceptance criterion ("Rust worker → Rust server completes full playbook with identical event log") is **blocked on noetl/server#26**.  The harness in this PR IS the validation rig that #26 will pass.
+
+### Phase B sub-issue [#21](https://github.com/noetl/server/issues/21) — round status
+
+| Round | Status |
+|---|---|
+| 1 — Prometheus surface + `/api/events` | ✅ v2.3.0 |
+| 2 — Other 5 write endpoints | ✅ v2.4.0 |
+| 3 — Rust worker → Rust server end-to-end | 🟡 harness ready (ops#153); blocked on noetl/server#26 |
+| 4 — Load smoke | pending (also blocks on #26) |
+
+### Roadmap board
+
+#49 stays "In progress".  No board flips this round.
+
+### Next session
+
+1. **Land noetl/server#26** — implement `/api/execute` command-row + outbox-row insertion.  Once that ships, re-run the Round 3 harness; if it goes green the Round 3 checkbox flips and Round 4 (load smoke) is unblocked.
+2. **#49 Phase D Round 1** — the orchestrator engine port (catalog template engine → command stream).  Can land in parallel since it's an independent slice.
+3. **#43** — container tool kind callback design.
+
+---
+
 ## 2026-06-03 (late afternoon) — #49 Phase B Round 2 — 5 more write endpoints instrumented
 
 **Agent:** Claude (continuation of same calendar-day session)
