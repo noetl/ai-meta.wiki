@@ -14,6 +14,50 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-03 (late afternoon) — #49 Phase B Round 2 — 5 more write endpoints instrumented
+
+**Agent:** Claude (continuation of same calendar-day session)
+**Repos touched:** `noetl/server`, `noetl/ai-meta`, `noetl/ai-meta.wiki`
+
+### Shipped
+
+- [noetl/server#25](https://github.com/noetl/server/pull/25) → **v2.4.0** (server@aa94ada).  Fans the v2.3.0 instrumentation pattern across the remaining 5 Phase B POST endpoints (`/api/catalog/register`, `/credentials`, `/keychain/{id}/{name}`, `/worker/pool/register`, `/worker/pool/heartbeat`) using one shared counter + histogram pair plus `&'static str` endpoint-label constants for compile-time discipline.
+
+### Verification
+
+Kind cluster, one POST per endpoint:
+
+```
+noetl_write_requests_total{endpoint="catalog_register",status="error"} 1
+noetl_write_requests_total{endpoint="credentials_upsert",status="error"} 1
+noetl_write_requests_total{endpoint="keychain_set",status="error"} 1
+noetl_write_requests_total{endpoint="runtime_heartbeat",status="ok"} 1
+noetl_write_requests_total{endpoint="runtime_register",status="ok"} 1
+```
+
+5 distinct `endpoint=*` series populate; both `status=ok` and `status=error` are captured by the wrapper.
+
+### Phase B sub-issue [#21](https://github.com/noetl/server/issues/21) — round status
+
+| Round | Status |
+|---|---|
+| 1 — Prometheus surface + `/api/events` | ✅ v2.3.0 |
+| 2 — Other 5 write endpoints | ✅ v2.4.0 |
+| 3 — Rust worker → Rust server end-to-end | pending |
+| 4 — Load smoke (~1k events/s, p99 < 20ms target) | pending |
+
+### Roadmap board
+
+#49 stays "In progress" — Phases B/C/D/E/F still ahead per `roadmap-boards.md` Rule 4.
+
+### Next session
+
+1. **#49 Phase B Round 3** — second Rust worker pool pointed at the Rust server + minimal playbook end-to-end.  Manifest + config work, plus event-log diff verification.
+2. **#49 Phase D Round 1** — catalog template engine port (the multi-week piece).
+3. **#43** — container tool kind callback design.
+
+---
+
 ## 2026-06-03 (afternoon) — #49 Phase B Round 1 — Prometheus metrics surface landed
 
 **Agent:** Claude (continuation of same calendar-day session)
