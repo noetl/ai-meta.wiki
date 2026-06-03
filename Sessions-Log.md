@@ -14,6 +14,50 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-03 (morning) — Four-item plan: #49 Phases B/D scoped + #52 + catalog null-fix
+
+**Agent:** Claude (continuation of same calendar-day session — the early-AM resumption from the late-evening Phase A wrap)
+**Repos touched:** `noetl/server`, `noetl/tools`, `noetl/ai-meta`, `noetl/ai-meta.wiki`
+
+### Headline
+
+User asked for "do in order 1, 2, 3, 4" — four items spanning the rest of #49 plus #52 and a Phase A drive-by.  Items 1 and 2 are multi-round/multi-week so the deliverable was scoping sub-issues; items 3 and 4 were the two bounded PRs.
+
+### Shipped
+
+| Item | Deliverable | Status |
+|---|---|---|
+| 1. #49 Phase B (worker write boundary) | [noetl/server#21](https://github.com/noetl/server/issues/21) — 4-round scope: Prometheus surface → endpoint instrumentation → Rust-worker→Rust-server e2e → load smoke | ✅ filed |
+| 2. #49 Phase D (orchestrator engine port) | [noetl/server#22](https://github.com/noetl/server/issues/22) — 6-round scope: template engine → single-step SM → conditionals + iterator → fanout/parallel → replay → cutover | ✅ filed |
+| 3. #52 js_consume on noetl-tools | [noetl/tools#14](https://github.com/noetl/tools/pull/14) → **v2.17.0** (`50865fc → b8b3c3b`) | ✅ merged |
+| 4. Catalog null-vs-omit drift | [noetl/server#23](https://github.com/noetl/server/pull/23) → **v2.2.1** (`6ca3eca → 709984f`) | ✅ merged |
+
+### v2.2.1 detail
+
+The `POST /api/catalog/list` parity harness DIFF that surfaced during Phase A round 5 turned out to share the same null-vs-omit pattern as the v2.2.0 ui_schema fix: `CatalogEntryResponse` was dropping `layout` entirely AND using `skip_serializing_if = "Option::is_none"` on the other JSON fields, while Python pydantic emits all of them as explicit `null`.  Adding the missing field + dropping the four `skip_serializing_if` attrs flips the probe from DIFF to PASS byte-identical.  Kind-validated against the live `system/outbox_publisher` catalog entry on the rebuilt + reloaded image.
+
+### v2.17.0 detail
+
+Bounded `js_consume` on the `nats` tool kind.  Hard-capped at `batch ≤ 1000` and `timeout_ms ≤ 5000` so a misconfigured playbook can't hold a worker slot longer than the execution-model contract allows.  Fetches up to `batch` messages from a pre-existing durable pull consumer with a hard timeout; returns immediately with empty `messages` array on idle stream.  Unblocks Phase 2.b of #46 (the projector replacement system playbook needs js_consume to drain NOETL_EVENTS).
+
+### Side incident
+
+Podman machine + kind control-plane dropped between sessions (SSH socket stuck in `connection reset by peer`).  Recovered via `podman machine stop && start` + `podman start noetl-control-plane`; pods rejoined cleanly, no data loss.  Took ~30s extra during the round 4 kind validation.
+
+### Roadmap board
+
+#49 stays "In progress" — Phases B/C/D/E/F remain.  Per [`roadmap-boards.md`](https://github.com/noetl/ai-meta/blob/main/agents/rules/roadmap-boards.md) Rule 4, no flip until umbrella's full Goal is done.
+
+#52 was already on board 3 in Todo; per Rule 2 it should now flip to Done (the v2.17.0 merge closes the issue auto-magically via the `Closes` keyword in the PR body — board sync should follow).  Will verify in the pointer-bump commit.
+
+### Next session
+
+1. **#49 Phase B Round 1** — Prometheus metrics surface on Rust server (the foundation for "verify under load").  Bounded ~150-200 LoC PR.
+2. **#49 Phase D Round 1** — catalog template engine port.  The biggest multi-week piece; round 1 is the smallest landable slice (single-step playbook → command stream).
+3. **#43** — container tool kind callback (sitting in Todo).
+
+---
+
 ## 2026-06-03 (late evening 14) — #49 Phase A **complete** (ui_schema port landed)
 
 **Agent:** Claude (continuation of same calendar-day session)
