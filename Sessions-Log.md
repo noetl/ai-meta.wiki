@@ -14,6 +14,95 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-04 (late morning) — Phase B **closed** — noetl/server#29 fix lands
+
+**Agent:** Claude (continuation of same calendar-day session)
+**Repos touched:** `noetl/server`, `noetl/ai-meta`, `noetl/ai-meta.wiki`
+
+### Headline
+
+Phase B of [noetl/ai-meta#49](https://github.com/noetl/ai-meta/issues/49) **closes cleanly**.  v2.4.3 fixes the last gap (`build_result_object` shape) that was making every Rust-server `POST /api/events` insert fail the DB constraint silently.  All four Phase B rounds are now genuinely green; the sub-issue [noetl/server#21](https://github.com/noetl/server/issues/21) can close.
+
+### Shipped
+
+- [noetl/server#30](https://github.com/noetl/server/pull/30) → **v2.4.3** (server@8629b53).  Closes [noetl/server#29](https://github.com/noetl/server/issues/29).
+
+### What changed
+
+`build_result_object` refactored to emit constraint-compliant envelopes:
+
+- `result_kind="ref"`  + uri → `{status, reference: {store_tier, logical_uri}}`
+- `result_kind="refs"` + ids → `{status, reference: {event_ids, total_parts}}`
+- default + object payload    → `{status, context: <payload>}`
+- default + null/primitive    → `{status}`
+
+`derived_status` computation moves earlier so the same value feeds both the result envelope and the column binding.  5 new unit tests including a walking-assertion that no shape emits any top-level key outside `{status, reference, context}`.
+
+### Kind validation (back-to-back Round 3 + Round 4 runs after deploy)
+
+**Round 3 — Rust worker → Rust server e2e:**
+
+```
+noetl.event lifecycle:
+  playbook_started   STARTED
+  command.issued     PENDING
+  command.claimed    RUNNING    {"status":"RUNNING","context":{"command_id":...}}
+  command.started    RUNNING    {"status":"RUNNING","context":{"command_id":...}}
+  call.done          COMPLETED  {"status":"COMPLETED","context":{"data":{},"exit_code":0,...}}
+  command.completed  COMPLETED  {"status":"COMPLETED","context":{"status":"success",...}}
+```
+
+Full lifecycle clean, all result rows constraint-compliant.
+
+**Round 4 — load smoke (ab -n 60000 -c 50):**
+
+| Metric | Pre-#29 | Post-#29 |
+|---|---|---|
+| status=ok / total | 0 / 60,000 | **60,000 / 60,000** |
+| Throughput | 1858 req/s | 920 req/s |
+| p50 | 25 ms | 48 ms |
+| p95 | 38 ms | 92 ms |
+| p99 | 77 ms | 164 ms |
+
+Pre-fix was fast only because the constraint rejected before the row landed (latency was constraint-rejection time, not write-path time).  Post-fix is the real baseline on un-tuned single-replica kind cluster.
+
+### Phase B sub-issue [#21](https://github.com/noetl/server/issues/21) — final status
+
+| Round | Status |
+|---|---|
+| 1 — Prometheus surface + `/api/events` | ✅ v2.3.0 |
+| 2 — Other 5 write endpoints | ✅ v2.4.0 |
+| 3 — Rust worker → Rust server end-to-end | ✅ v2.4.1 + v2.4.2 + v2.4.3 + ops#154 |
+| 4 — Load smoke baseline | ✅ ops#155 + v2.4.3 |
+
+#21 closes with this propagation.
+
+### Today's Rust server progression (UTC 2026-06-03 → 2026-06-04)
+
+```
+v2.1.0 → v2.1.6  Phase A bug fixes (8 schema-drift fixes)
+v2.2.0 → v2.2.1  Phase A ui_schema port + null fix
+v2.3.0           Phase B R1 metrics surface
+v2.4.0           Phase B R2 (5 more write endpoints)
+v2.4.1           Phase B R3 NATS publish (#26)
+v2.4.2           Phase B R3 args:{} fix
+v2.4.3           Phase B R3+R4 close-out (#29)
+```
+
+12 server releases across ~24 hours; Phases A and B both shipped end-to-end.
+
+### Roadmap board
+
+#49 stays "In progress" per `roadmap-boards.md` Rule 4 — Phases C/D/E/F still ahead.  Phase B's sub-issue #21 flips to Done on the board (auto-closed by #30's `Closes` keyword if the project workflow is wired, otherwise the next pointer-bump comment flags it).
+
+### Next session
+
+1. **#49 Phase D Round 1** — catalog template engine port (the multi-week piece).  Round 1 is the smallest landable slice (single-step playbook → command stream).
+2. **#49 Phase E** — SSE stream for the gateway / SPA.  Separate from Phase D; smaller scope.
+3. **#43** — container tool kind callback design (still Todo since the original umbrella).
+
+---
+
 ## 2026-06-04 (mid morning) — Phase B Round 4 load smoke + noetl/server#29
 
 **Agent:** Claude (continuation of same calendar-day session)
