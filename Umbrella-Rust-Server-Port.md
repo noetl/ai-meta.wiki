@@ -131,11 +131,12 @@ Acceptance: system worker pool on kind runs `system/outbox_publisher` end-to-end
 
 Python's catalog → command-generation → state-machine logic.  ~5-8k LoC Python in `repos/noetl/noetl/server/`.  Rust skeleton at `repos/server/src/engine/` (~1,967 LoC).
 
-- [ ] `POST /api/execute` — kick off execution (full port, not the skeleton)
-- [ ] State-machine orchestrator (`_handle_event_inner` family)
-- [ ] Reuse `noetl-executor` crate where it overlaps with CLI's local-mode runner
+- [x] `POST /api/execute` — full port: persists initial command, publishes NATS notification, snowflake-generated event_id (noetl/server#27, #28, #29)
+- [x] State-machine orchestrator wired into event ingest — `trigger_orchestrator` loads events, calls `WorkflowOrchestrator::evaluate`, persists generated events + commands, emits terminal `playbook.completed` / `playbook.failed` (noetl/server#31, Phase D R2)
+- [x] `persist_engine_command` extracted as shared helper for `/api/execute` and orchestrator paths
+- [x] `noetl-executor` crate already feeds `WorkflowOrchestrator` (Phase D R1 survey closed the gap)
 
-Acceptance: full execution lifecycle handled by Rust server, replayable against the same event log as Python.
+Acceptance: full execution lifecycle handled by Rust server, replayable against the same event log as Python.  Kind validation `tests/fixtures/r2_two_step` 2-step linear playbook runs end-to-end, terminates at `playbook.completed` (Phase D R2, ai-meta@TBD).  **Phase D materially complete** — remaining work is conditional/iterator/parallel control-flow coverage (future rounds), not the core engine wiring.
 
 ### Phase E — SSE + remaining endpoints
 
@@ -224,13 +225,17 @@ Per the [issue-tracking convention](Issue-Tracking), file these against `noetl/s
 | **2026-06-02** | Umbrella filed during the architecture-pivot session.  Priority PRIMARY alongside #46. |
 | **2026-06-02** | Cross-linked from #46 — the two umbrellas interlock (#49 provides API endpoints #46's playbooks consume). |
 | **2026-06-02** | No code work started.  Phase 1 plan + first three sub-issues defined; ready to pick up. |
+| **2026-06-02** | Phase A read-endpoint parity harness landed (noetl/server#18 + #20).  Phase C internal endpoints wired (#17, #19, #25).  v2.2.0 shipped. |
+| **2026-06-03 (morning)** | Phase B write-boundary parity complete — Prometheus surface + all 6 write endpoints instrumented (noetl/server#21, #23).  Rust worker → Rust server e2e validated; 60k/60k load smoke at 920 req/s, p99 164ms.  v2.4.0 shipped. |
+| **2026-06-03 (afternoon)** | `/api/execute` full port (noetl/server#27) + `args:null` fix (#28) + result-envelope shape compliance (#29 → noetl/server#30).  Phase D R1 survey closed; template resolution already wired via existing `TemplateRenderer.render_value`. |
+| **2026-06-03 (evening)** | Phase E SSE port (`GET /api/executions/{id}/events/stream`) shipped.  Phase D R2 orchestrator wired into event ingest (noetl/server#31).  Kind validation: 2-step linear playbook (`tests/fixtures/r2_two_step`) runs end-to-end on Rust server, event log terminates at `playbook.completed`.  v2.4.3 + 2 commits. |
 
 ## Next concrete steps
 
-1. **File Phase C sub-issue on `noetl/server`** — `/api/internal/outbox/*` + `/api/internal/events/project`.  Same endpoints land on `noetl/noetl` (Python) in parallel so the system pool can deploy against either.
-2. **Phase A diff harness** — `repos/ops/automation/development/server-parity-validation.yaml` rig that hits the same endpoint on Python and Rust, diffs the responses.
-3. **EE-4 envelope crate** — extract shared event types into `noetl-events` crate; worker + executor + server depend.
-4. **Phase B/C/D** sub-issues filed as each phase begins.
+1. **Phase D R3** — multi-step playbook coverage beyond linear: conditionals (`when` / `unless`), iterators (`for_each`), parallel (`parallel`).  Each gets a focused round with kind-val on a fixture playbook.
+2. **Dual-worker NATS subject race** — both Rust + Python workers consume the shared subject in kind today, so each step shows two claim cycles in the event log.  Cosmetic for the orchestrator wiring (terminal lifecycle converges) but worth a routing follow-up that switches the Rust worker to a Rust-only subject prefix or queues the Python worker via a `system-only` filter.
+3. **EE-4 envelope crate** — extract shared event types into `noetl-events` crate; worker + executor + server depend.  Still queued behind Phase D coverage.
+4. **Phase F sharding** — design + cutover (next major phase after Phase D coverage rounds finish).
 
 ## Related
 

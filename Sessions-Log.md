@@ -14,6 +14,55 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-04 (late afternoon) — #49 Phase D R2 — orchestrator wired into event ingest
+
+**Agent:** Claude (continuation of same calendar-day session)
+**Repos touched:** `noetl/server`, `noetl/ai-meta`, `noetl/ai-meta.wiki`
+
+### Headline
+
+Phase D Round 2 of [noetl/ai-meta#49](https://github.com/noetl/ai-meta/issues/49) lands.  The Rust server's `WorkflowOrchestrator` is now wired into the event-ingest pipeline; multi-step playbooks transition end-to-end and terminate with `playbook.completed`.  Phase D is materially complete — remaining work is conditional / iterator / parallel control-flow coverage (future rounds), not the core engine wiring.
+
+### What landed
+
+- [`noetl/server#31`](https://github.com/noetl/server/pull/31) — `feat(orchestrator): wire trigger_orchestrator + persist_engine_command`
+  - `trigger_orchestrator` rewritten from stub to full impl: loads events, parses playbook, calls `WorkflowOrchestrator::evaluate`, persists `events_to_emit` + commands, emits terminal `playbook.completed` / `playbook.failed`.
+  - `persist_engine_command` extracted as `pub(crate)` so `/api/execute` and the orchestrator share one wire-format helper.
+  - Both `handle_event` AND `handle_batch_events` invoke the orchestrator on `command.completed` when `step != "end"`.  The batch arm matters because the Rust worker uses the batch endpoint for terminal events.
+  - `trigger_orchestrator` SELECT sources `attempt` from `NULLIF(meta->>'attempt','')::int` — `noetl.event` has no `attempt` column today.
+  - `claim_command` result envelope flipped to `{status, context}` shape (`chk_event_result_shape` compliance — noetl/server#29 follow-through).
+
+### Kind validation
+
+- Registered `tests/fixtures/r2_two_step` (2-step linear `start → second → end` playbook) into the catalog.
+- Submitted execution via `POST /api/execute` against `noetl-server-rust` in `kind-noetl`.
+- Event log terminates at `playbook.completed` after the full lifecycle:
+  ```
+  playbook_started
+  command.issued(start)         → command.claimed/started(start)
+  call.done(start)              → command.completed(start)
+  step.enter(second)            → command.issued(second)
+  command.claimed/started(second)
+  call.done(second)             → command.completed(second)
+  playbook.completed
+  ```
+- Server log line confirmed: `Orchestrator (batch) generated N commands for execution ... step start`.
+
+### Known follow-up
+
+- **Dual-worker NATS subject race in kind** — both Rust + Python workers consume the shared `noetl.commands.shared.*` subject, so each step gets two claim cycles in the event log.  Cosmetic for the orchestrator wiring (terminal lifecycle still converges) but worth a routing follow-up.  Tracking under #49 routing follow-up.
+
+### Pointer bump
+
+- `ai-meta` repos/server bumped to v2.4.3-2-g629bb21.
+
+### Next session pickup
+
+- Phase D R3 — multi-step playbook coverage beyond linear: conditionals, iterators, parallel.
+- EE-4 envelope crate still queued behind Phase D coverage rounds.
+
+---
+
 ## 2026-06-04 (late morning) — Phase B **closed** — noetl/server#29 fix lands
 
 **Agent:** Claude (continuation of same calendar-day session)
