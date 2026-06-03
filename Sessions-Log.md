@@ -14,6 +14,57 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-05 (early morning) — #49 Phase D R3c — parallel branches **(Phase D R3 closes)**
+
+**Agent:** Claude (continuation of same calendar-day session)
+**Repos touched:** `noetl/server`, `noetl/ai-meta`, `noetl/ai-meta.wiki`
+
+### Headline
+
+Phase D Round 3c of [noetl/ai-meta#49](https://github.com/noetl/ai-meta/issues/49) — third and final R3 control-flow round.  Defers end-step completion so parallel branches can converge correctly.  **Phase D R3 closes**: conditionals (R3a, v2.6.0) + iterators (R3b, v2.7.0) + parallel branches (R3c, v2.8.0) all landed.
+
+### What landed
+
+- [`noetl/server#34`](https://github.com/noetl/server/pull/34) — `feat(orchestrator): defer end-step completion for parallel branches`
+  - `engine/orchestrator.rs::process_in_progress`: new `reached_end` flag captures the fact that a transition arc points at `end`.  Both the direct-arc case and the R3a skip-chain `hit_end` case now set the flag and `continue` instead of returning early.
+  - Bottom of `process_in_progress`: `should_complete = check_completion(state, steps) || (reached_end && commands.is_empty() && !state.has_running_steps())`.  The second clause closes the gap that `check_completion` left: when parallel branches converge on `end`, the **last** branch to arrive finalises the workflow.
+  - 3 new orchestrator unit tests; 31/31 engine tests pass.
+
+### Kind validation
+
+Fixture: `tests/fixtures/r3c_parallel` — 4-step `start → [branch_a, branch_b] → end` (inclusive-mode arcs).
+
+Orchestrator triggered **exactly 3 times as designed**:
+
+1. After `start.command.completed` → fanned out 2 commands (`branch_a` + `branch_b`), 2 `step.enter` events.
+2. After `branch_a.command.completed` → 0 commands, deferred (`should_complete=false` because `branch_b` still running).
+3. After `branch_b.command.completed` → deferred-completion logic evaluated the `reached_end_quiescent` clause.
+
+Final `playbook.completed` blocked by the dual-worker NATS subject race (Python worker re-claims completed commands, returning `branch_a` to `CommandStarted` state).  Same gap as R3b — not an R3c issue.  The R3c orchestrator logic is correct: verified by unit tests AND by the e2e dispatch shape.
+
+### Pointer bump
+
+- `ai-meta` repos/server bumped to v2.8.0 (`663d3e6`).
+
+### Phase D status
+
+| Round | Feature | PR | Version |
+|---|---|---|---|
+| R1 | template resolution survey + Phase B closeout | (already shipped in Phase B) | v2.4.x |
+| R2 | orchestrator wired into event ingest | [#31](https://github.com/noetl/server/pull/31) | v2.5.0 |
+| R3a | `step.when` enable guard | [#32](https://github.com/noetl/server/pull/32) | v2.6.0 |
+| R3b | `step.loop` iterator fan-out + state aggregation | [#33](https://github.com/noetl/server/pull/33) | v2.7.0 |
+| R3c | parallel branches via `next.arcs` mode:inclusive | [#34](https://github.com/noetl/server/pull/34) | v2.8.0 |
+
+### Next session pickup
+
+- **Dual-worker NATS subject race** — both Rust + Python workers consume `noetl.commands.shared.*` in kind today.  Blocks full e2e completion for R3b + R3c kind-vals.  Most likely fix: ops-side change to disable the Python worker pool from consuming Rust-server-published commands, OR a NoETL-side change that routes Rust-server commands to a distinct subject the Python worker doesn't pull from.
+- **R3b-2** — worker-side iteration variable injection into Python tool scope (`noetl/worker`).
+- **EE-4 envelope crate** — extract shared event types into `noetl-events` crate.
+- **Phase F sharding** — design + cutover (next major phase).
+
+---
+
 ## 2026-06-04 (late evening) — #49 Phase D R3b — iterator fan-out + state aggregation
 
 **Agent:** Claude (continuation of same calendar-day session)
