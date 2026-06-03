@@ -14,6 +14,47 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-05 (morning) — #49 root-cause of multi-step terminal gap → noetl/ai-meta#53
+
+**Agent:** Claude (continuation of same calendar-day session)
+**Repos touched:** `noetl/ai-meta` (issue + wiki only)
+
+### Headline
+
+Followed up the R3b/R3c "dual-worker NATS subject race" + "orchestrator re-trigger" notes from the previous two rounds.  The root cause is **not** a NATS race or a missing trigger — it's that the Rust worker's `NOETL_SERVER_URL` points at the **Python** server, so events emitted for Rust-server-dispatched commands flow back to the Python server.  Python server records the event to the shared DB (which is why the events show up in `noetl.event`) but does NOT call the Rust `trigger_orchestrator`.  That explained:
+
+- Why R3b iterator validation showed no orchestrator re-trigger after the initial `start.command.completed`.
+- Why R3c parallel validation appeared to get 3 triggers — those were the **Python worker** re-claiming (dual-worker race) and POSTing back to Python server, which under some path was triggering the Rust orchestrator through shared NATS subjects.  Cosmetic; not the real flow.
+
+### Diagnosis
+
+1. Scaled `noetl-worker` (Python) to 0 to eliminate the dual-worker noise.
+2. Submitted fresh R3c parallel execution against `noetl-server-rust`.
+3. Observed: orchestrator triggered ONCE (initial `/api/execute`), emitted 2 parallel commands.  Rust worker pulled, claimed, executed `start`, emitted `command.completed`.  No orchestrator re-trigger.  Stuck.
+4. Checked server logs: NO trigger on Rust server.  Checked Python server logs: **`POST /api/events HTTP/1.1 200 OK` + `Message: Execution state not found: 641388527581659462`**.  Python server was receiving the events.
+5. Checked Rust worker env: `NOETL_SERVER_URL=http://noetl.noetl.svc.cluster.local:8082` (Python server).
+6. Attempted ops fix — point Rust worker at Rust server.  Worker entered CrashLoopBackOff with `Failed to register worker: Failed to deserialize the JSON body into the target type: missing field 'kind'`.  Reverted.
+
+### Outcome
+
+Filed [noetl/ai-meta#53](https://github.com/noetl/ai-meta/issues/53) — "Rust worker → Rust server e2e compatibility".  Two stacked gaps:
+
+- **Gap 1:** Rust worker should honour the `server_url` field embedded in the NATS command notification (already populated by the Rust server's `publish_command_notification` from `NOETL_PUBLIC_SERVER_URL`) rather than the global env var.
+- **Gap 2:** Rust server's `/api/worker/pool/register` handler expects a `kind` field the Rust worker doesn't send.  Reconcile the contract.
+
+After both fix: Phase D R3a/R3b/R3c terminal `playbook.completed` works end-to-end without dual-worker workarounds.
+
+### Wiki updates
+
+- Umbrella-Rust-Server-Port: replaced "dual-worker NATS subject race" item in Next concrete steps with the #53 root-cause writeup.
+
+### Next session pickup
+
+- Triage #53 — pick Option A (worker honours `server_url`) or Option B (manifest split) + small server-side registration handler fix.
+- Then re-validate R3a + R3b + R3c terminal completion end-to-end.
+
+---
+
 ## 2026-06-05 (early morning) — #49 Phase D R3c — parallel branches **(Phase D R3 closes)**
 
 **Agent:** Claude (continuation of same calendar-day session)
