@@ -14,6 +14,46 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-04 (evening) — #49 Phase D R3a — `step.when` enable guard
+
+**Agent:** Claude (continuation of same calendar-day session)
+**Repos touched:** `noetl/server`, `noetl/ai-meta`, `noetl/ai-meta.wiki`
+
+### Headline
+
+Phase D Round 3a of [noetl/ai-meta#49](https://github.com/noetl/ai-meta/issues/49) — `step.when` enable guard wired through the Rust orchestrator's transition path.  First of three Phase D R3 control-flow features (conditionals → R3a here; iterators → R3b queued; parallel → R3c queued).
+
+### What landed
+
+- [`noetl/server#32`](https://github.com/noetl/server/pull/32) — `feat(orchestrator): wire step.when enable guard with skip chain`
+  - `engine/orchestrator.rs`: before emitting `step.enter` for a selected `next_step`, evaluate `next_step.when` via the existing `Evaluator::evaluate_step_when`.  If the guard returns false, emit `step.skipped` and walk forward through the skipped step's own `next.arcs` in the **same** orchestrator pass until landing on a step whose guard passes or a terminal/`end` transition.  Inline iteration rather than re-trigger because `step.skipped` has no `command.completed` to fire the next round on.
+  - `engine/state.rs::build_context`: workload now exposed BOTH at top level (`{{ skip_middle }}`) AND under the `workload` namespace (`{{ workload.skip_middle }}`) — the namespace form was missing from the orchestrator's eval context and raised an undefined-value template error on the first kind-val pass.
+  - Two new orchestrator unit tests (skip / pass branches); 22/22 engine tests pass.
+
+### Kind validation
+
+Fixture: `tests/fixtures/r3a_conditional` — 4-step playbook `start → middle [when: {{ not workload.skip_middle }}] → tail → end`.
+
+- **Run 1** (`skip_middle=false`, execution `641335907060024244`): full lifecycle through `middle`; terminates at `playbook.completed`.
+- **Run 2** (`skip_middle=true`, execution `641335907630449592`): `step.skipped(middle)` emitted, orchestrator walks directly to `step.enter(tail)`; no command dispatched for `middle`; terminates at `playbook.completed`.
+
+### Releases
+
+- `noetl/server` **v2.5.0** — Phase D Round 2 (orchestrator wiring landed in #31).
+- `noetl/server` **v2.6.0** — Phase D Round 3a (`step.when` enable guard landed in #32).
+
+### Pointer bump
+
+- `ai-meta` repos/server bumped to v2.6.0 (`8d1e92a`).
+
+### Next session pickup
+
+- Phase D R3b — iterators (`step.loop` fan-out via `CommandBuilder::build_iteration_command`).
+- Phase D R3c — parallel branches (likely already works via `NextSpec::List` — needs a kind-val fixture to confirm).
+- Then: dual-worker NATS subject race cleanup, EE-4, Phase F sharding.
+
+---
+
 ## 2026-06-04 (late afternoon) — #49 Phase D R2 — orchestrator wired into event ingest
 
 **Agent:** Claude (continuation of same calendar-day session)

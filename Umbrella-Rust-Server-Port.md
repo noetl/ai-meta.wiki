@@ -228,14 +228,16 @@ Per the [issue-tracking convention](Issue-Tracking), file these against `noetl/s
 | **2026-06-02** | Phase A read-endpoint parity harness landed (noetl/server#18 + #20).  Phase C internal endpoints wired (#17, #19, #25).  v2.2.0 shipped. |
 | **2026-06-03 (morning)** | Phase B write-boundary parity complete — Prometheus surface + all 6 write endpoints instrumented (noetl/server#21, #23).  Rust worker → Rust server e2e validated; 60k/60k load smoke at 920 req/s, p99 164ms.  v2.4.0 shipped. |
 | **2026-06-03 (afternoon)** | `/api/execute` full port (noetl/server#27) + `args:null` fix (#28) + result-envelope shape compliance (#29 → noetl/server#30).  Phase D R1 survey closed; template resolution already wired via existing `TemplateRenderer.render_value`. |
-| **2026-06-03 (evening)** | Phase E SSE port (`GET /api/executions/{id}/events/stream`) shipped.  Phase D R2 orchestrator wired into event ingest (noetl/server#31).  Kind validation: 2-step linear playbook (`tests/fixtures/r2_two_step`) runs end-to-end on Rust server, event log terminates at `playbook.completed`.  v2.4.3 + 2 commits. |
+| **2026-06-03 (evening)** | Phase E SSE port (`GET /api/executions/{id}/events/stream`) shipped.  Phase D R2 orchestrator wired into event ingest (noetl/server#31, v2.5.0).  Kind validation: 2-step linear playbook (`tests/fixtures/r2_two_step`) runs end-to-end on Rust server, event log terminates at `playbook.completed`. |
+| **2026-06-04 (evening)** | Phase D R3a — `step.when` enable guard wired through orchestrator (noetl/server#32, v2.6.0).  Skip-chain walks inline through skipped steps' `next.arcs` until landing on a guard-passing step or `end`.  Companion fix in `state.build_context` exposes workload under `workload.*` namespace.  Two new unit tests + kind validation on `tests/fixtures/r3a_conditional` (both `skip_middle=true` and `=false` terminate at `playbook.completed`). |
 
 ## Next concrete steps
 
-1. **Phase D R3** — multi-step playbook coverage beyond linear: conditionals (`when` / `unless`), iterators (`for_each`), parallel (`parallel`).  Each gets a focused round with kind-val on a fixture playbook.
-2. **Dual-worker NATS subject race** — both Rust + Python workers consume the shared subject in kind today, so each step shows two claim cycles in the event log.  Cosmetic for the orchestrator wiring (terminal lifecycle converges) but worth a routing follow-up that switches the Rust worker to a Rust-only subject prefix or queues the Python worker via a `system-only` filter.
-3. **EE-4 envelope crate** — extract shared event types into `noetl-events` crate; worker + executor + server depend.  Still queued behind Phase D coverage.
-4. **Phase F sharding** — design + cutover (next major phase after Phase D coverage rounds finish).
+1. **Phase D R3b — iterators** (`step.loop` fan-out).  `CommandBuilder::build_iteration_command` already exists; orchestrator needs to call it when `step.loop` is set, then aggregate per-iteration `command.completed` events into a single completion semantic for the looped step.
+2. **Phase D R3c — parallel branches** (`NextSpec::List` / `next.arcs` with `mode: inclusive`).  Multi-target transitions likely already work via the existing evaluator path — needs a kind-val fixture to confirm the orchestrator dispatches commands for all matched arcs in one pass.
+3. **Dual-worker NATS subject race** — both Rust + Python workers consume the shared subject in kind today, so each step shows two claim cycles in the event log.  Cosmetic for the orchestrator wiring (terminal lifecycle converges) but worth a routing follow-up that switches the Rust worker to a Rust-only subject prefix or queues the Python worker via a `system-only` filter.
+4. **EE-4 envelope crate** — extract shared event types into `noetl-events` crate; worker + executor + server depend.  Still queued behind Phase D coverage.
+5. **Phase F sharding** — design + cutover (next major phase after Phase D coverage rounds finish).
 
 ## Related
 
