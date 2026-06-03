@@ -71,6 +71,7 @@ Model analogy: Oracle's SYS schema (privileged namespace, platform extends itsel
 |     PR noetl/ops#143 merged; manifest applied to kind          |
 |                                                                |
 |  Phase 2.b — system/projector.yaml                  ⏳ blocked |
+|     on noetl/ai-meta#52 (js_consume tool op missing)            |
 |  Phase 3   — additional playbooks (auth, RBAC, etc.) ⏳ later  |
 |  Phase 4   — WASM compilation                       ⏳ later  |
 |                                                                |
@@ -321,6 +322,8 @@ These playbooks REPLACE today's Python pods.  Each one is pure YAML using existi
   3. Ack the NATS batch on server 2xx.
 
   Sharded — one playbook execution per shard, shard derived from worker_id.
+
+  **Blocked on [noetl/ai-meta#52](https://github.com/noetl/ai-meta/issues/52)** — the noetl-tools `nats` tool kind today only supports `js_publish` / `js_get_msg` / `js_stream_info`; pulling from a durable JetStream consumer (step 1 above) needs a new `js_consume` operation.  Server-side `POST /api/internal/events/project` (step 2) is already kind-validated on both Python (v4.10.1) and Rust (v2.1.2).
 
 Acceptance: the Python `noetl-outbox-publisher` Deployment and `noetl-projector` StatefulSet retire from the kind cluster + GKE.  Outbox throughput + projection lag match or exceed today's Python baseline.
 
