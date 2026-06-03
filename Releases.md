@@ -15,8 +15,8 @@ Maintained alongside submodule pointer bumps.
 
 | Date | Repo | Version | Headline |
 |---|---|---|---|
-| **2026-06-02** | `noetl/ops` | (untagged) | Rust server kind deployment manifest — [#147](https://github.com/noetl/ops/pull/147).  Pairs with noetl/server#14 (#49 Phase C kind-validation). |
-| **2026-06-02** | `noetl/server` | **v2.1.2** *(pending merge)* | axum 0.8 path-syntax fix — migrates 18 `/:name` route captures to `/{name}`.  Without this fix v2.1.1 panics in `Router::route()` at startup.  Surfaced + fixed during #49 Phase C kind-validation.  [#14](https://github.com/noetl/server/pull/14). |
+| **2026-06-02** | `noetl/ops` | (untagged @ `54c1446`) | Rust server kind deployment manifest — [#147](https://github.com/noetl/ops/pull/147).  Pairs with noetl/server#14 (#49 Phase C kind-validation). |
+| **2026-06-02** | `noetl/server` | **v2.1.2** | axum 0.8 path-syntax fix — migrates 18 `/:name` route captures to `/{name}`.  Without this fix v2.1.1 panics in `Router::route()` at startup.  Surfaced + fixed during #49 Phase C kind-validation.  [#14](https://github.com/noetl/server/pull/14). |
 | **2026-06-02** | `noetl/ops` | (untagged @ `6e82ff2`) | Kind validation rig for credential alias resolution — [#146](https://github.com/noetl/ops/pull/146).  Pairs with noetl/worker#40. |
 | **2026-06-02** | `noetl/worker` | **v5.10.0** | Resolve credential aliases in tool config dispatch — `auth: "<alias>"` strings now look up the keychain at dispatch time and substitute the noetl-tools `AuthConfig` shape (or merge postgres connection fields).  Closes [#48](https://github.com/noetl/ai-meta/issues/48) — Rust worker no longer fails with `invalid type: string ..., expected struct AuthConfig`.  [#40](https://github.com/noetl/worker/pull/40). |
 | **2026-06-02** | `noetl/ops` | (untagged @ `d103443`) | Kind validation rig for task_sequence → python routing — [#145](https://github.com/noetl/ops/pull/145).  Pairs with noetl/noetl#662. |
@@ -71,6 +71,7 @@ Maintained alongside submodule pointer bumps.
 
 | Version | Date | Notes | GitHub Release |
 |---|---|---|---|
+| **v2.1.2** | 2026-06-02 | axum 0.8 path-syntax fix — migrates all 18 path captures from the v0.7 `:name` style to the v0.8 `{name}` style.  Without this fix the v2.1.1 binary panics in `Router::route()` at startup before binding the HTTP listener, so the server had never actually run in any deployment until now.  Surfaced during #49 Phase C kind-validation.  Merged via [#14](https://github.com/noetl/server/pull/14). | [release](https://github.com/noetl/server/releases/tag/v2.1.2) |
 | **v2.1.1** | 2026-06-02 | events/project schema-match fix (partitioned `noetl.event` table, NOT NULL cols, ON CONFLICT DO NOTHING).  Merged via [#13](https://github.com/noetl/server/pull/13). | [release](https://github.com/noetl/server/releases/tag/v2.1.1) |
 | **v2.1.0** | 2026-06-02 | Rust mirror of `/api/internal/*` endpoints (5 outbox + projector routes; bearer-token auth gate; tracing spans).  Merged via [#12](https://github.com/noetl/server/pull/12). | [release](https://github.com/noetl/server/releases/tag/v2.1.0) |
 | **v2.0.1** | 2026-05-31 | Event envelope EE-3 (snowflake event_id, `meta.attempts`) | [release](https://github.com/noetl/server/releases/tag/v2.0.1) |
