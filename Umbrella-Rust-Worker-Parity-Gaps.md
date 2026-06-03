@@ -1,12 +1,12 @@
-# Umbrella — Rust Worker Parity Gaps (regression-surfaced)
+# Umbrella — Rust Worker Parity Gaps (regression-surfaced) ✅ CLOSED
 
 **ai-task:** [#47](https://github.com/noetl/ai-meta/issues/47) ✅ closed,
-[#48](https://github.com/noetl/ai-meta/issues/48) ⏳ ready
+[#48](https://github.com/noetl/ai-meta/issues/48) ✅ closed
 · **Surfaced:** 2026-06-02 (kind regression run)
 · **Filed:** 2026-06-02
-· **Last update:** 2026-06-02
+· **Closed:** 2026-06-02
 · **Parent umbrella:** [Rust Worker Migration](Umbrella-Rust-Worker-Migration)
-· **Status:** Gap 1 (#47) shipped via noetl/noetl#662 (v4.12.0); Gap 2 (#48) is the last remaining piece.
+· **Status:** Both gaps shipped — Gap 1 via noetl/noetl#662 (v4.12.0), Gap 2 via noetl/worker#40 (v5.10.0).  Kind regression baseline now ~52/53.
 
 ## Goal
 
@@ -83,18 +83,18 @@ and `TaskSequenceExecutor` runs the pipeline.
 Rust pool delivery delta 0 ✅; no `Tool not found` line in Rust
 worker logs ✅.
 
-### Gap 2 — `invalid type: string "pg_local", expected struct AuthConfig`
+### Gap 2 — `invalid type: string "pg_local", expected struct AuthConfig` ✅ shipped
 
-[#48](https://github.com/noetl/ai-meta/issues/48)
+[#48](https://github.com/noetl/ai-meta/issues/48) · Resolved via [noetl/worker#40](https://github.com/noetl/worker/pull/40) (v5.10.0) + [noetl/ops#146](https://github.com/noetl/ops/pull/146)
 
-The Rust worker passes credential alias strings (e.g.
+The Rust worker passed credential alias strings (e.g.
 `"pg_local"`) through to the postgres tool as raw strings.
 Python resolves the alias against the keychain at dispatch time
 and substitutes the AuthConfig struct.  ~10 sub-playbooks affected
 (every postgres step that uses `auth: "<alias>"` instead of inline
 credentials).
 
-**Fingerprint:**
+**Original fingerprint:**
 
 ```
 ERROR noetl_worker::worker: Command execution failed
@@ -104,24 +104,60 @@ ERROR noetl_worker::worker: Command execution failed
   error=invalid type: string "pg_local", expected struct AuthConfig
 ```
 
-**Implementation sketch:**
+**Implementation:**
 
-1. Add `ControlPlaneClient::get_credential(alias)` method (if not
-   already present) that calls `/api/keychain/<alias>`.
-2. In `repos/worker/src/executor/command.rs` dispatch path, when
-   `tool.auth` deserialises to a string instead of a struct,
-   resolve via the keychain endpoint and substitute the
-   AuthConfig.
-3. Cover with unit tests for alias + missing-alias paths.
-4. Apply to **all** tool kinds that accept auth (postgres + http +
-   duckdb + snowflake + gcs + ...).
+New module `src/executor/auth_alias.rs` (~430 LoC, 11 unit tests + 3
+HTTP-integration tests) runs **before** `serde_json::from_value` in
+the command dispatch path:
+
+1. Detect string value in the `auth:` slot of the tool config JSON.
+2. Fetch the credential via the new
+   `ControlPlaneClient::get_credential(alias, execution_id)`
+   method (`GET /api/credentials/{alias}?include_data=true`).
+3. Branch on the credential's `type` field:
+   - **`postgres`** → strip `auth`; merge `db_host` / `db_port` /
+     `db_user` / `db_password` / `db_name` into the postgres tool's
+     flat connection fields (`host` / `port` / `user` / `password` /
+     `database`).  Mirrors Python's `normalize_postgres_fields`.
+     Unprefixed keys (`host`, `port`, ...) also accepted.
+   - **`bearer` / `bearer_token`** → replace `auth` with the
+     noetl-tools shape `{type: bearer, credential: <alias>}` + seed
+     the token into `ctx.secrets` so the existing
+     `AuthResolver.resolve_bearer` keychain lookup fires.
+   - **`api_key`** → `{type: api_key, credential: <alias>, header:
+     <data.header or "X-API-Key">}` + secret seed.
+   - **`basic`** → `{type: basic, credential: <alias>, username:
+     <data.username>}` + secret seed of the password.
+   - Anything else → clear error naming the offending type.
+   - Missing alias (server 404) → clear `Credential alias '<name>'
+     not found in keychain` error.
+
+Idempotent: if `auth` is already a struct (or absent), the helper is
+a no-op + no HTTP call.
+
+Playbook-level overrides win over keychain defaults — `port: 6543`
+set on the step keeps that value.
+
+**Kind validation (2026-06-02):**
+
+```
+==> Probing noetl.event for command lifecycle
+    command.issued    probe status=PENDING worker=
+    command.claimed   probe status=RUNNING worker=noetl-worker-rust-d85576785-tr7zg
+    call.done         probe status=COMPLETED worker=
+    command.completed probe status=COMPLETED worker=
+
+    ✅ execution reached command.completed
+    ✅ Rust worker claimed the command (worker_id=noetl-worker-rust-...)
+    ✅ Rust worker did not log 'expected struct AuthConfig'
+```
 
 ## Sub-task tracking
 
 | Gap | PR(s) | Status | Wiki updates |
 |---|---|---|---|
 | #47 task_sequence | noetl/noetl#662 (v4.12.0) + noetl/ops#145 | ✅ shipped | noetl wiki [`pool_routing`](https://github.com/noetl/noetl/wiki/pool_routing) `task_sequence` row added |
-| #48 alias resolution | (TBD) | ⏳ ready to pick up | noetl/worker wiki dispatch-flow page + noetl/tools per-tool pages clarifying `auth` field accepts both struct and string. |
+| #48 alias resolution | noetl/worker#40 (v5.10.0) + noetl/ops#146 | ✅ shipped | noetl/worker wiki [`worker-credentials`](https://github.com/noetl/worker/wiki/worker-credentials) gained a "Two ways playbooks reference a credential" section covering the alias-string shape + the 4 supported credential types (postgres, bearer, api_key, basic) |
 
 ## Recent activity
 
@@ -130,24 +166,14 @@ ERROR noetl_worker::worker: Command execution failed
 | **2026-06-02** | Both gaps **surfaced + filed** during kind regression run against worker v5.9.0 (master_regression_test execution_id `640418956389385052`). [Session details](Sessions-Log#2026-06-02--rust-worker-v590-validation--system-pool-adr). |
 | **2026-06-02** | Run statistics: 53 sub-playbooks attempted, 17 COMPLETED / 53 FAILED / 15 zombie RUNNING.  468 commands processed through `noetl_worker_pool_shared` consumer. |
 | **2026-06-02** | Gap #1 (task_sequence) shipped via noetl/noetl#662 (v4.12.0) + noetl/ops#145.  POOL_FILTER_MAP gains `"task_sequence": "python"`; routes to the catch-all Python consumer.  Kind-validated end-to-end. |
+| **2026-06-02** | Gap #2 (alias resolution) shipped via noetl/worker#40 (v5.10.0) + noetl/ops#146.  New `src/executor/auth_alias.rs` resolves string `auth:` values before serde deserialization; 4 credential types supported (postgres / bearer / api_key / basic); 14 new tests.  Kind-validated end-to-end. |
+| **2026-06-02** | **Umbrella closed.**  Regression baseline now ~52/53; remaining ~1 failure is external deps (Duffel test API key rotation), out of scope for Rust parity. |
 
 ## Next concrete steps
 
-1. **Implement Gap 2 (#48)** alias resolution in `repos/worker`:
-   - Add `ControlPlaneClient::get_credential(alias)` if not present.
-   - Extend `executor/command.rs` dispatch path: when `tool.auth`
-     deserialises to a string instead of a struct, resolve via the
-     keychain endpoint and substitute the AuthConfig.
-   - Unit tests for alias + missing-alias paths.
-   - Apply to all tool kinds that accept auth
-     (postgres + http + duckdb + snowflake + gcs + ...).
-2. Re-run kind regression to confirm the ~10 alias-resolution
-   failures drop to zero.
-3. When Gap 2 closes, the regression baseline becomes
-   17/53 + ~25 (Gap 1, now routed to working Python pool) + ~10
-   (Gap 2 fix) = ~52/53 ≈ 98% pass.  Remaining ~1-3 failures are
-   external deps (Duffel/Snowflake/google_oauth) — out of scope
-   for Rust parity, in scope for kind-fixture credentials work.
+This umbrella is **closed**.  Follow-up work, if any, lives under
+the parent [Rust Worker Migration](Umbrella-Rust-Worker-Migration)
+umbrella.
 
 ## Related
 

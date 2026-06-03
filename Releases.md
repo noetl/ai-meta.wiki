@@ -15,6 +15,8 @@ Maintained alongside submodule pointer bumps.
 
 | Date | Repo | Version | Headline |
 |---|---|---|---|
+| **2026-06-02** | `noetl/ops` | (untagged @ `6e82ff2`) | Kind validation rig for credential alias resolution — [#146](https://github.com/noetl/ops/pull/146).  Pairs with noetl/worker#40. |
+| **2026-06-02** | `noetl/worker` | **v5.10.0** | Resolve credential aliases in tool config dispatch — `auth: "<alias>"` strings now look up the keychain at dispatch time and substitute the noetl-tools `AuthConfig` shape (or merge postgres connection fields).  Closes [#48](https://github.com/noetl/ai-meta/issues/48) — Rust worker no longer fails with `invalid type: string ..., expected struct AuthConfig`.  [#40](https://github.com/noetl/worker/pull/40). |
 | **2026-06-02** | `noetl/ops` | (untagged @ `d103443`) | Kind validation rig for task_sequence → python routing — [#145](https://github.com/noetl/ops/pull/145).  Pairs with noetl/noetl#662. |
 | **2026-06-02** | `noetl/noetl` | **v4.12.0** | Route `task_sequence` to python pool — `POOL_FILTER_MAP` gains `"task_sequence": "python"`.  Closes [#47](https://github.com/noetl/ai-meta/issues/47) — Rust worker no longer fails with `Tool not found: task_sequence`.  [#662](https://github.com/noetl/noetl/pull/662). |
 | **2026-06-02** | `noetl/ops` | (untagged @ `66282e7`) | Kind validation rig for system-pool path-based routing — [#144](https://github.com/noetl/ops/pull/144).  Pairs with noetl/noetl#661. |
@@ -42,6 +44,7 @@ Maintained alongside submodule pointer bumps.
 
 | Version | Date | Notes | GitHub Release |
 |---|---|---|---|
+| **v5.10.0** | 2026-06-02 | Resolve credential aliases in tool config dispatch.  New `src/executor/auth_alias.rs` (~430 LoC, 11 unit tests + 3 HTTP-integration tests) runs before `serde_json::from_value` and handles bare `auth: "<alias>"` strings.  4 credential types supported (postgres / bearer / api_key / basic); playbook overrides win over keychain defaults; missing alias → clear `Credential alias '<name>' not found in keychain` error.  Closes [#48](https://github.com/noetl/ai-meta/issues/48).  Merged via [#40](https://github.com/noetl/worker/pull/40). | [release](https://github.com/noetl/worker/releases/tag/v5.10.0) |
 | **v5.9.0** | 2026-06-02 | Multi-arch image republish — native amd64 + arm64 runners (fixed QEMU timeout from initial v5.9.0 publish).  KEDA multi-trigger scaler.  Per-pool routing scheme integration. | [release](https://github.com/noetl/worker/releases/tag/v5.9.0) |
 | v5.8.0 | 2026-05-31 | Snowflake event_id + `meta.attempts`; NATS consumer-lag gauge; observability harness | [release](https://github.com/noetl/worker/releases/tag/v5.8.0) |
 | v5.6.0 | 2026-05-29 | Worker tabular encoder (Arrow IPC fallback) + credential scrubbing | [release](https://github.com/noetl/worker/releases/tag/v5.6.0) |

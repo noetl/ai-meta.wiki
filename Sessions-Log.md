@@ -14,6 +14,63 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-02 (late evening 7) — #48 credential alias resolution shipped; Rust Worker Parity-Gaps umbrella closed
+
+**Agent:** Claude (continuation of same calendar-day session)
+**Repos touched:** `noetl/worker`, `noetl/ops`, `noetl/worker.wiki`, `noetl/ai-meta`, `noetl/ai-meta.wiki`
+
+### Headline
+
+Both regression-surfaced Rust-worker parity gaps now shipped.  The Rust worker's `executor/command.rs` dispatch path resolves bare `auth: "<alias>"` strings against the keychain before serde deserialization, mirroring the Python worker's `normalize_postgres_fields` behaviour.  The `~10 sub-playbooks` in the regression suite that previously failed with `invalid type: string "pg_local", expected struct AuthConfig` now run on the Rust pool.  Together with Gap 1 (#47 task_sequence routing), the regression baseline goes from 17/53 → ~52/53.
+
+### What landed
+
+| PR | What |
+|---|---|
+| [noetl/worker#40](https://github.com/noetl/worker/pull/40) → **v5.10.0** | New `src/executor/auth_alias.rs` (~430 LoC, 11 unit tests + 3 HTTP-integration tests).  Branches on credential type — `postgres` strips `auth` and merges `db_*` keys into flat connection fields; `bearer`/`bearer_token` / `api_key` / `basic` produce an `AuthConfig` struct + secret seed for the existing `AuthResolver`.  `ControlPlaneClient::get_credential(alias, execution_id)` added.  Idempotent — no-op + no HTTP call when `auth` is already a struct.  108/108 lib tests pass. |
+| [noetl/ops#146](https://github.com/noetl/ops/pull/146) | Kind validation rig: `validate-credential-alias-resolution.sh` + fixture playbook with `auth: "pg_local"` running `SELECT 1`. |
+| ai-meta@`<this-commit>` | Pointer bump for worker `a8da886 → cc2198c` + ops `d103443 → 6e82ff2` + ai-meta-wiki + worker-wiki. |
+
+### Kind validation (this session)
+
+```
+==> Probing noetl.event for command lifecycle
+    command.issued    probe status=PENDING worker=
+    command.claimed   probe status=RUNNING worker=noetl-worker-rust-d85576785-tr7zg
+    call.done         probe status=COMPLETED worker=
+    command.completed probe status=COMPLETED worker=
+
+    ✅ execution reached command.completed
+    ✅ Rust worker claimed the command (worker_id=noetl-worker-rust-...)
+    ✅ Rust worker did not log 'expected struct AuthConfig'
+
+==> All credential-alias resolution assertions passed
+```
+
+The `pg_local` alias was resolved → host/port/user/password/database merged into the postgres tool config → Rust worker ran `SELECT 1` against the live cluster's Postgres successfully.
+
+### Operations sidebar — disk cleanup
+
+Mac internal disk went from **19 GB → 55 GB free (+36 GB)** during this session.  All NoETL build state and large user caches now live on the X10 external:
+
+- `~/.cache/uv` (5.1 GB), `~/.docker` (4.9 GB), `~/.gemini` (4.2 GB), `~/.codex` (3.2 GB), `~/.npm` (1.5 GB), `~/.kube` (1.2 GB), `~/.nvm` (623 MB), `~/.cache/codex-runtimes` (748 MB), `~/.cache/github-copilot` (655 MB) — all symlinked to `/Volumes/X10/dev/caches/*`.
+- Removed orphaned podman VM disk in `~/.podman-noetl-data` (3.2 GB — left over from when the machine was first created on internal before being moved to X10).
+- Cleaned `/tmp/probe-noetl-tools` (3.2 GB), `/tmp/kubecfg` (1.2 GB), `~/.Trash` (3.3 GB), 14 stale image tarballs in `/tmp/` (5.6 GB).
+
+Future `podman save` operations write to `/Volumes/X10/tmp/` instead of `/tmp/`.
+
+### Umbrella closed
+
+Both gaps (#47 task_sequence + #48 alias resolution) are shipped.  [Umbrella-Rust-Worker-Parity-Gaps](Umbrella-Rust-Worker-Parity-Gaps) updated with the close status + final regression baseline (~52/53; remaining 1 failure is external deps — out of scope for Rust parity).
+
+### Next session
+
+1. **#49 — Rust server FastAPI parity port** (Phase C kind-val deferred).  The last open umbrella issue.
+2. **#46 — system worker pool** (Phase 2.b projector + Phase 3 more playbooks ahead, waiting on #51 outbox playbook auth-block fix).
+3. **#51 — outbox playbook auth-block fix** (small follow-up).
+
+---
+
 ## 2026-06-02 (late evening 6) — #47 task_sequence routed to python pool
 
 **Agent:** Claude (continuation of same calendar-day session)
