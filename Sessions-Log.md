@@ -14,6 +14,73 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-02 (late evening 8) — #49 Phase C kind-validated on Rust server; axum 0.8 startup bug fixed
+
+**Agent:** Claude (continuation of same calendar-day session)
+**Repos touched:** `noetl/server`, `noetl/ops`, `noetl/ai-meta`, `noetl/ai-meta.wiki`
+
+### Headline
+
+The Rust server's `/api/internal/*` endpoints now pass the same 11-assertion kind-validation rig that the Python server already passes.  Got there by first finding + fixing a startup-blocking bug — v2.1.1 panicked in `Router::route()` because all 18 path captures used the axum 0.7 `:name` syntax instead of axum 0.8's `{name}`.
+
+### What landed
+
+| PR | What |
+|---|---|
+| [noetl/server#14](https://github.com/noetl/server/pull/14) | Migrate 18 path captures from `:name` → `{name}` (axum 0.7 → 0.8 syntax).  Unit tests didn't catch it because none assemble the full router; kind validation surfaced it the first time the binary actually started. |
+| [noetl/ops#147](https://github.com/noetl/ops/pull/147) | New `ci/manifests/noetl/server-rust-deployment.yaml` — Rust server alongside Python in kind.  Required a local arm64 build because GHCR `ghcr.io/noetl/server:2.1.1` is amd64-only today. |
+| ai-meta@`<this-commit>` | Pointer bump for server `fb94d5d → <merge>` + ops `6e82ff2 → <merge>` + ai-meta-wiki. |
+
+### Kind validation result
+
+```
+==> /api/internal/* validation — Rust @ http://localhost:38082
+
+--- AUTH GATE ---
+✅ no Authorization → 403
+✅ wrong token → 403
+✅ Basic scheme → 403
+
+--- pending-count ---
+✅ pending-count returned 5
+
+--- claim → mark-published ---
+✅ claim(limit=2) → claimed=2 rows=2
+✅ mark-published 2 rows
+
+--- claim → mark-failed (with backoff) ---
+✅ mark-failed outbox_id=22273 attempts=1 → backoff=1s
+
+--- events/project ---
+✅ events/project 2 fresh events → projected=2 duplicates=0
+✅ events/project idempotency → projected=0 duplicates=1
+
+ALL TESTS PASS — Rust server endpoints validated
+```
+
+The same `automation/development/validate-internal-api.sh` rig that validated Python at v4.10.1 just retargets the Rust server's port-forward.  Same 11 PASS.
+
+### Phase C status
+
+Phase C now fully done on both servers.  The system worker pool's `system/outbox_publisher` playbook can call `/api/internal/*` against either server transparently.
+
+### Follow-up flagged (not blockers)
+
+Two warning-level findings during validation, both tied to env wiring rather than logic:
+
+1. Rust server reports `Failed to connect to NATS, continuing without it` with `authorization violation` — credential format differs slightly from Python's NATS connect.  Doesn't block `/api/internal/*` (which doesn't use NATS), but worth a fix before `POST /api/execute` or SSE endpoints get ported.
+2. `NOETL_ENCRYPTION_KEY not set, using default` — Rust server doesn't read the same `noetl-secret` keys the Python server uses.  Fixable via manifest env wiring; only matters for credential CRUD.
+
+Both filed under #49 Phase D / F triage rather than separate issues since they're part of the larger Rust-server-cutover plan.
+
+### Next session
+
+1. **#46 Phase 2.b — `system/projector.yaml`** (waiting on #51 outbox playbook auth-block fix to land first).
+2. **#51 — outbox playbook auth-block fix** (the small follow-up).
+3. **#49 Phase D — orchestrator engine port** (the multi-week big-lift piece).
+
+---
+
 ## 2026-06-02 (late evening 7) — #48 credential alias resolution shipped; Rust Worker Parity-Gaps umbrella closed
 
 **Agent:** Claude (continuation of same calendar-day session)

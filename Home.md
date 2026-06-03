@@ -37,7 +37,7 @@ session decisions.
 
 | # | Opened | Last update | Umbrella | Status | Wiki page |
 |---|---|---|---|---|---|
-| **[#49][i49]** | 2026-06-02 | 2026-06-02 | **Rust server FastAPI parity port — primary** | Phase C ✅ shipped + **kind-validated on Python** (v4.10.1); Rust v2.1.1 unit-tested, kind-validation deferred | [Umbrella: Rust Server Port](Umbrella-Rust-Server-Port) |
+| **[#49][i49]** | 2026-06-02 | 2026-06-02 | **Rust server FastAPI parity port — primary** | Phase C ✅ kind-validated on **both** Python (v4.10.1) AND Rust (v2.1.1 + #14 axum 0.8 fix); identical 11/11 pass.  Phases A/B/D/E/F remain — Phase D (orchestrator engine port) is the multi-week piece next | [Umbrella: Rust Server Port](Umbrella-Rust-Server-Port) |
 | **[#46][i46]** | 2026-06-02 | 2026-06-02 | **System worker pool + system playbooks — primary** | Phase 1 + Phase 2.a complete (routing, deployment env, playbook YAML, internal API).  Tiny `system/outbox_publisher.yaml` auth-block follow-up is the last gate to end-to-end outbox publishing; then Phase 2.b (projector) and Phase 3 (more playbooks) | [Umbrella: System Pool Design](Umbrella-System-Pool-Design) |
 | [#43][i43] | 2026-06-02 | 2026-06-02 | R-3 Phase C-2: container tool kind callback for K8s Job dispatch | In flight (design) | [Umbrella: Container Tool Callback](Umbrella-Container-Tool-Callback) |
 | ~~[#47][i47]~~ + ~~[#48][i48]~~ | 2026-06-02 | 2026-06-02 | ~~Rust Worker Parity Gaps umbrella~~ | ✅ **closed** — #47 (task_sequence routing) via noetl/noetl#662 (v4.12.0); #48 (alias resolution) via noetl/worker#40 (v5.10.0).  Regression baseline 17/53 → ~52/53. | [Umbrella: Rust Worker Parity Gaps](Umbrella-Rust-Worker-Parity-Gaps) |

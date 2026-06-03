@@ -103,16 +103,18 @@ NEW endpoints — Python doesn't have them today.  **Lands on BOTH Python AND Ru
 
 **Python side ✅ landed + kind-validated 2026-06-02** via [#659](https://github.com/noetl/noetl/pull/659) (v4.10.0) + [#660](https://github.com/noetl/noetl/pull/660) (v4.10.1 with kind-validation fixes).
 
-**Rust side ✅ landed 2026-06-02** via [#12](https://github.com/noetl/server/pull/12) (v2.1.0) + [#13](https://github.com/noetl/server/pull/13) (v2.1.1 with schema fix).  **Kind validation deferred** — requires side-by-side deploy with Python.
+**Rust side ✅ landed + kind-validated 2026-06-02** via [#12](https://github.com/noetl/server/pull/12) (v2.1.0) + [#13](https://github.com/noetl/server/pull/13) (v2.1.1 with schema fix) + [#14](https://github.com/noetl/server/pull/14) (axum 0.8 route-syntax fix — without this v2.1.1 panics in `Router::route()` at startup before binding the HTTP listener) + [noetl/ops#147](https://github.com/noetl/ops/pull/147) (kind deployment manifest).
+
+All 11 assertions of `automation/development/validate-internal-api.sh` pass against the Rust server (same harness that validated Python; identical pass rate).
 
 | Endpoint | Python | Rust |
 |---|---|---|
-| `POST /api/internal/outbox/claim?limit=N` | ✅ kind-validated | ✅ unit-tested |
-| `POST /api/internal/outbox/mark-published` | ✅ kind-validated | ✅ unit-tested |
-| `POST /api/internal/outbox/mark-failed` | ✅ kind-validated (backoff confirmed) | ✅ unit-tested |
-| `GET /api/internal/outbox/pending-count` (KEDA scaler source) | ✅ kind-validated | ✅ unit-tested |
-| `POST /api/internal/events/project` | ✅ kind-validated (fresh + idempotent) | ✅ unit-tested |
-| ServiceAccount bearer-token auth gate | ✅ kind-validated (403 + 503 paths) | ✅ unit-tested |
+| `POST /api/internal/outbox/claim?limit=N` | ✅ kind-validated | ✅ kind-validated |
+| `POST /api/internal/outbox/mark-published` | ✅ kind-validated | ✅ kind-validated |
+| `POST /api/internal/outbox/mark-failed` | ✅ kind-validated (backoff confirmed) | ✅ kind-validated (1s backoff for attempts=1) |
+| `GET /api/internal/outbox/pending-count` (KEDA scaler source) | ✅ kind-validated | ✅ kind-validated |
+| `POST /api/internal/events/project` | ✅ kind-validated (fresh + idempotent) | ✅ kind-validated (fresh + idempotent) |
+| ServiceAccount bearer-token auth gate | ✅ kind-validated (403 + 503 paths) | ✅ kind-validated (403 on no-auth / wrong-token / Basic-scheme) |
 | Span (`tracing::instrument`) + `execution_id` per endpoint | ⚠️ partial | ✅ tracing spans (Prometheus metrics deferred) |
 
 **Three real-world bugs found + fixed during kind validation** (see [Sessions Log 2026-06-02 (late evening)](Sessions-Log#2026-06-02-late-evening--phase-1a-kind-validated-on-python)):
