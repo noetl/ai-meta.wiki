@@ -14,6 +14,54 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-02 (late evening 10) — #49 Phase A first pass; credential SQL column-name bug fixed
+
+**Agent:** Claude (continuation of same calendar-day session)
+**Repos touched:** `noetl/server`, `noetl/ops`, `noetl/ai-meta`, `noetl/ai-meta.wiki`
+
+### Headline
+
+First concrete pass at #49 Phase A (read-endpoint parity).  Wrote a diff harness that hits the same 6 read endpoints on the Python noetl-server and the Rust noetl-server-rust, normalizes ephemeral fields, and reports drift.  First run found one hard bug — `/api/credentials` returned HTTP 500 because all 8 SQL queries in the Rust server referenced a column `data` that doesn't exist (real column is `data_encrypted`).  Fixed.
+
+Phase 2.b of #46 (system/projector.yaml) found blocked on a missing primitive — filed #52 for the `js_consume` operation the projector needs.
+
+### What landed
+
+| PR | What |
+|---|---|
+| [noetl/server#15](https://github.com/noetl/server/pull/15) → **v2.1.3** | Credential SQL fix: 8 sites in `src/db/queries/credential.rs` referenced column `data` → switched to `data_encrypted` (real schema name).  SELECTs use `data_encrypted AS data` so the `CredentialEntry` struct's `data: Vec<u8>` field continues to deserialize without a struct change. |
+| [noetl/ops#149](https://github.com/noetl/ops/pull/149) | New `validate-server-parity.sh` harness — hits 6 read endpoints on both servers, normalizes timestamps/uptime/version/process-stats, reports drift but exits 0 (Phase A surfaces findings, doesn't gate CI). |
+| ai-meta@`<this-commit>` | Pointer bump for server `cdb32b8 → dd87a58` + ops `6849e3c → 7f7a624` + ai-meta-wiki. |
+
+### Drift findings (this round)
+
+| Endpoint | Result |
+|---|---|
+| `/api/health` | Rust returns richer envelope (`database`, `nats`, `uptime_seconds`, `version`); Python returns just `{status: ok}`.  Direction TBD. |
+| `/api/pool/status` | Pool sizes differ — deployment config drift (Rust manifest `max=10`, Python `max=32`), not code drift. |
+| `/api/worker/pools` | Same data, different wire shape. |
+| `/api/status` | Process-stats field names differ (Python: `cpu_percent`, `net_io_*`; Rust: `memory_rss_mb`, `memory_vms_mb`, `num_threads`, `start_time`). |
+| `/api/credentials` | **Was 500 — fixed in #15.**  Deeper type-mismatch surfaces underneath (column is TEXT not BYTEA; Python stores plain JSON not encrypted bytes despite the name).  Tracked as follow-up. |
+| `/api/dashboard/stats` | Python wraps stats at top level AND inside `stats`; Rust only inside `stats`.  Field sets differ. |
+
+### Phase 2.b blocked (#46)
+
+While scoping the next system playbook — `system/projector.yaml` — found that the existing noetl-tools `nats` tool only supports `js_publish` / `js_get_msg` / `js_stream_info`.  Pulling from a durable JetStream consumer (the projector's step 1) needs a new `js_consume` operation.  Filed [#52](https://github.com/noetl/ai-meta/issues/52) tracking the addition.  Self-contained noetl-tools-crate work.  Phase 2.b waits.
+
+### Wiki + sessions
+
+- Releases v2.1.3 row for noetl/server + ops 7f7a624 timeline entry.
+- Umbrella-System-Pool-Design Phase 2.b row marked blocked on #52.
+- Sessions-Log entry (this one) captures the diagnosis loop + the per-endpoint findings.
+
+### Next session
+
+1. **Continue #49 Phase A** — extend the harness to the rest of the read endpoint list (~5 more): `/api/executions/{id}`, `/api/executions/{id}/events`, `/api/events/{id}/result`, `/api/runtime/contract`, `/api/keychain/...`.  File per-endpoint follow-ups as drift surfaces.
+2. **#52** — add `js_consume` to noetl-tools nats kind.  Unblocks Phase 2.b.
+3. **#49 Phase D** — orchestrator engine port (multi-week piece).
+
+---
+
 ## 2026-06-02 (late evening 9) — #51 outbox playbook auth-block fix shipped; Phase 2.a fully unblocked
 
 **Agent:** Claude (continuation of same calendar-day session)

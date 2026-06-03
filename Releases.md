@@ -15,6 +15,8 @@ Maintained alongside submodule pointer bumps.
 
 | Date | Repo | Version | Headline |
 |---|---|---|---|
+| **2026-06-02** | `noetl/ops` | (untagged @ `7f7a624`) | Read-endpoint parity diff harness — `validate-server-parity.sh` hits 6 read endpoints on Python + Rust servers and surfaces shape drift.  [#149](https://github.com/noetl/ops/pull/149).  Pairs with noetl/server#15. |
+| **2026-06-02** | `noetl/server` | **v2.1.3** | Credential SQL fix — all 8 queries referenced column `data` but real schema is `data_encrypted`.  Surfaced by #149 parity harness.  [#15](https://github.com/noetl/server/pull/15). |
 | **2026-06-02** | `noetl/ops` | (untagged @ `6849e3c`) | `system/outbox_publisher.yaml` auth-block fix — switches both `tool: http` steps to the standard `auth: {type: bearer, credential: NOETL_INTERNAL_API_TOKEN}` block.  Closes [#51](https://github.com/noetl/ai-meta/issues/51); kind-validated `200 OK` on `/api/internal/outbox/claim` from the system pool worker.  [#148](https://github.com/noetl/ops/pull/148). |
 | **2026-06-02** | `noetl/ops` | (untagged @ `54c1446`) | Rust server kind deployment manifest — [#147](https://github.com/noetl/ops/pull/147).  Pairs with noetl/server#14 (#49 Phase C kind-validation). |
 | **2026-06-02** | `noetl/server` | **v2.1.2** | axum 0.8 path-syntax fix — migrates 18 `/:name` route captures to `/{name}`.  Without this fix v2.1.1 panics in `Router::route()` at startup.  Surfaced + fixed during #49 Phase C kind-validation.  [#14](https://github.com/noetl/server/pull/14). |
@@ -72,6 +74,7 @@ Maintained alongside submodule pointer bumps.
 
 | Version | Date | Notes | GitHub Release |
 |---|---|---|---|
+| **v2.1.3** | 2026-06-02 | Credential SQL fix — all 8 queries in `src/db/queries/credential.rs` referenced column `data` (which doesn't exist); real schema has `data_encrypted`.  Fixed by `data_encrypted AS data` in SELECTs + using the real column name in INSERT/UPDATE.  Surfaced by the noetl/ops#149 parity diff harness; `GET /api/credentials` no longer 500s on column lookup (deeper TEXT/BYTEA type mismatch surfaces underneath — tracked as follow-up).  Merged via [#15](https://github.com/noetl/server/pull/15). | [release](https://github.com/noetl/server/releases/tag/v2.1.3) |
 | **v2.1.2** | 2026-06-02 | axum 0.8 path-syntax fix — migrates all 18 path captures from the v0.7 `:name` style to the v0.8 `{name}` style.  Without this fix the v2.1.1 binary panics in `Router::route()` at startup before binding the HTTP listener, so the server had never actually run in any deployment until now.  Surfaced during #49 Phase C kind-validation.  Merged via [#14](https://github.com/noetl/server/pull/14). | [release](https://github.com/noetl/server/releases/tag/v2.1.2) |
 | **v2.1.1** | 2026-06-02 | events/project schema-match fix (partitioned `noetl.event` table, NOT NULL cols, ON CONFLICT DO NOTHING).  Merged via [#13](https://github.com/noetl/server/pull/13). | [release](https://github.com/noetl/server/releases/tag/v2.1.1) |
 | **v2.1.0** | 2026-06-02 | Rust mirror of `/api/internal/*` endpoints (5 outbox + projector routes; bearer-token auth gate; tracing spans).  Merged via [#12](https://github.com/noetl/server/pull/12). | [release](https://github.com/noetl/server/releases/tag/v2.1.0) |
