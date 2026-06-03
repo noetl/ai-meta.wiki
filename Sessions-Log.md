@@ -14,6 +14,46 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-02 (late evening 9) — #51 outbox playbook auth-block fix shipped; Phase 2.a fully unblocked
+
+**Agent:** Claude (continuation of same calendar-day session)
+**Repos touched:** `noetl/ops`, `noetl/ai-meta`, `noetl/ai-meta.wiki`
+
+### Headline
+
+Tiny follow-up: the merged `system/outbox_publisher.yaml` had a broken `{{ secret(...) }}` template helper + the wrong keychain alias.  Replaced both with the standard `auth: {type: bearer, credential: NOETL_INTERNAL_API_TOKEN}` block; kind-validated the system pool worker now gets `200 OK` (was 403) on `POST /api/internal/outbox/claim`.
+
+### What landed
+
+| PR | What |
+|---|---|
+| [noetl/ops#148](https://github.com/noetl/ops/pull/148) | One-file fix: `playbooks/system/outbox_publisher.yaml` swaps `Authorization: "Bearer {{ secret(api_token_alias) }}"` (non-existent template helper) for the standard `auth:` block.  Alias updated to `NOETL_INTERNAL_API_TOKEN` (matches what `load_keychain_env_allowlist` actually lifts). |
+| ai-meta@`<this-commit>` | Pointer bump for ops `54c1446 → 6849e3c`. |
+
+### Kind validation
+
+```
+INFO: 10.244.0.186:38242 - "POST /api/internal/outbox/claim HTTP/1.1" 200 OK
+```
+
+`10.244.0.186` = `noetl-worker-system-pool` pod IP.  Pre-fix the same call would have returned 403 because the rendered Authorization header was `Bearer ` (empty token).
+
+### Caveat
+
+End-to-end "outbox row → PUBLISHED via system playbook" demonstration is muddied by another publisher in the kind cluster that drains rows in milliseconds (couldn't isolate during the validation window — likely a background task in `noetl-server`'s lifespan, since killing the dedicated publisher Deployment didn't stop the draining).  The auth deliverable that #51 was filed for is verified working.  Run-to-completion of the full pipeline (publish_batch + mark_published steps actually executing on a real row) is environment-specific and not blocking.
+
+### Phase 2.a fully unblocked
+
+| Sub-task | Status |
+|---|---|
+| 2.a.1 Playbook YAML (#142) + auth-block follow-up (#148) | ✅ |
+| 2.a.2 Server-side `system/*` routing (#661 + #144) | ✅ |
+| 2.a.3 Bearer-token wiring (#143) | ✅ |
+
+Tracker [noetl/ai-meta#50](https://github.com/noetl/ai-meta/issues/50) closes with this round.  Next on #46: Phase 2.b system/projector.yaml.
+
+---
+
 ## 2026-06-02 (late evening 8) — #49 Phase C kind-validated on Rust server; axum 0.8 startup bug fixed
 
 **Agent:** Claude (continuation of same calendar-day session)

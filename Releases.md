@@ -15,6 +15,7 @@ Maintained alongside submodule pointer bumps.
 
 | Date | Repo | Version | Headline |
 |---|---|---|---|
+| **2026-06-02** | `noetl/ops` | (untagged @ `6849e3c`) | `system/outbox_publisher.yaml` auth-block fix — switches both `tool: http` steps to the standard `auth: {type: bearer, credential: NOETL_INTERNAL_API_TOKEN}` block.  Closes [#51](https://github.com/noetl/ai-meta/issues/51); kind-validated `200 OK` on `/api/internal/outbox/claim` from the system pool worker.  [#148](https://github.com/noetl/ops/pull/148). |
 | **2026-06-02** | `noetl/ops` | (untagged @ `54c1446`) | Rust server kind deployment manifest — [#147](https://github.com/noetl/ops/pull/147).  Pairs with noetl/server#14 (#49 Phase C kind-validation). |
 | **2026-06-02** | `noetl/server` | **v2.1.2** | axum 0.8 path-syntax fix — migrates 18 `/:name` route captures to `/{name}`.  Without this fix v2.1.1 panics in `Router::route()` at startup.  Surfaced + fixed during #49 Phase C kind-validation.  [#14](https://github.com/noetl/server/pull/14). |
 | **2026-06-02** | `noetl/ops` | (untagged @ `6e82ff2`) | Kind validation rig for credential alias resolution — [#146](https://github.com/noetl/ops/pull/146).  Pairs with noetl/worker#40. |
