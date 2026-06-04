@@ -14,6 +14,39 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-06 (R1.5 follow-on) — Rule 2a drift catch: env-var rename + ops manifest
+
+**Agent:** Claude (continuation of the same calendar-day session)
+**Repos touched:** `noetl/server`, `noetl/ops`, `noetl/ai-meta`, `noetl/ai-meta.wiki`
+
+### Headline
+
+Going to add `NOETL_SERVER_MACHINE_ID` to the noetl-server-rust Deployment and discovered a drift the new [`wiki-maintenance.md` Rule 2a](https://github.com/noetl/ai-meta/blob/main/agents/rules/wiki-maintenance.md) discipline was supposed to catch — and did.  The R1.5 PR ([noetl/server#42](https://github.com/noetl/server/pull/42)) named the config field `machine_id`, which under `envy::prefixed("NOETL_")` resolves to env var `NOETL_MACHINE_ID`, NOT `NOETL_SERVER_MACHINE_ID` as the deployment-spec page documented.
+
+Two coordinated PRs landed to fix:
+
+### What landed
+
+- [noetl/server#43](https://github.com/noetl/server/pull/43) — `fix(config): rename machine_id → server_machine_id`.  Field renamed so envy reads `NOETL_SERVER_MACHINE_ID` (matching the deployment-spec page).  Patch bump v2.10.0 → v2.10.1.  214/215 tests still pass (one pre-existing failure unrelated).
+- [noetl/ops#156](https://github.com/noetl/ops/pull/156) — `feat(server-rust): set NOETL_SERVER_MACHINE_ID per replica`.  Adds the env var to `ci/manifests/noetl/server-rust-deployment.yaml` with inline comments covering the per-replica derivation patterns (StatefulSet ordinal, Deployment Helm values, fallback to HOSTNAME hashing).  Single-replica deployment uses `"1"`; multi-replica patterns documented.
+
+### Why the rule worked
+
+The deployment-spec page on the noetl/server wiki was treated as single-source-of-truth.  When starting the manifest update, I went to verify the env name against the code and the mismatch surfaced.  Without that page being authoritative, the manifest would have shipped with the wrong env var name and the server would have silently fallen back to HOSTNAME-derived FNV-1a hashing in production — a latent collision-risk bug at multi-replica scale.
+
+### Pointer bumps
+
+- `repos/server` → 2.10.1 release commit (closes the R1.5 drift in code).
+- `repos/ops` → main with #156 merged.
+- ai-meta wiki: Sessions-Log + Releases entry for v2.10.1.
+
+### Remaining R1.5 follow-ups
+
+- Kind validation pass: rebuild server image (v2.10.1), redeploy via `noetl run automation/development/noetl.yaml --runtime local --set action=redeploy --set noetl_repo_dir=../noetl`, confirm the startup log shows `source=NOETL_SERVER_MACHINE_ID` and the machine_id portion of generated event_ids matches `"1"` per the manifest.
+- noetl/gateway deployment-spec page (next time we touch the gateway wiki).
+
+---
+
 ## 2026-06-06 (Phase F R1.5) — App-side snowflake migration + deployment-spec pages on server + worker wikis
 
 **Agent:** Claude (continuation of the same calendar-day session pair)
