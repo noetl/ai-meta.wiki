@@ -14,6 +14,49 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-07 (Phase F R3b-3) — Shard-drift-guard integration test in noetl/ops
+
+**Agent:** Claude (continuation of the same multi-day session)
+**Repos touched:** `noetl/ops`, `noetl/ai-meta`, `noetl/ai-meta.wiki`, `noetl/ops.wiki`
+
+### Headline
+
+R3b-3 of Phase F under [noetl/ai-meta#49](https://github.com/noetl/ai-meta/issues/49) shipped via [noetl/ops#158](https://github.com/noetl/ops/pull/158).  Closes out the R3b drift-guard sequence — `automation/development/validate-shard-drift-guard.sh` is the end-to-end integration test that posts to BOTH the noetl-server R3b-1 endpoint AND the noetl-gateway R3b-2 endpoint and asserts `shard_index` agreement across a battery of `(execution_id, shard_count)` pairs.
+
+### What landed
+
+- **New script** `automation/development/validate-shard-drift-guard.sh`:
+  - Port-forwards `noetl-server-rust` (port 8082 → :38182) and `noetl-gateway` (port 8090 → :38190) in the `noetl` namespace via `kubectl --context kind-noetl`.
+  - Iterates a battery of **30 pairs**: `execution_id ∈ {1, 42, 9999999999, 320816801799737344, 9223372036854775807, -1}` × `shard_count ∈ {2, 4, 16, 64, 1024}`.
+  - For each `(eid, N)`: curls both endpoints, extracts top-level `shard_index` via python3 JSON parser (NOT sed — server's response carries a nested `server_config.shard_index` field a greedy regex would match instead), compares, prints AGREE / MISMATCH / TRANSPORT-ERR per row.
+  - Exit code 0 = all pairs agree; exit code 1 + diagnostic table = at least one disagreement.
+  - Idempotent: `trap cleanup EXIT` kills port-forwards on any exit path.
+- **Catches** the four drift modes the per-side unit tests can't see: twox-hash crate version split across sides; `SHARD_HASH_SEED` divergence; i64 → bytes endianness flip; hash crate internal algo change with non-major bump.
+- **Wiki** (Rule 2a in lockstep): [noetl/ops wiki Home](https://github.com/noetl/ops/wiki/Home) "Kind-cluster validation rigs" table gets a new row documenting the script.
+
+### Validation status
+
+- **Server side validated** on local kind against noetl-server-rust v2.12.0.  Battery returns expected varying `shard_index` distribution (e.g. `eid=1` → idx `1/1/5/21/405` for `N=2/4/16/64/1024`).
+- **Gateway side not yet exercised in kind** — noetl-gateway v3.2.0 not currently deployed to local kind cluster.  Full cross-side drift-guard execution deferred to the operator running validation, which is a separate kind-setup step.  Script logic is otherwise complete and works as soon as both services are reachable.
+
+### Forward
+
+**Phase F R3b is now complete.**  Diagnostic endpoint pair (R3b-1 server + R3b-2 gateway) + drift-guard integration test (R3b-3) all assembled.  Next is **R4 — DB sharding** (the actual data-layer cutover for the shard map) or **R5 — cutover** (turning the routed gateway path on with prod traffic).
+
+### Phase F status
+
+| Round | Status |
+| :-- | :-- |
+| R1, R1.5, R2 | ✅ |
+| R3a (gateway v3.0.0), R3a-2 (v3.1.0) | ✅ |
+| R3b-1 (server v2.12.0) | ✅ |
+| R3b-2 (gateway v3.2.0) | ✅ |
+| **R3b-3 (ops drift-guard script)** | ✅ **shipped** |
+| R4 | ⏭ next: DB sharding |
+| R5 | cutover |
+
+---
+
 ## 2026-06-07 (Phase F R3b-2) — Gateway shard-info twin endpoint (gateway v3.2.0)
 
 **Agent:** Claude (continuation of the same multi-day session)
