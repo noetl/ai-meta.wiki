@@ -14,6 +14,45 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-06 (Phase F R1.5) — App-side snowflake migration + deployment-spec pages on server + worker wikis
+
+**Agent:** Claude (continuation of the same calendar-day session pair)
+**Repos touched:** `noetl/server`, `noetl/ai-meta`, `noetl/ai-meta.wiki`, `noetl/server.wiki`, `noetl/worker.wiki`
+
+### Headline
+
+R1.5 of Phase F under [noetl/ai-meta#49](https://github.com/noetl/ai-meta/issues/49) shipped via [noetl/server#42](https://github.com/noetl/server/pull/42) → server v2.10.0.  Load-bearing prerequisite for R4 (DB sharding): `execution_id` / `event_id` / `command_id` are now generated in the application via a new `src/snowflake.rs` module, not by the DB-side `noetl.snowflake_id()` Postgres function.  Per [observability.md Principle 3](https://github.com/noetl/ai-meta/blob/main/agents/rules/observability.md).
+
+Standing-instruction follow-up: created **deployment-specification** pages on both the noetl/server and noetl/worker wikis to capture the full env-var catalogue with the *why* behind each variable, plus runtime contract, network surface, resources, health probes, secrets handling, observability hooks, and kind-validation procedure.  These pages are now the single source of truth for the deployment shape — any code change that touches `std::env::var` or `envy::from_env` must update them in the same change set, per the new `wiki-maintenance.md` Rule 2a (also landing this session).
+
+### What landed
+
+- [noetl/server#42](https://github.com/noetl/server/pull/42) — `feat(snowflake): app-side snowflake ID generation (Phase F R1.5)`. New `src/snowflake.rs` (10 unit tests); `NOETL_SERVER_MACHINE_ID` config field; `AppState.snowflake: Arc<SnowflakeGenerator>` shared across services; 12 call sites flipped from `generate_snowflake_id(state).await?` → `state.snowflake.generate()?`; helpers in execute.rs / events.rs dropped; `RuntimeService::new` + `ExecutionService::new` gain an `Arc<SnowflakeGenerator>` param; `main.rs` orders `AppState` before service construction.  Server bumps v2.9.0 → v2.10.0.  Closes [noetl/server#41](https://github.com/noetl/server/issues/41).
+
+- noetl/server wiki: new [`deployment-specification`](https://github.com/noetl/server/wiki/deployment-specification) page covering: runtime contract, network surface (port 8082 + dependencies), resources, health probes, **full env-var catalogue** (NOETL_*, POSTGRES_*, NATS_*, misc/standard) with the *why* behind each, snowflake-id-generation section explaining the new NOETL_SERVER_MACHINE_ID env var, secrets handling, observability, kind-validation procedure.  Sidebar + Home cross-linked.
+
+- noetl/worker wiki: new [`deployment-specification`](https://github.com/noetl/worker/wiki/deployment-specification) page covering the worker side: runtime contract, NATS layout, KEDA scaling, resources, health probes, full env-var catalogue (WORKER_*, NOETL_SERVER_URL, NATS_*, NOETL_SNOWFLAKE_*, NOETL_KEYCHAIN_ENV_VARS, misc), snowflake node-id derivation, secrets handling, observability, kind-validation procedure.  Sidebar + Home cross-linked.
+
+- New `agents/rules/wiki-maintenance.md` **Rule 2a** — deployment-spec page is the env-var source of truth.  Any code change that touches `std::env::var(...)` / `envy::from_env()` / route registration / Cargo.toml runtime feature flags MUST update the component's deployment-spec page in the same change set.  Reviewers refuse PRs that don't.
+
+### Follow-ups
+
+- noetl/ops sub-issue to be opened: set `NOETL_SERVER_MACHINE_ID` per-replica in the kind + GKE deployment manifests for noetl-server.
+- Kind validation post-merge: rebuild server image, deploy to kind, submit a test execution, confirm machine_id portion of `event_id` matches the configured value.
+
+### Phase F status
+
+| Round | Status |
+| :-- | :-- |
+| R1   | ✅ shipped (design doc on noetl/server wiki) |
+| **R1.5** | ✅ shipped (this session — server v2.10.0) |
+| R2   | ⏭ next: server-side `shard_id()` helper + stable hash function pick |
+| R3   | gateway-side dispatch + LB config |
+| R4   | DB sharding |
+| R5   | cutover |
+
+---
+
 ## 2026-06-05 (Phase F R1) — Sharding design doc landed on noetl/server wiki
 
 **Agent:** Claude (continuation of the same calendar-day session)
