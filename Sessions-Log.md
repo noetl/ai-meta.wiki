@@ -14,6 +14,50 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-05 (catch-up + Phase F survey) — EE-4 per-repo issue/wiki catch-up + Phase F sharding survey on Umbrella-49
+
+**Agent:** Claude (continuation of the same calendar-day session)
+**Repos touched:** `noetl/cli` (issues + wiki only), `noetl/server` (issues + wiki only), `noetl/ai-meta`, `noetl/ai-meta.wiki`
+
+### Headline
+
+Two-part follow-on after EE-4 fully shipped earlier in the session.
+
+**Part 1 — catch-up.**  Closed a drift from `agents/rules/issue-tracking.md` Tier 2 + `agents/rules/wiki-maintenance.md` Rule 1/2: the EE-4 rounds had ai-meta umbrella updates but no per-submodule sub-issues and no per-repo wiki updates.  Backfilled:
+
+- Sub-issues opened + closed citing the merging PR on each round:
+  - [noetl/cli#51](https://github.com/noetl/cli/issues/51) (Round 1) → closed citing [cli#49](https://github.com/noetl/cli/pull/49).
+  - [noetl/cli#52](https://github.com/noetl/cli/issues/52) (Round 2) → closed citing [cli#50](https://github.com/noetl/cli/pull/50) + release workflow run [26927431551](https://github.com/noetl/cli/actions/runs/26927431551).
+  - [noetl/server#39](https://github.com/noetl/server/issues/39) (Round 3) → closed citing [noetl/server#38](https://github.com/noetl/server/pull/38).
+- New deep-dive page on noetl/cli wiki: [`noetl-events`](https://github.com/noetl/cli/wiki/noetl-events) — workspace crate documentation (public API, wire-format alignment with Python `EventEmitRequest`, re-export contract, path+version dep recipe, release history).  Sidebar + Home + executor-crate-architecture cross-links added.
+- noetl/server wiki refresh on [`event-envelope`](https://github.com/noetl/server/wiki/event-envelope): bumps "Current shape" to v2.9.0+, adds a "noetl-events crate adoption (EE-4 follow-up, noetl/ai-meta#49)" section explaining why the two types stay distinct (server's `EventRequest` carries 5 legitimately server-only fields + `String` wire format for browser precision), pins the four wire-compat tests, lists the conversion impl shapes.
+
+Going-forward rule tightening: **every** PR cycle from here on, both tiers in the same change set — Tier 2 sub-issue on the submodule repo + per-repo wiki update + ai-meta umbrella + Sessions-Log.  No more "umbrella-only" updates.
+
+**Part 2 — Phase F sharding survey.**  Read-only investigation of `repos/server/src/` to scope the Phase F (sharding design + cutover) work under noetl/ai-meta#49.  Findings: the architecture is **ready**.  Every per-execution operation is already keyed by `execution_id`; NATS subjects are already execution-aware (`noetl.commands.{system|shared}.<execution_id>`); the orchestrator is stateless re: execution (loads events fresh on every trigger).  Sharding is an orchestration problem, not a redesign.
+
+Survey output captured as a new "Phase F — sharding survey (2026-06-05)" section in [`Umbrella-Rust-Server-Port`](https://github.com/noetl/ai-meta/wiki/Umbrella-Rust-Server-Port):
+
+- Natural shard boundary: the execution.  All per-execution state on one shard; catalog / credentials / keychain / runtime registration are cluster-wide.
+- 40+ endpoint inventory tagged shardable vs cluster-wide.
+- 5 DB tables shardable (`event`, `command`, `execution`, `outbox`, `variables`), 4 cluster-wide (`catalog`, `credential`, `keychain`, `runtime`).
+- Three open design questions: gateway-aware vs server-aware routing (lean gateway-aware); modulo on full snowflake vs timestamp/machine_id (decision: full i64); catalog/credential sync strategy (lean single-master).
+- Phase D-shape 5-round decomposition: R1 design doc; R2 server-side `shard_id()` helpers; R3 gateway-side dispatch; R4 DB sharding; R5 cutover.
+- Load-bearing prerequisite: app-side snowflake IDs (per `observability.md` Principle 3) want to land before R4, otherwise DB-side `noetl.snowflake_id()` either becomes per-shard (clusters) or needs global sync (defeats sharding).
+
+### What landed
+
+- Three sub-issues opened + closed (noetl/cli#51, #52, noetl/server#39).
+- Two wiki commits ([cli.wiki@40b6da6](https://github.com/noetl/cli.wiki/commit/40b6da6), [server.wiki@a4a84dd](https://github.com/noetl/server.wiki/commit/a4a84dd)).
+- ai-meta pointer bump for both wikis ([ai-meta@32f8051](https://github.com/noetl/ai-meta/commit/32f8051)).
+- Umbrella-Rust-Server-Port refreshed with Phase F survey section + Sessions-Log entry.
+
+### Forward
+
+R1 of Phase F (design doc + endpoint inventory codification + the app-side-snowflake prerequisite) is the next concrete sub-issue.
+
+---
+
 ## 2026-06-05 (later night) — EE-4 PR 3: noetl-server adopts noetl-events (EE-4 fully shipped)
 
 **Agent:** Claude (continuation of the same calendar-day session)

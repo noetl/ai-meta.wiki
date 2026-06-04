@@ -259,8 +259,95 @@ Design call: server's `EventRequest` legitimately retains its 5 server-only fiel
 
 **Forward:**
 
-1. **Phase F — sharding** — design + cutover.  Next major phase after Phase D's coverage rounds (R1–R3c) closed.  Touches the data-access boundary (Phase C completion) so it can land independently of any remaining Python-only endpoints.
+1. **Phase F — sharding** — design + cutover.  Survey landed 2026-06-05 (below).  R1 (design doc + endpoint inventory) is the next concrete sub-issue.
 2. **Remaining Python-only endpoints** — scope a sweep through the Phase A parity-harness output to identify the long-tail of routes the Rust server doesn't yet cover (none currently block production traffic; the system pool + workers already operate on the Rust surface for all observed call patterns).
+
+## Phase F — sharding survey (2026-06-05)
+
+Read-only investigation of the Rust server (`repos/server/src/`) to scope the sharding boundary.  The architecture is **ready**: every per-execution operation is already keyed by `execution_id`, NATS subjects are already execution-aware (`noetl.commands.{system|shared}.<execution_id>` derived in `publish_command_notification` at `execute.rs:535`), and the orchestrator is stateless re: execution (loads events fresh from the DB on every trigger).  Sharding is an orchestration problem, not a redesign.
+
+### Natural shard boundary
+
+The execution.  All state belonging to a single `execution_id` (events, commands, variables, outbox rows) lives on one shard.  Cluster-wide state (catalog, credentials, keychain, runtime registration) is read-only from the execution's perspective and replicates across shards or lives behind a shared read-only path.
+
+### Endpoint inventory (40+ routes)
+
+**Per-execution (shardable by `execution_id`):**
+
+| Endpoint | execution_id source |
+| :-- | :-- |
+| `POST /api/execute` | body (server generates snowflake) |
+| `POST /api/events` | body (string-wire i64) |
+| `POST /api/events/batch` | body |
+| `GET /api/commands/{event_id}` | path → DB lookup |
+| `POST /api/commands/{event_id}/claim` | path → DB lookup |
+| `GET /api/executions/{execution_id}` | path |
+| `GET /api/executions/{execution_id}/status` | path |
+| `POST /api/executions/{execution_id}/cancel` | path |
+| `GET /api/executions/{execution_id}/cancellation-check` | path |
+| `POST /api/executions/{execution_id}/finalize` | path |
+| `GET /api/executions/{execution_id}/events/stream` (SSE) | path |
+| `GET / POST / DELETE /api/vars/{execution_id}` | path |
+| `POST /api/internal/outbox/claim` | per-execution batch |
+| `POST /api/internal/outbox/mark-published` / `mark-failed` | body |
+| `POST /api/internal/events/project` | body |
+
+**Cluster-wide (NOT shardable):**
+
+| Endpoint | Reason |
+| :-- | :-- |
+| `GET /api/executions` (list) | cluster-wide query |
+| `GET/POST /api/catalog/*` | global playbook catalog |
+| `POST/GET /api/credentials/*` | global credential store |
+| `POST/GET /api/keychain/{catalog_id}/*` | keyed by `catalog_id`, not `execution_id` |
+| `POST /api/worker/pool/{register,deregister,heartbeat}` | worker pools are global |
+| `GET /api/worker/pools` | cluster-wide read |
+| `GET /api/internal/outbox/pending-count` | cluster-wide count (KEDA scaler trigger) |
+
+### DB table inventory
+
+**Shardable by `execution_id`:**
+
+- `noetl.event` — append-only event log
+- `noetl.command` — command queue
+- `noetl.execution` — execution records
+- `noetl.outbox` — transactional outbox
+- `noetl.variables` — ephemeral step-scoped cache
+
+**Cluster-wide:**
+
+- `noetl.catalog` — playbook catalog
+- `noetl.credential` — credential store
+- `noetl.keychain` — keychain entries
+- `noetl.runtime` — worker pool registration/heartbeat
+
+### Three open design questions
+
+1. **Gateway-aware vs server-aware shard routing.**  Either the ingress (gateway / load balancer) inspects `execution_id` and routes to the owning shard, or any server replica accepts any request and proxies internally.  Trade-off: gateway-aware is one network hop and centralizes the routing logic; server-aware is more resilient but adds inter-shard mTLS + an N-hop worst case.  *Lean recommendation*: gateway-aware for Phase F (simpler); server-aware as a Phase G optimization if gateway becomes a bottleneck.
+2. **Modulo on full snowflake vs timestamp / machine_id.**  The snowflake i64 layout is `[timestamp: 41][machine_id: 10][sequence: 12]`.  `hash(execution_id) % N` (full 64-bit) distributes evenly; `timestamp % N` creates time-based hotspots (all playbooks started in the same second hit one shard); `machine_id % N` clusters by generating machine.  *Decision*: full i64 modulo.  Cheap and even.
+3. **Catalog / credential / keychain sync strategy.**  These must be consistent across shards.  Options: (a) shared single-master Postgres (simple; write bottleneck on heavy catalog churn); (b) multi-master with conflict resolution (risky); (c) read-only replicas per shard from a single master (highest ops cost, cleanest separation).  *Lean recommendation*: (a) single-master for Phase F; revisit (c) as Phase G if replication lag becomes the limiting factor.
+
+### Proposed Phase F decomposition (5 rounds, Phase D shape)
+
+| Round | Scope | Output |
+| :-- | :-- | :-- |
+| **R1** | Sharding design doc + endpoint inventory codification | Sub-issue with the design call (gateway-aware, full-i64 modulo, single-master cluster-wide tables) and the 40+ endpoint inventory tagged shardable / metashard.  ADR added to noetl.dev/docs. |
+| **R2** | Server-side `shard_id()` helper + (optional) `route_to_shard()` proxy | New `repos/server/src/state.rs` helpers; HTTP proxy fallback for mis-routed requests (gives a safety net while gateway routing rolls out). |
+| **R3** | Gateway-side dispatch + load balancer config | Wire ingress (Kong / nginx / Cloud LB) to extract `execution_id` and route by consistent hashing.  Replicate the shard assignment in LB config or a small plugin. |
+| **R4** | DB sharding + per-shard schema migration | Partition `event` / `command` / `execution` / `outbox` / `variables` by `execution_id` via Citus *or* per-shard separate schemas.  Replicate `catalog` / `credential` / `keychain` / `runtime` (or keep on shared read-only path).  Schema migration dry-run on kind first. |
+| **R5** | Cutover + validation | Spin up N=2 shard replicas in kind, run the Phase D e2e harness across shards, confirm execution affinity (all events for one execution hit one shard), then prod canary + traffic split.  |
+
+### Load-bearing prerequisite — app-side snowflake IDs
+
+Per `agents/rules/observability.md` Principle 3, `execution_id` should be generated **in the application** using a Rust snowflake library, not via the DB-side `noetl.snowflake_id()` function.  Reasons listed in the rule: spans need the id at span-creation time; retries are idempotent only with a stable id across attempts; cross-component publish doesn't have to wait for the INSERT round trip; tests need deterministic ids; multi-cluster sharding can't agree on a single DB-side sequence.
+
+Currently the Rust server still calls the DB function on every event / command create.  This wants to flip before R4 (DB sharding) — once tables are partitioned, the DB-side sequence either becomes per-partition (clusters within a shard) or has to be globally synchronized across shards (defeats the point).  **Likely an R1.5 / R2 prerequisite — track it explicitly in the R1 design doc.**
+
+### Out-of-scope for Phase F
+
+- Multi-region — that's Phase G or later.
+- Per-tenant sharding — orthogonal concern; Phase F is plain `execution_id` modulo.
+- Dynamic re-sharding (adding shards on the fly) — Phase F lands a fixed N; resizing is later.
 
 ## Related
 
