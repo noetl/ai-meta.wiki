@@ -14,6 +14,55 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-07 (Phase F R4-3c) — health.rs cut over; R4-3 complete (server v2.17.0)
+
+**Agent:** Claude (continuation of the same multi-day session)
+**Repos touched:** `noetl/server`, `noetl/ai-meta`, `noetl/ai-meta.wiki`
+
+### Headline
+
+R4-3c of Phase F under [noetl/ai-meta#49](https://github.com/noetl/ai-meta/issues/49) shipped via [noetl/server#53](https://github.com/noetl/server/pull/53) → server **v2.17.0**.  Final slice of R4-3 (per-execution handler cutover).  `health.rs` migrated.  **R4-3 complete across events.rs + execute.rs + health.rs.**
+
+### What landed
+
+3 sites in `health.rs`, all cluster-wide:
+
+| Site | Function | Pool |
+| :-- | :-- | :-- |
+| L88 | `api_health` — `db_health_check` for `GET /api/health` | `cluster()` |
+| L132 | `pool_status` — `pool.size()` for `GET /api/pool/status` | `cluster()` |
+| L133 | `pool_status` — `pool.num_idle()` | `cluster()` |
+
+Per-shard health probing is deliberately not in this PR — inline comments at both handlers point at the future `/api/health/shards` endpoint that would iterate `state.pools.all_shards()`, plus per-shard `pool_size`/`pool_idle` gauge labels on `/metrics` for utilization visibility.  Basic readiness (Kubernetes liveness probe) only needs the cluster probe.
+
+### R4-3 cutover summary
+
+Only **2** `state.db` sites remain in the entire codebase — both in `events.rs`, both event_id-keyed, both `TODO(R4-4)`-tagged:
+
+- `get_command` (`GET /api/commands/{event_id}`).
+- `claim_command` (`POST /api/commands/{event_id}/claim`).
+
+R4-4 closes those out via the cluster-wide resolver / path-param redesign.
+
+### Forward
+
+**R4-4** next: cluster-wide list fan-out (`GET /api/executions` merges across `state.pools.all_shards()`) + the event_id-keyed resolver for the two remaining deferred sites.  Then R4-5 (kind validation with N=2 shards).
+
+### Phase F status
+
+| Round | Status |
+| :-- | :-- |
+| R1, R1.5, R2, R3a, R3a-2, R3b-1, R3b-2, R3b-3 | ✅ |
+| R4-1 (v2.13.0), R4-2 (v2.14.0), R4-3a (v2.15.0), R4-3b (v2.16.0) | ✅ |
+| **R4-3c (server v2.17.0 — health.rs); R4-3 complete** | ✅ **shipped** |
+| R4-4 | ⏭ next: cluster-wide list fan-out + event_id resolver |
+| R4-5 | kind validation with N=2 shards |
+| R5 | cutover |
+
+Phase G (deferred): keychain-backed `noetl.shard_endpoint` table + `result_ref.credential_alias` extension.
+
+---
+
 ## 2026-06-07 (Phase F R4-3b) — execute.rs cut over to DbPoolMap (server v2.16.0)
 
 **Agent:** Claude (continuation of the same multi-day session)
