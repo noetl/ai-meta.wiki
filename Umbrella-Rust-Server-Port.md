@@ -259,7 +259,7 @@ Design call: server's `EventRequest` legitimately retains its 5 server-only fiel
 
 **Forward:**
 
-1. **Phase F — sharding** — design + cutover.  Survey landed 2026-06-05 (below).  R1 (design doc + endpoint inventory) is the next concrete sub-issue.
+1. **Phase F — sharding** — design + cutover.  Survey landed 2026-06-05 (below).  **R1 (design doc + endpoint inventory codification) shipped** via [noetl/server#40](https://github.com/noetl/server/issues/40) → durable design doc on [noetl/server wiki — `sharding-design`](https://github.com/noetl/server/wiki/sharding-design).  **R1.5 (app-side snowflake ID migration) is the next concrete sub-issue** — load-bearing prerequisite per `observability.md` Principle 3; must land before R4 (DB sharding).
 2. **Remaining Python-only endpoints** — scope a sweep through the Phase A parity-harness output to identify the long-tail of routes the Rust server doesn't yet cover (none currently block production traffic; the system pool + workers already operate on the Rust surface for all observed call patterns).
 
 ## Phase F — sharding survey (2026-06-05)

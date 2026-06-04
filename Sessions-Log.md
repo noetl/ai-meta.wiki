@@ -14,6 +14,40 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-05 (Phase F R1) — Sharding design doc landed on noetl/server wiki
+
+**Agent:** Claude (continuation of the same calendar-day session)
+**Repos touched:** `noetl/server` (issues + wiki), `noetl/ai-meta`, `noetl/ai-meta.wiki`
+
+### Headline
+
+R1 of Phase F under [noetl/ai-meta#49](https://github.com/noetl/ai-meta/issues/49).  Codifies the survey findings (landed earlier in the session as the Umbrella `Phase F` section) into a durable design doc the next rounds refer to.
+
+### What landed
+
+- New deep-dive page on noetl/server wiki: [`sharding-design`](https://github.com/noetl/server/wiki/sharding-design) — TL;DR + per-execution / cluster-wide table inventory + endpoint inventory + the three design decisions (full-i64 modulo, gateway-aware routing, single-master cluster-wide tables) + the load-bearing app-side-snowflake prerequisite + Phase F decomposition (R1–R5) + out-of-scope list.
+- Sub-issue [noetl/server#40](https://github.com/noetl/server/issues/40) opened + closed citing the wiki commit.
+- Umbrella `Forward` section refreshed: R1 marked shipped; R1.5 (app-side snowflake migration) flagged as the next concrete sub-issue and load-bearing for R4.
+
+### Design decisions captured
+
+| Decision | Choice | Rationale |
+| :-- | :-- | :-- |
+| Shard key | `hash(execution_id) % N` (full i64) | Avoid time-based hotspots (`timestamp % N`) and machine-clustering (`machine_id % N`). |
+| Routing | Gateway-aware | One network hop, centralized routing logic.  Server-aware proxy stays as a Phase G fallback if needed. |
+| Cluster-wide tables | Single-master Postgres | Simpler in F; per-shard read replicas as Phase G if replication lag bites. |
+| DB partition scheme | **Not decided in R1** | R4 picks Citus vs per-shard schemas vs per-shard DBs. |
+
+### Load-bearing prerequisite flagged
+
+App-side snowflake IDs per `observability.md` Principle 3.  Currently the Rust server still calls the DB-side `noetl.snowflake_id()` function on every event / command create; this wants to flip before R4 (DB sharding) — otherwise the DB-side sequence either becomes per-shard (clusters within a shard) or needs global sync (defeats sharding).  Migration shape laid out in the design doc as **R1.5**.
+
+### Forward
+
+R1.5 (app-side snowflake migration) is the next concrete sub-issue.
+
+---
+
 ## 2026-06-05 (catch-up + Phase F survey) — EE-4 per-repo issue/wiki catch-up + Phase F sharding survey on Umbrella-49
 
 **Agent:** Claude (continuation of the same calendar-day session)
