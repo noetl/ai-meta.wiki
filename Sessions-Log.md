@@ -14,6 +14,57 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-07 (Phase F R4-1) — Per-shard DB pool layer (server v2.13.0)
+
+**Agent:** Claude (continuation of the same multi-day session)
+**Repos touched:** `noetl/server`, `noetl/ai-meta`, `noetl/ai-meta.wiki`
+
+### Headline
+
+R4-1 of Phase F under [noetl/ai-meta#49](https://github.com/noetl/ai-meta/issues/49) shipped via [noetl/server#49](https://github.com/noetl/server/pull/49) → server **v2.13.0**.  R4 (DB sharding) decision: **per-shard physical Postgres**, NOT Citus.  This sub-round ships the connection-pool layer; handlers come in R4-2 / R4-3.
+
+### What landed
+
+- **`ShardConnection`** (config/database.rs) — host/port/user/password/database parsed from semicolon-separated DSNs.  Chose semicolons over `&` so DSN strings look obviously distinct from URL query strings (the outer `NOETL_SHARDS` separator is the comma; operators copy-paste these into env files so unambiguous syntax matters).
+- **`ShardingConfig { shards: Vec<ShardConnection>, cluster: Option<ShardConnection> }`** loaded from `NOETL_SHARDS` (comma-separated) + `NOETL_CLUSTER_DSN`.  Empty / unset → fallback mode.
+- **`DbPoolMap`** (db/pool.rs) — N+1 pool container.  Accessors: `pool_for(execution_id)` picks shard via the existing `sharding::shard_for` (same hash + seed as gateway-side R3a-2 picker so the R3b drift-guard contract holds); `cluster()` for always-master tables; `all_shards()` iterator for R4-4 fan-out.
+- **Single-pool fallback** — when `NOETL_SHARDS` empty, builds a degenerate one-shard map whose cluster handle IS the only shard pool.  Every accessor returns the legacy pool; behaviour identical to today.  This is how R4 ships dormant.
+
+### Tests
+
+12 new config tests (DSN parse happy path + every error variant + `ShardingConfig::from_env` cases) + 2 new pool tests pinning `shard_for` math against the R3b drift-guard's known pairs (`shard_for(1, 2/4/16/64/1024) → 1/1/5/21/405`).  18/18 R4-1 tests pass.  One pre-existing parser failure (`playbook::parser::tests::test_parse_invalid_next_reference`) unrelated.
+
+### Operator opt-in (deferred to R4-5)
+
+```
+NOETL_SHARDS="host=postgres-shard-0;user=noetl;password=...,host=postgres-shard-1;user=noetl;password=..."
+NOETL_CLUSTER_DSN="host=postgres-cluster;user=noetl;password=..."
+```
+
+Until then (today's default), server runs identically to pre-R4 single-pool deployments.
+
+### Forward
+
+**R4-2** next: wire `DbPoolMap` into `AppState`; add `ShardPool(execution_id)` + `ClusterPool` extractors.
+
+### Phase F status
+
+| Round | Status |
+| :-- | :-- |
+| R1 (design doc) | ✅ |
+| R1.5 (app-side snowflake IDs) | ✅ |
+| R2 (server-side shard_for helper) | ✅ |
+| R3a (v3.0.0), R3a-2 (v3.1.0) — gateway routing | ✅ |
+| R3b-1 (server v2.12.0), R3b-2 (gateway v3.2.0), R3b-3 (ops drift-guard) | ✅ |
+| **R4-1 (server v2.13.0 — pool layer)** | ✅ **shipped** |
+| R4-2 | ⏭ next: AppState wiring + handler extractors |
+| R4-3 | per-execution handler cutover |
+| R4-4 | cluster-wide list fan-out |
+| R4-5 | kind validation with N=2 shards |
+| R5 | cutover |
+
+---
+
 ## 2026-06-07 (Phase F R3b-3) — Shard-drift-guard integration test in noetl/ops
 
 **Agent:** Claude (continuation of the same multi-day session)
