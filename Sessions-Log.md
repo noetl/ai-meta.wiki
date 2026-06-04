@@ -14,6 +14,59 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-07 (Phase F R3a) — Gateway-side shard routing infrastructure (gateway v3.0.0)
+
+**Agent:** Claude (continuation of the same multi-day session)
+**Repos touched:** `noetl/gateway`, `noetl/ai-meta`, `noetl/ai-meta.wiki`, `noetl/gateway.wiki`
+
+### Headline
+
+R3a of Phase F under [noetl/ai-meta#49](https://github.com/noetl/ai-meta/issues/49) shipped via [noetl/gateway#21](https://github.com/noetl/gateway/pull/21) → gateway **v3.0.0** (see note below on the version bump).  First slice of R3 (gateway-side dispatch).  Mirrors the [sharding-design](https://github.com/noetl/server/wiki/sharding-design) doc + the server-side `shard_for()` helper landed in noetl-server v2.11.0.
+
+Ships as **dormant infrastructure** — when the new optional `shards` config is absent (current single-replica deployments), behavior is unchanged.  Activation happens when ops sets a shard map.
+
+### What landed
+
+- **New module** `src/sharding.rs` in noetl/gateway (18 unit tests):
+  - `shard_for(execution_id, N)` — IDENTICAL implementation to noetl-server v2.11.0's `shard_for()`.  Same XxHash64 + seed `0` + LE byte encoding.  Tests pin SAME (eid, N) → shard expected values that the server pins; drift on either side breaks the build.
+  - `ShardEndpoint`, `ShardMap`, `extract_execution_id_from_path` helpers.
+- **Config** (`NoetlConfig`): optional `shards: Vec<ShardEndpoint>` with `#[serde(default)]`.
+- **Proxy** (`ProxyState`): new `shard_map` field + `resolve_upstream(path)` helper.  When sharded AND path matches a path-param route → routes to shard; otherwise falls back to default `base_url`.
+- **Routes covered by R3a**: path-param `execution_id` (`/noetl/executions/{id}/...`, `/noetl/vars/{id}/...`).
+- **Routes deferred**: body-param (R3a-2: `/noetl/events`); commands DB lookup (R3b); cluster-wide (any shard answers — already correct via default).
+- **Wiki** (Rule 2a in lockstep): [noetl/gateway wiki `configuration` page](https://github.com/noetl/gateway/wiki/configuration) gains a new "NoETL shard map (Phase F R3a)" subsection.
+
+### Note on the version bump (v2.14.1 → v3.0.0)
+
+semantic-release misparsed my commit body: the phrase `"no breaking change to wire shape"` matched its `BREAKING CHANGES` heuristic and triggered a major bump.  The actual shipped tag is `v3.0.0`; Cargo.toml says `2.10.0` (my PR's value; I had referenced a stale local view of the version).  A tiny follow-up patch will align Cargo.toml → v3.0.0 and serve as a process-note reminder to avoid the literal "no breaking change" phrasing in commit bodies (use "non-breaking" or rephrase).
+
+Lesson: future commit messages should NOT contain the literal token `BREAKING CHANGE` or `breaking change` anywhere, even with a negation — semantic-release's parser doesn't look at the negation.
+
+### Hash function decision
+
+Same call as Phase F R2: twox-hash XxHash64 with fixed seed `0`.  Identical bytes in / bytes out on both server and gateway sides.  Drift would have broken the test suite in either repo because both pin the same expected (eid, N) → shard outputs.  Extracting a shared `noetl-sharding` crate is deferred to R3.5 / Phase G cleanup (same precedent as EE-4 — extract came AFTER drift was visible).
+
+### Forward
+
+- **R3a-2**: parse `execution_id` from JSON body for `POST /noetl/events` + `/events/batch`.
+- **R3b**: drift-guard endpoint `/api/internal/shard-info/{eid}?N=` on both gateway + server + integration test.
+- **gateway Cargo.toml fix**: tiny patch to align with v3.0.0 + add a note about the "BREAKING" parser quirk.
+
+### Phase F status
+
+| Round | Status |
+| :-- | :-- |
+| R1 | ✅ design doc |
+| R1.5 | ✅ shipped + validated (server v2.10.1) |
+| R2 | ✅ shipped (server v2.11.0) |
+| **R3a** | ✅ **shipped (gateway v3.0.0)** |
+| R3a-2 | ⏭ next: body-param JSON parsing |
+| R3b | drift-guard endpoint + integration test |
+| R4 | DB sharding |
+| R5 | cutover |
+
+---
+
 ## 2026-06-07 (Phase F R2) — Server-side shard_id() helper + ShardConfig (server v2.11.0)
 
 **Agent:** Claude (continuation of the same multi-day session)
