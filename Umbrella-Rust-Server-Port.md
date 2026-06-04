@@ -247,11 +247,20 @@ Per the [issue-tracking convention](Issue-Tracking), file these against `noetl/s
 
 ## Next concrete steps
 
-1. **Wait for crates.io publish to land** ([noetl/cli#50](https://github.com/noetl/cli/pull/50) merged with the publish prep — `noetl-events 0.1.0` first release + `noetl-executor` bumped to 0.4.0).  The release workflow fires on the next `v*` tag push.  The previous `v4.9.0` run actually failed at the bin verification step (`cannot find function gcs_upload in module noetl_executor::tools_bridge` — pre-existing drift between live `0.3.1` and current source); PR 2's executor 0.4.0 re-publish should unblock that on top.
-2. **EE-4 PR 3** — once `noetl-events 0.1.0` is on crates.io, noetl-server adds a direct dep + replaces the hand-aligned `EventRequest` with a thin wrapper around `noetl_events::ExecutorEvent`.  Deletes the duplicated tests; the wire shape is enforced by the shared type.
-2. **Phase D R3b-2 — worker iteration variable injection** (`noetl/worker`).  `build_iteration_command` puts `item` / `_index` / `_total` into the command's **render** context (for Jinja templating) but the Rust worker's Python execution sees `NameError: name 'item' is not defined`.  Worker needs to inject the iter context into Python globals before exec.
-3. **EE-4 envelope crate** — extract shared event types into `noetl-events` crate; worker + executor + server depend.  Still queued behind Phase D coverage.
-4. **Phase F sharding** — design + cutover (next major phase after Phase D coverage rounds finish).
+**EE-4 fully shipped** ✅ — all three rounds merged + crates.io publish landed:
+
+| Round | PR                                                           | Outcome                                                                                                                                                            |
+| :--   | :--                                                          | :--                                                                                                                                                                |
+| 1     | [noetl/cli#49](https://github.com/noetl/cli/pull/49)         | `noetl-events` workspace crate extracted from `noetl-executor::events`; executor 1-line re-exports.                                                                |
+| 2     | [noetl/cli#50](https://github.com/noetl/cli/pull/50)         | Crates.io publish prep + actual publish: `noetl-events 0.1.0`, `noetl-executor 0.4.0`, `noetl 4.9.0` all on crates.io after manual workflow dispatch on cli@d6e2432. |
+| 3     | [noetl/server#38](https://github.com/noetl/server/pull/38)   | Server takes `noetl-events = "0.1"` direct dep, adds `From<ExecutorEvent>` + `TryFrom<&EventRequest>` impls, 4 wire-compat tests pinning the shared-subset round-trip.  Server v2.9.0. |
+
+Design call: server's `EventRequest` legitimately retains its 5 server-only fields (`result_kind`, `result_uri`, `event_ids`, `actionable`, `informative`) and `String` wire format for `execution_id` / `event_id` (JSON-number precision for browser clients) — the two types stay distinct but the SHARED SUBSET is now anchored to the canonical `noetl_events::ExecutorEvent`.
+
+**Forward:**
+
+1. **Phase F — sharding** — design + cutover.  Next major phase after Phase D's coverage rounds (R1–R3c) closed.  Touches the data-access boundary (Phase C completion) so it can land independently of any remaining Python-only endpoints.
+2. **Remaining Python-only endpoints** — scope a sweep through the Phase A parity-harness output to identify the long-tail of routes the Rust server doesn't yet cover (none currently block production traffic; the system pool + workers already operate on the Rust surface for all observed call patterns).
 
 ## Related
 

@@ -14,6 +14,47 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-05 (later night) — EE-4 PR 3: noetl-server adopts noetl-events (EE-4 fully shipped)
+
+**Agent:** Claude (continuation of the same calendar-day session)
+**Repos touched:** `noetl/cli` (release workflow only — manual dispatch), `noetl/server`, `noetl/ai-meta`, `noetl/ai-meta.wiki`
+
+### Headline
+
+Third and final EE-4 round.  Manually triggered the `noetl/cli` release workflow on `main` (cli@d6e2432) to land the publish that PR 2 had prepared but not fired: `noetl-events 0.1.0` (first release), `noetl-executor 0.4.0`, and `noetl 4.9.0` itself (which had been stuck since the previous release run failed at bin verification with `cannot find function gcs_upload in module noetl_executor::tools_bridge` — pre-existing drift between live `0.3.1` and current source; resolved by the 0.4.0 re-publish).  Then on `noetl/server`, took a direct dep on `noetl-events 0.1.0` and wired `From<ExecutorEvent>` + `TryFrom<&EventRequest>` impls so the wire-format envelope shape is anchored to a single source of truth instead of hand-aligned doc comments.
+
+### What landed
+
+- **crates.io publish** (cli release workflow run [26927431551](https://github.com/noetl/cli/actions/runs/26927431551)): `noetl-events 0.1.0`, `noetl-executor 0.4.0`, `noetl 4.9.0` all green.
+- [`noetl/server#38`](https://github.com/noetl/server/pull/38) — `feat(events): server adopts noetl-events as canonical envelope (EE-4 PR 3)`.  Adds `noetl-events = "0.1"` dep + bidirectional conversion impls between `noetl_events::ExecutorEvent` and the server's `EventRequest`.  Four wire-compat tests pin the shared-subset round-trip semantics so future drift in either type fails the build instead of a kind-val cycle.  Server bumps to `v2.9.0` (minor-semver: new dep, no public-API change, no runtime behavior change in the `POST /api/events` handlers).
+
+### Design call
+
+PR 3 didn't do a literal struct swap.  Server's `EventRequest` legitimately carries 5 fields the canonical envelope doesn't expose (`result_kind`, `result_uri`, `event_ids`, `actionable`, `informative`) and uses `String` wire format for `execution_id` / `event_id` (JSON-number precision for browser clients).  The two types stay distinct; the SHARED SUBSET is what's now anchored to the canonical envelope.  The doc comment on `EventRequest` was rewritten to cite `noetl-events` as the spec, replacing the "R-1.2 PR-EE-2 aligned with executor's ExecutorEvent shape" promise-by-prose phrasing.
+
+### Validation
+
+- `cargo build --quiet` clean
+- `cargo test --quiet --lib handlers::events` — 17/17 (4 new EE-4 tests + 13 pre-existing)
+- `cargo test --quiet` — 204/205 (one failure on `playbook::parser::tests::test_parse_invalid_next_reference` was pre-existing on `main`, unrelated)
+- No kind validation needed — no runtime behavior change; the new conversions are infrastructure for follow-up callers and have no current call sites in the live handlers (per `agents/rules/deployment-validation.md` dev-only-scaffold exception)
+
+### EE-4 sequence summary (closed)
+
+| Round | PR                                                           | What                                                            |
+| :--   | :--                                                          | :--                                                             |
+| 1     | [noetl/cli#49](https://github.com/noetl/cli/pull/49)         | Extract `noetl-events` workspace crate from `noetl-executor::events` |
+| 2     | [noetl/cli#50](https://github.com/noetl/cli/pull/50)         | Prep crates.io publish + bump `noetl-executor` to 0.4.0         |
+| 3     | [noetl/server#38](https://github.com/noetl/server/pull/38)   | Server adopts `noetl-events` as canonical envelope              |
+
+`noetl/ai-meta#49` (Rust server FastAPI parity port umbrella) stays open — Phase F is still ahead.  EE-4 itself is now done.
+
+### Pointer bumps + wiki
+
+- `chore(sync): bump server to 926c155 (EE-4 PR 3 → v2.9.0)` + wiki: this entry + `Releases.md` row for `server v2.9.0` + `Umbrella-Rust-Server-Port.md` Next-concrete-steps refreshed.
+
+---
+
 ## 2026-06-05 (night) — EE-4 PR 2: prep crates.io publish for noetl-events + noetl-executor 0.4.0
 
 **Agent:** Claude (continuation of same calendar-day session)
