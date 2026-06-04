@@ -14,6 +14,76 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-05 (midday) — #53 closes + Phase D R3 e2e gap eliminated
+
+**Agent:** Claude (continuation of same calendar-day session)
+**Repos touched:** `noetl/server`, `noetl/worker`, `noetl/ai-meta`, `noetl/ai-meta.wiki`
+
+### Headline
+
+[noetl/ai-meta#53](https://github.com/noetl/ai-meta/issues/53) closes — Phase D R3 end-to-end is fully drained for R3a + R3c + R2.  Three PRs landed:
+
+| Repo | PR | Version | Gap |
+|---|---|---|---|
+| `noetl/server` | [#35](https://github.com/noetl/server/pull/35) | v2.8.1 | Gap 2 — register/heartbeat/deregister accept `component_type` alias |
+| `noetl/worker` | [#41](https://github.com/noetl/worker/pull/41) | v5.11.0 | Gap 1 — dispatch honors `server_url` from NATS notification |
+| `noetl/server` | [#36](https://github.com/noetl/server/pull/36) | v2.8.2 | R3a skip-chain re-entry guard (surfaced during e2e re-validation) |
+
+### What landed
+
+**Gap 2 — server-side register-handler contract (server v2.8.1):**
+
+The Rust worker sends `component_type` (matching the Python broker's wire shape), not `kind`.  Server-side `RegisterRuntimeRequest`, `DeregisterRequest`, `HeartbeatRequest` now have `#[serde(default = "default_kind", alias = "component_type")]` on `kind`; `RegisterRuntimeRequest` also captures `hostname: Option<String>` to mirror the worker's payload.
+
+**Gap 1 — worker-side per-dispatch server URL (worker v5.11.0):**
+
+- `ControlPlaneClient::with_server_url(url)` returns a fresh client at a different URL (reqwest::Client is Arc-shared internally so the clone is cheap).
+- `NatsCommandSource::next` builds a per-notification dispatch client via `with_server_url(&notification.server_url)` and routes `claim_command` through it.
+- New `CommandExecutor::execute_with_server_url(command, Option<&str>)` threads the per-dispatch URL through every previously-`self.client`-using site: `resolve_auth_alias`, `build_call_done_result`, `set_variable`, every lifecycle event (via the renamed `emit_event_via`).
+- Worker dispatch loop extracts `dispatch_server_url` from `ack.notification.server_url` BEFORE handing the ack back to the source (which owns the handle), then calls `executor.execute_with_server_url(&command, override_url)`.
+
+**R3a skip-chain re-entry guard (server v2.8.2):**
+
+Surfaced during the post-#53 e2e re-validation.  The R3a skip-chain had "already done / already running" guards on the direct `next_step` transition path but NOT on the chain target after the inline walk.  Consequence: every subsequent `command.completed` re-evaluated `start`'s `next.arcs`, walked the chain again, and re-emitted `step.enter(tail)` + `command.issued(tail)` — ~7 extra `step.skipped(middle)` events per playbook before completion.  PR adds the same `state.is_step_done` + `running_steps()` guards on the chain target.
+
+### Diagnosis chain held
+
+Each fix exposed the next gap, all originating from the same investigation in this session:
+
+1. Found dual-worker NATS race — turned out cosmetic.
+2. Found Rust worker → Python server routing — root cause; filed #53.
+3. Fixed Gap 2 (server #35) + Gap 1 (worker #41).
+4. Re-validated post-#53 — Gap 1 fix unblocked multi-trigger path → R3a skip-chain re-entry bug surfaced.
+5. Fixed re-entry (server #36).
+
+### End-to-end kind validation (Rust + Python worker pools both running, no scale-to-zero)
+
+| Fixture | Result |
+|---|---|
+| `tests/fixtures/r2_two_step` | ✅ `playbook.completed` |
+| `tests/fixtures/r3a_conditional` (skip_middle=false) | ✅ `playbook.completed` |
+| `tests/fixtures/r3a_conditional` (skip_middle=true) | ✅ `step.skipped(middle) → playbook.completed` |
+| `tests/fixtures/r3c_parallel` | ✅ `playbook.completed` |
+
+R3b iterators still gated on the separate worker-side iteration-variable injection (R3b-2).
+
+### Pointer bumps
+
+- `ai-meta` repos/server bumped to v2.8.2 (`f42fa25`).
+- `ai-meta` repos/worker bumped to v5.11.0 (`e26244f`).
+
+### Closing #53
+
+Both gaps closed; e2e completion working.  Issue closing after this commit lands.
+
+### Next session pickup
+
+- **R3b-2** — worker-side Python iteration-variable injection (the `name 'item' is not defined` worker error).  `noetl/worker` change to inject `IteratorMetadata.{item_var, _index, _total}` into the Python tool's globals before exec.
+- **EE-4 envelope crate**.
+- **Phase F sharding** — design + cutover.
+
+---
+
 ## 2026-06-05 (morning) — #49 root-cause of multi-step terminal gap → noetl/ai-meta#53
 
 **Agent:** Claude (continuation of same calendar-day session)
