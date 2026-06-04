@@ -14,6 +14,49 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-07 (Phase F R3b-1) — Server-side shard-info diagnostic endpoint (server v2.12.0)
+
+**Agent:** Claude (continuation of the same multi-day session)
+**Repos touched:** `noetl/server`, `noetl/ai-meta`, `noetl/ai-meta.wiki`, `noetl/server.wiki`
+
+### Headline
+
+R3b-1 of Phase F under [noetl/ai-meta#49](https://github.com/noetl/ai-meta/issues/49) shipped via [noetl/server#47](https://github.com/noetl/server/pull/47) → server **v2.12.0**.  First slice of R3b (end-to-end drift-guard between gateway and server).  Adds a public diagnostic endpoint that exposes the result of `shard_for(execution_id, shard_count)` for any pair the caller supplies.
+
+### What landed
+
+- **New handler** `src/handlers/sharding.rs` exposing `GET /api/runtime/shard-info?execution_id=<i64>&shard_count=<u32>`.
+- **Public** — no auth gate.  Pure math, no DB access, no state mutation.  Different from `/api/internal/*` which is gated for the system pool.
+- **Response**: `{ execution_id, shard_count, shard_index, source, hash_function, seed, server_config }`.  `shard_index` is the wire-contract value the drift-guard compares; `server_config` echoes the server's own `NOETL_SHARD_INDEX` / `NOETL_SHARD_COUNT` for diagnostic completeness.
+- **Validation**: 400 for non-numeric `execution_id`; 400 for `shard_count == 0` or `> 1024` (10-bit machine_id ceiling).
+- **Wiki** (Rule 2a in lockstep): [noetl/server `deployment-specification` page](https://github.com/noetl/server/wiki/deployment-specification) gains a new "Diagnostic endpoint (Phase F R3b-1)" subsection under the Sharding section + the new route listed in the Network surface table.
+
+### Tests
+
+3 new handler tests (pinned shard outputs in range; i64 parse validation; non-numeric rejection).  229/230 full suite (one pre-existing parser failure unrelated).
+
+### Forward
+
+- **R3b-2** (next): noetl-gateway twin endpoint at `/sharding/preview` returning the same shape with `source: "noetl-gateway"`.  PR opens against noetl/gateway.
+- **R3b-3**: integration test in noetl/ops that POSTs to both and asserts agreement across `(execution_id, N)` battery.  Catches end-to-end runtime drift (e.g. one side's `twox-hash` crate version bumped without the other's).
+
+### Phase F status
+
+| Round | Status |
+| :-- | :-- |
+| R1 | ✅ design doc |
+| R1.5 | ✅ shipped (server v2.10.1) |
+| R2 | ✅ shipped (server v2.11.0) |
+| R3a | ✅ shipped (gateway v3.0.0) |
+| R3a-2 | ✅ shipped (gateway v3.1.0) |
+| **R3b-1** | ✅ **shipped (server v2.12.0)** |
+| R3b-2 | ⏭ next: gateway twin endpoint |
+| R3b-3 | integration test in noetl/ops |
+| R4 | DB sharding |
+| R5 | cutover |
+
+---
+
 ## 2026-06-07 (Phase F R3a-2) — Body-param JSON routing for events endpoints (gateway v3.1.0)
 
 **Agent:** Claude (continuation of the same multi-day session)
