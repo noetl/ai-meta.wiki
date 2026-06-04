@@ -14,6 +14,65 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-07 (Phase F R3a-2) — Body-param JSON routing for events endpoints (gateway v3.1.0)
+
+**Agent:** Claude (continuation of the same multi-day session)
+**Repos touched:** `noetl/gateway`, `noetl/ai-meta`, `noetl/ai-meta.wiki`, `noetl/gateway.wiki`
+
+### Headline
+
+R3a-2 of Phase F under [noetl/ai-meta#49](https://github.com/noetl/ai-meta/issues/49) shipped via [noetl/gateway#24](https://github.com/noetl/gateway/pull/24) → gateway **v3.1.0**.  Closes the routing gap left by R3a: the two highest-volume write endpoints (`POST /noetl/events` + `/events/batch`) carry `execution_id` inside the JSON body rather than the URL path, so R3a path-only routing wouldn't reach them.
+
+### What landed
+
+- **New helpers** in `src/sharding.rs`:
+  - `path_carries_execution_id_in_body(path) -> bool` — predicate gating the body-parse cost; matches exactly `events` + `events/batch`.
+  - `extract_execution_id_from_body(body_bytes) -> Option<i64>` — parses JSON, reads the top-level `execution_id` field; accepts both string (the noetl-server wire shape per EE-4) and number encodings.  Returns `None` on parse failure / missing field / non-numeric string.
+- **Proxy refactor** in `src/proxy.rs`:
+  - `proxy_request` restructured via `req.into_parts()` so the body is read BEFORE building the target URL.  Headers forwarding now reads `parts.headers` instead of `req.headers()` (functionally identical; just rearranged).
+  - `ProxyState::resolve_upstream(path, body_bytes)` gained an optional second parameter; consults `extract_execution_id_from_body` when the path predicate matches.
+- **Fall-back semantics** unchanged from R3a: when the shard map is empty, OR neither path nor body yields a parseable `execution_id`, the gateway forwards to the default `NOETL_BASE_URL`.  Malformed body → server returns 400 once we forward.
+- **Wiki** (Rule 2a in lockstep): [noetl/gateway wiki `configuration` page](https://github.com/noetl/gateway/wiki/configuration) split "Routes covered" into path-param + body-param subsections; events routes moved out of "NOT covered"; R3a-2 deferral note removed.
+
+### Commit-body discipline note
+
+Used `"non-disruptive"` instead of the literal `BREAKING CHANGE` / `breaking change` token this time → semantic-release correctly minor-bumped to v3.1.0 (no false-positive major bump like R3a's v3.0.0).  Lesson from the R3a Sessions-Log entry held up in practice.
+
+### Coverage after R3a-2
+
+| Pattern | Routes | Status |
+| :-- | :-- | :-- |
+| Path-param | `/noetl/executions/{id}/...`, `/noetl/vars/{id}/...` | ✅ R3a |
+| Body-param | `POST /noetl/events`, `/events/batch` | ✅ R3a-2 |
+| DB lookup | `GET /noetl/commands/{event_id}` | ⏭ R3b |
+| Server-mints | `POST /noetl/execute` | default upstream (server response carries the new id) |
+| Cluster-wide | `/noetl/catalog/*`, `/credentials/*`, `/keychain/*`, `/worker/pool/*` | default upstream (any shard answers) |
+
+### Tests
+
+- 12 new sharding tests (path predicate + body extraction edge cases: string/number/negative/batch envelope/missing/non-numeric/invalid JSON/empty/array root/nested id ignored)
+- 30 sharding-module tests + 44 full-suite tests — no regressions on the prior R3a tests
+
+### Forward
+
+R3b is the next concrete round: drift-guard endpoint `GET /api/internal/shard-info/{execution_id}?N=` on BOTH gateway and server + an integration test that POSTs to both and asserts they return the same shard.  Catches implementation drift end-to-end at the wire boundary (the test pinning in unit suites only catches drift in test code; a kind-cluster integration test catches drift in deployed behavior).
+
+### Phase F status
+
+| Round | Status |
+| :-- | :-- |
+| R1 | ✅ design doc |
+| R1.5 | ✅ shipped (server v2.10.1) |
+| R2 | ✅ shipped (server v2.11.0) |
+| R3a | ✅ shipped (gateway v3.0.0) |
+| **R3a-2** | ✅ **shipped (gateway v3.1.0)** |
+| R3b | ⏭ next: drift-guard endpoint + integration test |
+| R3.5 | deferred: extract shared `noetl-sharding` crate (Phase G) |
+| R4 | DB sharding |
+| R5 | cutover |
+
+---
+
 ## 2026-06-07 (Phase F R3a) — Gateway-side shard routing infrastructure (gateway v3.0.0)
 
 **Agent:** Claude (continuation of the same multi-day session)
