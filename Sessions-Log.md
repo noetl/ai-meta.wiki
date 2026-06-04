@@ -14,6 +14,53 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-07 (Phase F R2) — Server-side shard_id() helper + ShardConfig (server v2.11.0)
+
+**Agent:** Claude (continuation of the same multi-day session)
+**Repos touched:** `noetl/server`, `noetl/ai-meta`, `noetl/ai-meta.wiki`, `noetl/server.wiki`
+
+### Headline
+
+R2 of Phase F under [noetl/ai-meta#49](https://github.com/noetl/ai-meta/issues/49) shipped via [noetl/server#45](https://github.com/noetl/server/pull/45) → server **v2.11.0**.  Implements the routing-key derivation called out in the [sharding-design](https://github.com/noetl/server/wiki/sharding-design) doc.  Ships as **infrastructure only** — the helper is available to handlers but no live request path enforces shard membership yet.  Default behavior (`NOETL_SHARD_COUNT=1`, `NOETL_SHARD_INDEX=0` — both unset) is a no-op for current deployments.
+
+### What landed
+
+- **New module** `src/sharding.rs` with `ShardConfig`, `shard_for(execution_id, N)`, and 12 unit tests.
+- **Hash choice**: `twox_hash::XxHash64` with fixed seed `0`.  Stable across Rust releases, server restarts, and replicas — the property R4 needs to never re-shuffle data.  Alternatives (DefaultHasher, ahash, FNV-1a, SipHasher) rejected for distribution / stability / dep-weight reasons; rationale codified in the module docs.
+- **Config**: `NOETL_SHARD_INDEX` + `NOETL_SHARD_COUNT` env vars on `AppConfig`.  `AppState.shard: Arc<ShardConfig>` initialized at startup; construction panics on `shard_index >= shard_count` (fail fast).
+- **Startup log**: `Shard configuration initialized shard_index=0 shard_count=1 sharding_enabled=false source="default (no sharding)"`.
+- **Wiki** (Rule 2a in lockstep): [noetl/server `deployment-specification`](https://github.com/noetl/server/wiki/deployment-specification) page gains both env vars in the `NOETL_*` table + new `## Sharding` section covering the default no-op behavior, enablement procedure for R4+ cutover, and routing-key derivation rationale.
+- **Kind validation**: rebuilt v2.11.0 image, redeployed, confirmed startup log + no regression on snowflake init.
+- **Version**: v2.10.1 → v2.11.0 (minor: new public module + new config fields; no breaking change).
+
+### Design decision recorded
+
+| Hash function alternative | Outcome |
+| :-- | :-- |
+| `std::collections::hash_map::DefaultHasher` | Rejected — intentionally unstable across stdlib revisions. |
+| `ahash` (default seed) | Rejected — randomized per-process; replicas disagree. |
+| `ahash` (explicit seed) | Rejected — less battle-tested than xxhash for stable-shard-key use case. |
+| FNV-1a (already in `src/snowflake.rs`) | Rejected — weak avalanche on sequential i64s (snowflake timestamps cluster). |
+| `siphasher` (or deprecated `std::hash::SipHasher`) | Rejected — same dep weight as twox-hash, no distribution win. |
+| **`twox-hash::XxHash64`** with fixed seed `0` | **Picked**.  Strong avalanche on sequential i64s, fixed by crate major version + seed constant, well-established for sharding. |
+
+### Forward
+
+R3 (gateway-side dispatch + LB config) is the next concrete round.  R2's `shard.owns()` helper will start being called from handlers when R3 / R4 wire the enforcement path.
+
+### Phase F status
+
+| Round | Status |
+| :-- | :-- |
+| R1 | ✅ design doc |
+| R1.5 | ✅ shipped + validated (server v2.10.1) |
+| **R2** | ✅ **shipped (server v2.11.0)** |
+| R3 | ⏭ next: gateway-side dispatch + LB config |
+| R4 | DB sharding |
+| R5 | cutover |
+
+---
+
 ## 2026-06-06 (R1.5 kind-val) — Phase F R1.5 end-to-end validated in kind
 
 **Agent:** Claude (continuation of the same calendar-day session)
