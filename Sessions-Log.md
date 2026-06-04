@@ -14,6 +14,43 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-05 (night) — EE-4 PR 2: prep crates.io publish for noetl-events + noetl-executor 0.4.0
+
+**Agent:** Claude (continuation of same calendar-day session)
+**Repos touched:** `noetl/cli`, `noetl/ai-meta`, `noetl/ai-meta.wiki`
+
+### Headline
+
+Second of three EE-4 rounds.  Prepares the crates.io publish path: `events/Cargo.toml` stays at `0.1.0` (first release of this crate); `executor/Cargo.toml` bumps to `0.4.0` (dependency-graph change but no public-API change — minor-semver bump per the published-crate change-tracking rule); cli bin's `noetl-executor = "0.3"` bumps to `"0.4"`.  `.github/workflows/release.yml` gains a `noetl-events` publish block positioned BEFORE the existing `noetl-executor` block — the serial order matters because `noetl-executor` depends on `noetl-events`.
+
+### What landed
+
+- [`noetl/cli#50`](https://github.com/noetl/cli/pull/50) — `chore(release): publish noetl-events 0.1.0 + bump noetl-executor to 0.4.0`.  Verified locally: `cargo build --release -p noetl-events -p noetl-executor` clean; `cargo publish --dry-run --allow-dirty -p noetl-events` packages cleanly.
+
+### Publish status
+
+`noetl-events 0.1.0` and `noetl-executor 0.4.0` are NOT yet on crates.io — they ship the next time the release workflow fires (on a `v*` tag push or manual dispatch).  The latest release run at `v4.9.0` actually failed during the bin verification step with `cannot find function 'gcs_upload' in module noetl_executor::tools_bridge` because the current bin source uses an executor symbol that's not in the live `0.3.1` package on crates.io.  PR 2's executor `0.4.0` bump re-publishes with the symbol exposed, so the next release should also unblock that pre-existing failure.
+
+### Pointer bump
+
+- `ai-meta` repos/cli bumped to `d6e2432`.
+
+### EE-4 roadmap status
+
+| Round | Repo | What | Status |
+|---|---|---|---|
+| PR 1 | `noetl/cli` | Extract `noetl-events` workspace crate | ✅ merged |
+| PR 2 | `noetl/cli` | Prep crates.io publish + executor 0.4.0 bump | ✅ merged |
+| PR 3 | `noetl/server` | Replace hand-aligned `EventRequest` with `noetl_events::ExecutorEvent` | ⏸ blocked on `noetl-events 0.1.0` actually landing on crates.io |
+
+### Next session pickup
+
+- Wait for / trigger the cli release workflow to publish `noetl-events 0.1.0` + `noetl-executor 0.4.0` (+ unblock the v4.9.0 bin verification failure as a bonus).
+- Then EE-4 PR 3 on noetl/server: add `noetl-events = "0.1"` direct dep, replace hand-aligned `EventRequest` with thin wrapper around `noetl_events::ExecutorEvent`, delete duplicated tests.
+- Then Phase F sharding design + cutover.
+
+---
+
 ## 2026-06-05 (evening) — EE-4 PR 1: extract noetl-events workspace crate
 
 **Agent:** Claude (continuation of same calendar-day session)
