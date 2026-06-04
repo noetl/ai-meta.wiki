@@ -14,6 +14,56 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-07 (Phase F R4-4) — Cross-shard fan-out + event_id resolver (server v2.18.0)
+
+**Agent:** Claude (continuation of the same multi-day session)
+**Repos touched:** `noetl/server`, `noetl/ai-meta`, `noetl/ai-meta.wiki`
+
+### Headline
+
+R4-4 of Phase F under [noetl/ai-meta#49](https://github.com/noetl/ai-meta/issues/49) shipped via [noetl/server#54](https://github.com/noetl/server/pull/54) → server **v2.18.0**.  Adds the two cross-shard primitives + closes the two event_id-keyed TODO(R4-4) deferrals from R4-3a.  **`state.db` is now absent from the entire src/ tree** — R4-3 + R4-4 together complete the handler-side migration to `DbPoolMap`.
+
+### What landed
+
+**New `DbPoolMap` helpers** (`src/db/pool.rs`):
+
+- `for_each_shard<F, Fut, T, E>(f) -> Result<Vec<(u32, T)>, E>` — sequential per-shard fan-out; returns per-shard outputs in shard-index order.  Powers cluster-wide list endpoints (R4-4b will use it for `GET /api/executions`).
+- `find_first<F, Fut, T, E>(f) -> Result<Option<(u32, T)>, E>` — probes every shard, returns the first shard that produced `Some`.  Powers event_id-keyed endpoints where execution_id isn't in scope at request time.
+
+Sequential await (no `futures` crate dep, no `tokio::spawn` 'static bounds); parallelism is a Phase G concern.
+
+**events.rs event_id-keyed sites closed** (the 2 TODO(R4-4) markers from R4-3a):
+
+- `get_command` (`GET /api/commands/{event_id}`) — uses `find_first` to locate the shard owning the event_id; returns the row.
+- `claim_command` (`POST /api/commands/{event_id}/claim`) — resolves event_id → execution_id via `find_first` against just the `execution_id` column, then opens the tx on `pool_for(execution_id)`.  Keeps shard-locality on the claim tx (inner SELECT + subsequent INSERTs all hit the same shard).  Two round trips in sharded mode (one probe + one tx open) vs one in fallback; locality trade-off wins over fan-out-in-tx.
+
+### Tests
+
+4 new tokio pool tests: `for_each_shard` ordering + first-error propagation; `find_first` None/Some paths.  9/9 db::pool tests pass; 250/251 full suite (one pre-existing parser failure unrelated).
+
+### Why split R4-4 into two
+
+R4-4 PR #54 = the cross-shard primitives + event_id sites only.  **R4-4b** (next round) does the `ExecutionService` refactor: take `DbPoolMap`, migrate 14 per-execution `self.db` sites to `pool_for(execution_id)`, rewrite `list()` to fan-out via `for_each_shard` + cluster-master catalog lookup with paths stitched in post-merge.  Splitting keeps each PR diff reviewable (~14-site refactor + list rewrite ≈ 400+ lines across 3 files).
+
+### Forward
+
+**R4-4b** next: ExecutionService refactor + list fan-out.  Then R4-5 (kind validation N=2 shards).
+
+### Phase F status
+
+| Round | Status |
+| :-- | :-- |
+| R1–R3 (gateway + drift-guard) | ✅ |
+| R4-1 (v2.13.0) → R4-2 (v2.14.0) → R4-3 (v2.15.0+v2.16.0+v2.17.0) | ✅ |
+| **R4-4 (v2.18.0 — fan-out + resolver)** | ✅ **shipped** |
+| R4-4b | ⏭ next: ExecutionService refactor + list fan-out |
+| R4-5 | kind validation N=2 shards |
+| R5 | cutover |
+
+Phase G (deferred): keychain-backed shard endpoints.
+
+---
+
 ## 2026-06-07 (Phase F R4-3c) — health.rs cut over; R4-3 complete (server v2.17.0)
 
 **Agent:** Claude (continuation of the same multi-day session)
