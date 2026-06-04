@@ -14,6 +14,47 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-07 (Phase F R3b-2) — Gateway shard-info twin endpoint (gateway v3.2.0)
+
+**Agent:** Claude (continuation of the same multi-day session)
+**Repos touched:** `noetl/gateway`, `noetl/ai-meta`, `noetl/ai-meta.wiki`, `noetl/gateway.wiki`
+
+### Headline
+
+R3b-2 of Phase F under [noetl/ai-meta#49](https://github.com/noetl/ai-meta/issues/49) shipped via [noetl/gateway#26](https://github.com/noetl/gateway/pull/26) → gateway **v3.2.0**.  Twin of noetl-server v2.12.0's `GET /api/runtime/shard-info` (R3b-1).  Diagnostic endpoint pair now fully assembled; R3b-3 (integration test in noetl/ops) closes the drift-guard.
+
+### What landed
+
+- **New endpoint**: `GET /sharding/preview?execution_id=<i64>&shard_count=<u32>` on the gateway.
+- **Local computation** — NOT a proxy passthrough.  The whole point of the drift-guard is that gateway and server compute independently so the integration test can verify they agree.
+- **Routed outside** the existing `/noetl/*` proxy catchall (which would forward to the server's endpoint, defeating the purpose).
+- **Routed outside** the auth middleware — local-compute diagnostic; deterministic; no data leak.
+- **Response shape** mirrors the server's R3b-1 response with `source: "noetl-gateway"`.  Omits the server's `server_config` field because the gateway's `ShardMap` shape (`Vec<ShardEndpoint>`) is different from the server's `ShardConfig` (single index + count); R3b-3's integration test compares only `shard_index` across sources.
+- **Validation**: 400 for non-numeric `execution_id`; 400 for `shard_count == 0` or `> 1024` (mirrors server-side limits).
+- **Wiki** (Rule 2a in lockstep): [noetl/gateway wiki `configuration` page](https://github.com/noetl/gateway/wiki/configuration) gains a new "Diagnostic endpoint (Phase F R3b-2)" subsection under the existing "NoETL shard map" section.
+
+### Tests
+
+Full suite 44/44 (no regressions on the prior R3a + R3a-2 tests).  Formal HTTP handler tests deferred to R3b-3 which exercises the wire path end-to-end against both gateway and server.
+
+### Forward
+
+**R3b-3** is the next round: integration test in noetl/ops that POSTs to both endpoints and asserts `shard_index` agreement across a battery of `(execution_id, N)` pairs.  Catches end-to-end runtime drift (e.g. one side's `twox-hash` crate version bumped without the other's).  Probably lives at `repos/ops/automation/development/validate-shard-drift-guard.sh`, modelled after the existing `validate-rust-worker-to-rust-server.sh` script shape.
+
+### Phase F status
+
+| Round | Status |
+| :-- | :-- |
+| R1, R1.5, R2 | ✅ |
+| R3a (gateway v3.0.0), R3a-2 (v3.1.0) | ✅ |
+| R3b-1 (server v2.12.0) | ✅ |
+| **R3b-2 (gateway v3.2.0)** | ✅ **shipped** |
+| R3b-3 | ⏭ next: integration test in noetl/ops |
+| R4 | DB sharding |
+| R5 | cutover |
+
+---
+
 ## 2026-06-07 (Phase F R3b-1) — Server-side shard-info diagnostic endpoint (server v2.12.0)
 
 **Agent:** Claude (continuation of the same multi-day session)
