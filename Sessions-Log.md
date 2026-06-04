@@ -14,6 +14,52 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-06 (R1.5 kind-val) — Phase F R1.5 end-to-end validated in kind
+
+**Agent:** Claude (continuation of the same calendar-day session)
+**Repos touched:** `noetl/server` (image build only), kind cluster
+
+### Headline
+
+Phase F R1.5 application-side snowflake generation validated end-to-end on the kind cluster.  Built noetl-server-rust v2.10.1 image with `podman build --platform linux/arm64`, imported into the kind node via `podman cp` + `ctr -n=k8s.io images import` (kind's standard `kind load image-archive` was silently failing under the experimental podman provider — fallback worked cleanly), restarted the Deployment with the v2.10.1 image + the `NOETL_SERVER_MACHINE_ID=\"1\"` env from ops#156.
+
+### Validation points
+
+| Check | Method | Result |
+| :-- | :-- | :-- |
+| Startup log confirms env source | `kubectl logs ... | grep Snowflake` | `Snowflake generator initialized machine_id=1 source=\"NOETL_SERVER_MACHINE_ID\"` ✅ |
+| `execution_id` minted on `/api/execute` carries machine_id=1 | Decoded snowflake bit field `(execution_id >> 12) & 1023` | `320816801799737344` → machine_id `1` ✅ |
+| `event_id`s minted during execution carry machine_id=1 | DB query `(event_id >> 12) & 1023` on `noetl.event` rows for the test execution | All 3 events (`playbook_started`, `command.issued`, `command.claimed`) → mid `1` ✅ |
+| Playbook reaches dispatch | event stream | `playbook_started → command.issued → command.claimed` (subsequent worker-side events would follow normal Phase D flow; out-of-scope for R1.5 validation) ✅ |
+
+### Snowflake structure verified
+
+```
+event_id          = 320816801799737344
+machine_id        = 1   ← matches NOETL_SERVER_MACHINE_ID
+timestamp portion = 76488686037
+sequence portion  = 0
+```
+
+The DB-side `noetl.snowflake_id()` Postgres function still exists as the fallback per `observability.md` per-component migration order, but no live call site on the Rust server invokes it anymore — every INSERT path now flows through `state.snowflake.generate()`.
+
+### Closes R1.5 follow-up
+
+The kind validation pass listed under \"Remaining R1.5 follow-ups\" earlier in this session log is now complete.  Phase F R1.5 is fully shipped: code (v2.10.1), manifest (ops main), validation (kind-cluster end-to-end).
+
+### Remaining Phase F sequence
+
+| Round | Status |
+| :-- | :-- |
+| R1 | ✅ design doc on noetl/server wiki |
+| **R1.5** | ✅ **fully shipped + validated** |
+| R2 | ⏭ next: server-side `shard_id()` helper + stable hash function pick |
+| R3 | gateway-side dispatch + LB config |
+| R4 | DB sharding |
+| R5 | cutover |
+
+---
+
 ## 2026-06-06 (R1.5 follow-on) — Rule 2a drift catch: env-var rename + ops manifest
 
 **Agent:** Claude (continuation of the same calendar-day session)
