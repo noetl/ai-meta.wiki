@@ -14,6 +14,52 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-07 (Phase F R4-3b) — execute.rs cut over to DbPoolMap (server v2.16.0)
+
+**Agent:** Claude (continuation of the same multi-day session)
+**Repos touched:** `noetl/server`, `noetl/ai-meta`, `noetl/ai-meta.wiki`
+
+### Headline
+
+R4-3b of Phase F under [noetl/ai-meta#49](https://github.com/noetl/ai-meta/issues/49) shipped via [noetl/server#52](https://github.com/noetl/server/pull/52) → server **v2.16.0**.  Second slice of R4-3 (per-execution handler cutover) on top of R4-3a's events.rs work.  `execute.rs` had a clean 3+3 split — all 6 sites migrated; `state.db` no longer appears in the file.
+
+### What landed
+
+6 sites in `execute.rs` migrated:
+
+| Site | Function | Table | Pool |
+| :-- | :-- | :-- | :-- |
+| L136 | `resolve_catalog` by catalog_id | `noetl.catalog` | **`cluster()`** |
+| L147 | `resolve_catalog` by path | `noetl.catalog` | **`cluster()`** |
+| L167 | `get_playbook_yaml` | `noetl.catalog` | **`cluster()`** |
+| L232 | `playbook_started` INSERT | `noetl.event` | `pool_for(execution_id)` |
+| L356 | `command.issued` INSERT | `noetl.event` | `pool_for(execution_id)` |
+| L508 | `insert_command_row` | `noetl.command` | `pool_for(execution_id)` |
+
+Same single-pool fallback verification as R4-3a: when `NOETL_SHARDS` is empty, `pool_for` / `cluster` / `state.db` all resolve to the same handle.
+
+### Forward
+
+**R4-3c** next: `health.rs` cutover (3 sites — `db_health_check`, `pool.size`, `pool.num_idle` — all cluster-wide → `cluster()`).  Final slice of R4-3.
+
+Then R4-4 (cluster-wide list fan-out + the event_id-keyed deferrals R4-3a left on `state.db`) → R4-5 (kind validation with N=2 shards).
+
+### Phase F status
+
+| Round | Status |
+| :-- | :-- |
+| R1, R1.5, R2, R3a, R3a-2, R3b-1, R3b-2, R3b-3 | ✅ |
+| R4-1 (server v2.13.0), R4-2 (v2.14.0), R4-3a (v2.15.0) | ✅ |
+| **R4-3b (server v2.16.0 — execute.rs cutover)** | ✅ **shipped** |
+| R4-3c | ⏭ next: health.rs cutover |
+| R4-4 | cluster-wide list fan-out + event_id-keyed deferrals |
+| R4-5 | kind validation with N=2 shards |
+| R5 | cutover |
+
+Phase G (deferred): keychain-backed `noetl.shard_endpoint` table + `result_ref.credential_alias` extension.
+
+---
+
 ## 2026-06-07 (Phase F R4-3a) — events.rs cut over to DbPoolMap (server v2.15.0)
 
 **Agent:** Claude (continuation of the same multi-day session)
