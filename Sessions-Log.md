@@ -14,6 +14,65 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-07 (Phase F R4-3a) — events.rs cut over to DbPoolMap (server v2.15.0)
+
+**Agent:** Claude (continuation of the same multi-day session)
+**Repos touched:** `noetl/server`, `noetl/ai-meta`, `noetl/ai-meta.wiki`, `noetl/server.wiki`
+
+### Headline
+
+R4-3a of Phase F under [noetl/ai-meta#49](https://github.com/noetl/ai-meta/issues/49) shipped via [noetl/server#51](https://github.com/noetl/server/pull/51) → server **v2.15.0**.  First slice of R4-3 (per-execution handler cutover): `events.rs` now reads + writes per-execution tables via `state.pools.pool_for(execution_id)` instead of the legacy `state.db`.
+
+### Mid-round design pivot (recorded durably)
+
+User raised a load-bearing question mid-R4: should shard endpoints be DB-resident rows with credential references into the keychain, especially for multi-cloud (GCP workload identity ≠ AWS IAM ≠ static password) and per-shard credential rotation?  Same question applies to `noetl.result_ref` external-storage pointers.
+
+**Decision**: R4 ships with the env-var DSN model through R4-5 (single-cloud kind validation).  The keychain-backed DB-resident shard model becomes **Phase G** work — `noetl.shard_endpoint` table on cluster master + `result_ref.credential_alias` extension + `ShardingConfig::from_cluster_db()` loader.  Design + 5-round Phase G decomposition recorded in [noetl/server wiki — sharding-design § Phase G](https://github.com/noetl/server/wiki/sharding-design#phase-g--keychain-backed-shard-endpoints-deferred-decision) (sharding-design@1631644).  Future sessions don't relitigate.
+
+### What landed
+
+9 sites in `events.rs` migrated:
+
+| Site | Function | Pool |
+| :-- | :-- | :-- |
+| ~L461 | `handle_event_inner` event INSERT | `pool_for(execution_id)` |
+| ~L799 | `handle_batch_events` tx begin | `pool_for(execution_id)` |
+| ~L915 | `check_already_claimed` SELECT | `pool_for(execution_id)` |
+| ~L1015 | `get_catalog_id` SELECT | `pool_for(execution_id)` |
+| ~L1119 | `trigger_orchestrator` events fetch_all | `pool_for(execution_id)` |
+| ~L1149 | `trigger_orchestrator` catalog SELECT | **`cluster()`** (cluster-wide table) |
+| ~L1234 | `trigger_orchestrator` event INSERT | `pool_for(execution_id)` |
+| ~L1292 | `trigger_orchestrator` terminal INSERT | `pool_for(execution_id)` |
+
+2 sites deferred to R4-4 (both event_id-keyed; execution_id not in scope at request time):
+
+- `get_command` (`GET /api/commands/{event_id}`).
+- `claim_command` (`POST /api/commands/{event_id}/claim`).
+
+Both carry inline `TODO(R4-4)` markers.  In single-pool fallback mode they work as-is; in sharded mode they'll need either a path-param redesign or a cross-shard probe.
+
+### Forward
+
+**R4-3b** next: `execute.rs` cutover (~6 sites; mix of catalog reads → `cluster()` and execution writes → `pool_for(execution_id)`).  Then R4-3c (`health.rs`) → R4-4 (cluster-wide list fan-out + the event_id-keyed deferrals) → R4-5 (kind validation with N=2 shards).
+
+### Phase F status
+
+| Round | Status |
+| :-- | :-- |
+| R1, R1.5, R2, R3a, R3a-2, R3b-1, R3b-2, R3b-3 | ✅ |
+| R4-1 (server v2.13.0 — pool layer) | ✅ |
+| R4-2 (server v2.14.0 — AppState wiring) | ✅ |
+| **R4-3a (server v2.15.0 — events.rs cutover)** | ✅ **shipped** |
+| R4-3b | ⏭ next: execute.rs cutover |
+| R4-3c | health.rs cutover |
+| R4-4 | cluster-wide list fan-out + event_id-keyed deferrals |
+| R4-5 | kind validation with N=2 shards |
+| R5 | cutover |
+
+Phase G (deferred): keychain-backed `noetl.shard_endpoint` table + `result_ref.credential_alias` extension.
+
+---
+
 ## 2026-06-07 (Phase F R4-2) — DbPoolMap wired into AppState (server v2.14.0)
 
 **Agent:** Claude (continuation of the same multi-day session)
