@@ -38,7 +38,7 @@ Ships as **dormant infrastructure** — when the new optional `shards` config is
 
 ### Note on the version bump (v2.14.1 → v3.0.0)
 
-semantic-release misparsed my commit body: the phrase `"no breaking change to wire shape"` matched its `BREAKING CHANGES` heuristic and triggered a major bump.  The actual shipped tag is `v3.0.0`; Cargo.toml says `2.10.0` (my PR's value; I had referenced a stale local view of the version).  A tiny follow-up patch will align Cargo.toml → v3.0.0 and serve as a process-note reminder to avoid the literal "no breaking change" phrasing in commit bodies (use "non-breaking" or rephrase).
+semantic-release misparsed my commit body: the phrase `"no breaking change to wire shape"` matched its `BREAKING CHANGES` heuristic and triggered a major bump.  The actual shipped tag is `v3.0.0`; Cargo.toml said `2.10.0` (my PR's value; I had referenced a stale local view of the version).  **Follow-up patch [noetl/gateway#22](https://github.com/noetl/gateway/pull/22) merged** and aligned Cargo.toml → v3.0.0 (commit `266ca8c`).  No new tag from the fix (chore commits don't trigger release-please).
 
 Lesson: future commit messages should NOT contain the literal token `BREAKING CHANGE` or `breaking change` anywhere, even with a negation — semantic-release's parser doesn't look at the negation.
 
