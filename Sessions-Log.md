@@ -14,6 +14,46 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-05 (evening) — EE-4 PR 1: extract noetl-events workspace crate
+
+**Agent:** Claude (continuation of same calendar-day session)
+**Repos touched:** `noetl/cli`, `noetl/ai-meta`, `noetl/ai-meta.wiki`
+
+### Headline
+
+First of three rounds on EE-4 (the cross-repo event-envelope reconciliation tracked as the umbrella's next concrete step after Phase D R3 closed).  Carves the shared event-envelope types out of `noetl-executor::events` into a new dependency-light `noetl-events` workspace crate so the noetl-server can eventually link the canonical wire shape directly rather than maintaining a hand-aligned `EventRequest` type that drifts every time a field is added.
+
+### What landed
+
+- [`noetl/cli#49`](https://github.com/noetl/cli/pull/49) — `feat(events): extract noetl-events workspace crate (EE-4 PR 1)`
+  - New `events/` workspace member carrying `noetl-events 0.1.0`.  Moves `ExecutorEvent` + `EventSink` + `EventEmitter` + `NoopSink` + every related test verbatim from `executor/src/events.rs` into `events/src/lib.rs`.  Crate-level docs describe the wire-format alignment with the Python `EventEmitRequest` shape.
+  - `executor/src/events.rs` becomes a 1-line `pub use noetl_events::{...}` re-export so every existing call site (cli's local-mode runner, noetl-worker via `pub use noetl_executor::events::ExecutorEvent`) keeps compiling and running unchanged.
+  - `executor/Cargo.toml` gains a path dep on `noetl-events`.  Workspace member list updated to include `events`.
+  - **No version bump, no crates.io publish** — self-contained workspace refactor.  6/6 `noetl-events` tests pass; 102/102 `noetl-executor` lib tests still pass; cli binary builds clean.
+  - The `noetl` bin itself bumped from v4.8.0 → v4.9.0 via the release-please commit on top of the merge.
+
+### EE-4 roadmap
+
+| Round | Repo | What |
+|---|---|---|
+| PR 1 (this) | `noetl/cli` | Extract crate + re-export, no publish |
+| PR 2 (next) | `noetl/cli` | `cargo publish noetl-events 0.1.0 + noetl-executor 0.4.0` |
+| PR 3 (after) | `noetl/server` | Replace hand-aligned `EventRequest` with thin wrapper around `noetl_events::ExecutorEvent` |
+
+PR 2 is intentionally split because crates.io publishes are irreversible — easier to review the *content* of the new crate in PR 1 than mixed with a publish-step PR.
+
+### Pointer bump
+
+- `ai-meta` repos/cli bumped to v4.9.0-1-gb1f43ba.
+
+### Next session pickup
+
+- **EE-4 PR 2** — publish `noetl-events 0.1.0` + `noetl-executor 0.4.0` to crates.io.  After landing, bump noetl-worker to the new noetl-executor 0.4 (the worker tracks ^0.3 today).
+- **EE-4 PR 3** — noetl-server adopts `noetl-events` as a direct dependency; replaces hand-aligned `EventRequest` with a thin wrapper around `ExecutorEvent` (or re-exports it).
+- **Phase F sharding** — design + cutover (next major phase after EE-4 closes).
+
+---
+
 ## 2026-06-05 (late afternoon) — Phase D R3 e2e fully closed — R3b iterators drained
 
 **Agent:** Claude (continuation of same calendar-day session)

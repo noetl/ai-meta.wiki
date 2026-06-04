@@ -247,7 +247,7 @@ Per the [issue-tracking convention](Issue-Tracking), file these against `noetl/s
 
 ## Next concrete steps
 
-1. **EE-4 envelope crate** — extract shared event types into `noetl-events` crate; worker + executor + server depend.  **Now the top-priority follow-up.**
+1. **EE-4 PR 2 — crates.io publish.**  PR 1 landed in [noetl/cli#49](https://github.com/noetl/cli/pull/49): `noetl-events` workspace crate extracted from `noetl-executor::events`, executor re-exports verbatim, no version bump.  PR 2 publishes `noetl-events 0.1.0` + bumps `noetl-executor` to 0.4.0 and re-publishes to crates.io.  After that lands, EE-4 PR 3 on noetl-server replaces the hand-aligned `EventRequest` with a thin wrapper around `noetl_events::ExecutorEvent`.
 2. **Phase D R3b-2 — worker iteration variable injection** (`noetl/worker`).  `build_iteration_command` puts `item` / `_index` / `_total` into the command's **render** context (for Jinja templating) but the Rust worker's Python execution sees `NameError: name 'item' is not defined`.  Worker needs to inject the iter context into Python globals before exec.
 3. **EE-4 envelope crate** — extract shared event types into `noetl-events` crate; worker + executor + server depend.  Still queued behind Phase D coverage.
 4. **Phase F sharding** — design + cutover (next major phase after Phase D coverage rounds finish).
