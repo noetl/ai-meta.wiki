@@ -14,6 +14,65 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-07 (Phase F R4-5) — Kind validation N=2 shards; **R4 complete**
+
+**Agent:** Claude (continuation of the same multi-day session)
+**Repos touched:** `noetl/ops`, `noetl/ai-meta`, `noetl/ai-meta.wiki`
+
+### Headline
+
+R4-5 of Phase F under [noetl/ai-meta#49](https://github.com/noetl/ai-meta/issues/49) shipped via [noetl/ops#160](https://github.com/noetl/ops/pull/160).  **R4 is complete** — the in-server `DbPoolMap` routing landed on noetl/server R4-1 → R4-4b (v2.13.0 → v2.19.0) now has a kind-validated end-to-end smoke test.
+
+### What landed
+
+`automation/development/validate-shard-routing-n2.sh` (~358 lines) — end-to-end script that:
+
+1. Sanity-checks kind cluster + postgres pod + noetl-server-rust deployment.
+2. Creates `noetl_shard_0`, `noetl_shard_1`, `noetl_cluster` databases on the existing postgres pod (idempotent `WHERE NOT EXISTS`).  Applies the noetl schema DDL to each via the already-mounted `schema_ddl.sql.norun`.
+3. Patches `noetl-server-rust` deployment with `NOETL_SHARDS` + `NOETL_CLUSTER_DSN` env vars (DSN shape per `ShardConnection::parse`: `host=...;port=...;user=...;password=...;database=...`).  Waits for rollout.
+4. Probes the R3b-1 endpoint to confirm server picked up `shard_count=2` — cheapest "did the env reach the process" check.
+5. Spawns N executions (default 10) via `POST /api/execute`, captures each `execution_id`.
+6. For each execution: predicts shard via R3b-1, queries each per-shard DB directly, asserts the event log landed on the predicted shard + no rows on the other shard.
+7. Re-runs `validate-shard-drift-guard.sh` (R3b-3) against the sharded server.
+8. Trap-EXIT cleanup reverts the deployment env-var patch on any exit path, restoring single-pool baseline.
+
+### Why three databases on one Postgres pod (not three pods)
+
+Goal: exercise the in-server routing code path (`ShardConnection` parse → `DbPoolMap::new` → `pool_for` → per-shard `PgPool` → distinct database), not process-level isolation between Postgres instances.  Three-database approach hits the same code with the same DSN parsing and the same per-pool isolation; the only difference vs per-pod Postgres is the underlying TCP host.
+
+Per-shard physical isolation across separate clusters / cloud providers is the **Phase G** work captured durably in [noetl/server wiki sharding-design § Phase G](https://github.com/noetl/server/wiki/sharding-design#phase-g--keychain-backed-shard-endpoints-deferred-decision).
+
+### R4 closes — full summary
+
+| Round | What landed |
+| :-- | :-- |
+| R4-1 (server v2.13.0) | `ShardConnection` + `ShardingConfig` + `DbPoolMap` N+1 pool layer |
+| R4-2 (server v2.14.0) | `AppState.pools` wiring + `new_legacy` shim |
+| R4-3a (server v2.15.0) | events.rs handler cutover |
+| R4-3b (server v2.16.0) | execute.rs handler cutover |
+| R4-3c (server v2.17.0) | health.rs handler cutover; `state.db` absent from src/ |
+| R4-4 (server v2.18.0) | `for_each_shard` + `find_first` helpers + event_id resolver |
+| R4-4b (server v2.19.0) | ExecutionService refactor + `list()` fan-out |
+| **R4-5 (ops PR #160)** | **Kind validation script** |
+
+Closes noetl/server#48 (R4 umbrella sub-issue).
+
+### Forward
+
+**R5** (production cutover) is the only remaining Phase F round — a separate ops decision after the kind validation passes against the user's live cluster.  Out of scope for the in-server work; tracked separately whenever the rollout window opens.
+
+**Phase G** (deferred): keychain-backed `noetl.shard_endpoint` table + `result_ref.credential_alias` extension.  Design + 5-round decomposition recorded in [noetl/server wiki sharding-design § Phase G](https://github.com/noetl/server/wiki/sharding-design#phase-g--keychain-backed-shard-endpoints-deferred-decision).
+
+### Phase F status
+
+| Round | Status |
+| :-- | :-- |
+| R1–R3 (design + gateway + drift-guard) | ✅ |
+| R4 (in-server sharding + kind validation) | ✅ **complete** |
+| R5 | ⏭ production cutover (separate ops decision) |
+
+---
+
 ## 2026-06-07 (Phase F R4-4b) — ExecutionService refactor + list fan-out (server v2.19.0)
 
 **Agent:** Claude (continuation of the same multi-day session)
