@@ -14,6 +14,50 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-07 (Phase F R4-2) — DbPoolMap wired into AppState (server v2.14.0)
+
+**Agent:** Claude (continuation of the same multi-day session)
+**Repos touched:** `noetl/server`, `noetl/ai-meta`, `noetl/ai-meta.wiki`
+
+### Headline
+
+R4-2 of Phase F under [noetl/ai-meta#49](https://github.com/noetl/ai-meta/issues/49) shipped via [noetl/server#50](https://github.com/noetl/server/pull/50) → server **v2.14.0**.  `DbPoolMap` is now an `AppState` field; handler call-sites are untouched (deliberate — R4-3 does the disciplined per-execution cutover).
+
+### What landed
+
+- **`AppState.pools: DbPoolMap`** alongside the existing `db: DbPool`.  Both fields stay populated; existing handlers keep reading `state.db` unchanged.
+- **`AppState::new` signature** gained a `pools` argument (called from `main.rs` after building the map).
+- **`AppState::new_legacy(db, config, nats)`** shim wraps an already-created pool in a single-pool `DbPoolMap` — for test / example code that doesn't have a `ShardingConfig`.
+- **`DbPoolMap::from_single_pool(pool)`** sync constructor lets the shim skip the async `DbPoolMap::new` path.
+- **`main.rs`** loads `ShardingConfig::from_env()`, builds the map (sharded when `NOETL_SHARDS` set, fallback otherwise), passes it into `AppState::new`.  Logs shard count + single-pool mode at startup.
+- **Doc example** in `src/lib.rs` updated to use `new_legacy` since the 3-arg `new` signature is gone.
+
+### Tests
+
+2 new tokio pool tests for `from_single_pool` (single-pool mode flag, all_shards cardinality, i64-extreme inputs don't panic). 20/20 R4 tests pass. Pre-existing parser failure unrelated.
+
+### Why the legacy `db` field stays in R4-2
+
+Rewriting ~70 call sites in one PR is reviewer-hostile.  R4-3 does the disciplined cutover: per-execution handlers (events, commands, executions, variables, internal/outbox) move to `state.pools.pool_for(execution_id)`; cluster-wide handlers move to `state.pools.cluster()` (equal to `state.db` in fallback mode but documents intent).  The `db` field drops after every reader migrates.
+
+### Forward
+
+**R4-3** next: per-execution handler cutover (~12 handler files).  Pre-survey enumerated the call sites by table family; the work is mechanical search-and-replace per family with one new test per migrated handler.
+
+### Phase F status
+
+| Round | Status |
+| :-- | :-- |
+| R1, R1.5, R2, R3a, R3a-2, R3b-1, R3b-2, R3b-3 | ✅ |
+| R4-1 (server v2.13.0 — pool layer) | ✅ |
+| **R4-2 (server v2.14.0 — AppState wiring)** | ✅ **shipped** |
+| R4-3 | ⏭ next: per-execution handler cutover |
+| R4-4 | cluster-wide list fan-out |
+| R4-5 | kind validation with N=2 shards |
+| R5 | cutover |
+
+---
+
 ## 2026-06-07 (Phase F R4-1) — Per-shard DB pool layer (server v2.13.0)
 
 **Agent:** Claude (continuation of the same multi-day session)
