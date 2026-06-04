@@ -14,6 +14,53 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-07 (Phase F R4-4b) — ExecutionService refactor + list fan-out (server v2.19.0)
+
+**Agent:** Claude (continuation of the same multi-day session)
+**Repos touched:** `noetl/server`, `noetl/ai-meta`, `noetl/ai-meta.wiki`
+
+### Headline
+
+R4-4b of Phase F under [noetl/ai-meta#49](https://github.com/noetl/ai-meta/issues/49) shipped via [noetl/server#55](https://github.com/noetl/server/pull/55) → server **v2.19.0**.  Refactors `ExecutionService` to hold a `DbPoolMap` instead of a single `DbPool`; rewrites `list()` as a per-shard fan-out with cluster-master catalog stitching.  **R4-3 + R4-4 + R4-4b together complete the in-server migration to `DbPoolMap`.**
+
+### What landed
+
+- **`ExecutionService::new(pools: DbPoolMap, snowflake)`** (was `(db: DbPool, ...)`).
+- New **`ExecutionService::new_legacy(db, snowflake)`** shim wraps a single pool via `DbPoolMap::from_single_pool` for test / example callers without a pool map in scope.
+- **9 per-execution sites → `pool_for(execution_id)`** across `get`, `get_status`, `cancel`, `is_cancelled`, `finalize`.
+- **1 cluster-wide site → `pools.cluster()`** (catalog path lookup inside `get()`).
+- **`list()` rewritten as fan-out**:
+  1. Per-shard `for_each_shard`: `execution_stats` CTE filtered by `catalog_id` + `status` (no catalog JOIN); each shard returns up to `(limit + offset)` rows.
+  2. Merge per-shard rows; sort by `started_at DESC`.
+  3. Single cluster query for catalog paths: `SELECT catalog_id, path FROM noetl.catalog WHERE catalog_id = ANY($1)`.
+  4. Stitch paths in; apply path-LIKE filter post-merge (case-insensitive substring in Rust).
+  5. `skip(offset)` + `take(limit)`.
+- **main.rs wiring**: `ExecutionService::new` receives `state.pools.clone()`.
+
+Path filter quirk documented inline: when `path` is set the effective row count after the post-merge filter can be smaller than `limit`.  Future R4-5+ optimisation could push the filter into the cluster lookup as a pre-filter.
+
+### Tests
+
+`cargo build` clean; 250/251 full suite passes (one pre-existing parser failure unrelated, carried over from R3b-1).  No new dedicated unit tests for the fan-out path — R4-4's `for_each_shard` tests + the routing-math pins guard correctness at the helper layer; end-to-end behaviour validates against live multi-shard Postgres in R4-5.
+
+### Forward
+
+**R4-5** is the final R4 round: noetl/ops manifest split spinning up 2 `noetl-postgres-shard` pods + 1 `noetl-postgres-cluster` pod, `NOETL_SHARDS` + `NOETL_CLUSTER_DSN` env wired into the noetl-server-rust deployment, end-to-end smoke script spawning ~10 executions and asserting each lands on the expected shard per `shard_for`, plus a re-run of the R3b drift-guard against the sharded server.
+
+### Phase F status
+
+| Round | Status |
+| :-- | :-- |
+| R1–R3 (design + gateway + drift-guard) | ✅ |
+| R4-1 (v2.13.0) → R4-2 (v2.14.0) → R4-3 (v2.15.0 + v2.16.0 + v2.17.0) → R4-4 (v2.18.0) | ✅ |
+| **R4-4b (v2.19.0 — ExecutionService + list fan-out)** | ✅ **shipped** |
+| R4-5 | ⏭ next: kind validation N=2 shards |
+| R5 | cutover |
+
+In-server migration to `DbPoolMap` complete.  Phase G (deferred): keychain-backed shard endpoints.
+
+---
+
 ## 2026-06-07 (Phase F R4-4) — Cross-shard fan-out + event_id resolver (server v2.18.0)
 
 **Agent:** Claude (continuation of the same multi-day session)
