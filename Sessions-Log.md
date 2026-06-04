@@ -14,6 +14,66 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-05 (late afternoon) — Phase D R3 e2e fully closed — R3b iterators drained
+
+**Agent:** Claude (continuation of same calendar-day session)
+**Repos touched:** `noetl/server`, `noetl/ai-meta`, `noetl/ai-meta.wiki`
+
+### Headline
+
+R3b iterator path drains end-to-end on the Rust server.  All four Phase D R3 fixtures now reach `playbook.completed` cleanly: R2 linear baseline + R3a conditional (both branches) + R3b iterator (3 iterations) + R3c parallel.  Phase D engine port is materially feature-complete with full e2e validation on kind.
+
+### What landed
+
+- [`noetl/server#37`](https://github.com/noetl/server/pull/37) → v2.8.3 — `fix(orchestrator): R3b iterator end-to-end — args injection + state reconstruction`
+  - **Fix 1** (`engine/commands.rs::build_iteration_command`): iterator vars (`item_var`, `_index`, `_total`) now inject into `tool.config.args` after `build_tool_from_definition` runs.  The worker's Python tool exposes `args` keys as Python globals via `globals().update(args)`; previously the iteration vars went only into the *render* context (Jinja templating), so a `step.loop` over `items: [1,2,3]` with a Python tool referencing `item` raised `NameError: name 'item' is not defined`.
+  - **Fix 2** (`engine/state.rs` step.enter handler): now reads `iterations_expected` from `event.result.context.iterations_expected` (the canonical storage shape after `trigger_orchestrator` wraps `EventToEmit.context` in the constraint-compliant `{status, context}` envelope per noetl/server#29), in addition to the original `event.context.iterations_expected` fallback.  Without this, `iterations_expected` was never set in state → `command.completed` for each iteration fell into the "plain step" else-branch and marked the step Completed on the FIRST iteration → orchestrator emitted `playbook.completed` after only 1 of 3 iterations.
+  - New reproducer unit test (`test_iterator_partial_with_worker_step_exit_does_not_complete`) simulates the exact kind-val event sequence; 32/32 engine tests pass.
+
+### The diagnosis chain
+
+1. Built the R3b-2 args-injection fix (Fix 1).  Rebuilt + redeployed.
+2. Podman machine crashed during validation; restarted machine + kind cluster.
+3. Re-ran R3b kind-val: `playbook.completed` fired BUT after only 1 iteration.
+4. Inspected event log: 3 iteration commands published, each ran correctly (no `NameError` — Fix 1 worked), but `playbook.completed` fired right after the FIRST iteration's `command.completed`.
+5. Checked the row data for the orchestrator's step.enter event — `iterations_expected` was in `result.context`, NOT in the event row's `context` column (because `trigger_orchestrator` wraps via the constraint envelope).
+6. Wrote a unit test simulating the exact event sequence with the production storage shape.  Test passed — but only because it used `event.context`.
+7. Found the bug: my apply_event step.enter handler reads `event.context.iterations_expected`, but production stores it at `event.result.context.iterations_expected`.
+8. Fixed handler to try both paths; re-ran kind-val; all 3 iterations complete before terminal event.
+
+### Kind validation (end-to-end, both worker pools running)
+
+| Fixture | Result |
+|---|---|
+| `tests/fixtures/r2_two_step` (R2 baseline) | ✅ `playbook.completed` |
+| `tests/fixtures/r3a_conditional` (skip_middle=false) | ✅ `playbook.completed` |
+| `tests/fixtures/r3a_conditional` (skip_middle=true) | ✅ `step.skipped(middle) → playbook.completed` |
+| `tests/fixtures/r3b_iterator` (3 iterations) | ✅ 3 × `command.completed(looped) → playbook.completed` |
+| `tests/fixtures/r3c_parallel` | ✅ `playbook.completed` |
+
+**Phase D R3 e2e closes here.**
+
+### Pointer bump
+
+- `ai-meta` repos/server bumped to v2.8.3 (`a574605`).
+
+### Phase D status
+
+| Round | Code | Kind E2E |
+|---|---|---|
+| R1 (template resolution) | ✅ (shipped in Phase B) | ✅ |
+| R2 (orchestrator wired into event ingest, [#31](https://github.com/noetl/server/pull/31)) | ✅ v2.5.0 | ✅ |
+| R3a (`step.when` enable guard, [#32](https://github.com/noetl/server/pull/32) + [#36](https://github.com/noetl/server/pull/36)) | ✅ v2.6.0 + v2.8.2 | ✅ |
+| R3b (`step.loop` iterator fan-out, [#33](https://github.com/noetl/server/pull/33) + [#37](https://github.com/noetl/server/pull/37)) | ✅ v2.7.0 + v2.8.3 | ✅ |
+| R3c (parallel branches, [#34](https://github.com/noetl/server/pull/34)) | ✅ v2.8.0 | ✅ |
+
+### Next session pickup
+
+- **EE-4 envelope crate** — extract shared event types into `noetl-events` crate; worker + executor + server depend.  Now the top-priority follow-up.
+- **Phase F sharding** — design + cutover.
+
+---
+
 ## 2026-06-05 (midday) — #53 closes + Phase D R3 e2e gap eliminated
 
 **Agent:** Claude (continuation of same calendar-day session)
