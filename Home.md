@@ -1,15 +1,15 @@
 # NoETL Ecosystem Dashboard
 
-**Last refreshed:** 2026-06-02 (Claude session — architecture pivot: rest of migration goes via system playbooks; #30, #45 closed; #46 promoted to primary umbrella)
+**Last refreshed:** 2026-06-04 (Claude session — Rust-only e2e complete: control_flow_workbook runs end-to-end on the Rust stack; legacy Python deployments retired from kind)
 **Refresh cadence:** every session that lands meaningful cross-repo work (per `agents/rules/wiki-maintenance.md` Rule 0a)
 
-> **2026-06-02 architectural decision.** The remaining Python
-> runtime services (outbox publisher, projector) migrate via
-> **compilable + pluggable system playbooks** on the system worker
-> pool — not via new compiled Rust binaries.  See
-> [Umbrella: System Pool Design (primary migration umbrella)](Umbrella-System-Pool-Design)
-> for the full plan.  Closed: [#30 Appendix H](https://github.com/noetl/ai-meta/issues/30)
-> and [#45 Python services → Rust](https://github.com/noetl/ai-meta/issues/45).
+> **Standing direction (2026-06-04).** Per [memory entry][m-rust-only],
+> Python tiers are deprioritized.  Forward Rust-only e2e work
+> is tracked under [#54][i54] (Phase F R5).  Python pieces stay
+> deployable for backwards-compat on GKE but are NOT a target
+> for new feature work.
+
+[m-rust-only]: https://github.com/noetl/ai-meta/blob/main/memory/inbox/2026/06/20260605-005607-standing-direction-rust-only-focus-ignore-python-tasks.md
 
 Single pane of glass for the NoETL platform.  Every active umbrella,
 every submodule, every release lands here so a single page shows
@@ -26,63 +26,54 @@ what's in flight, what shipped, what's next.
 
 ## Active umbrellas
 
-Five open umbrellas in the [`ai-task` queue][ai-task].  Each has a
+Three open umbrellas in the [`ai-task` queue][ai-task].  Each has a
 dedicated page below with status, sub-tasks, related PRs, and
 session decisions.
 
-> **Two primary umbrellas — interlocked.**  [#49][i49] (Rust
-> server port) provides the API endpoints [#46][i46] (system pool
-> playbooks) consumes.  Phase C of #49 (internal endpoints)
-> unblocks Phase 2 of #46.
-
 | # | Opened | Last update | Umbrella | Status | Wiki page |
 |---|---|---|---|---|---|
-| **[#49][i49]** | 2026-06-02 | 2026-06-02 | **Rust server FastAPI parity port — primary** | Phase C ✅ kind-validated on **both** Python (v4.10.1) AND Rust (v2.1.1 + #14 axum 0.8 fix); identical 11/11 pass.  Phases A/B/D/E/F remain — Phase D (orchestrator engine port) is the multi-week piece next | [Umbrella: Rust Server Port](Umbrella-Rust-Server-Port) |
-| **[#46][i46]** | 2026-06-02 | 2026-06-02 | **System worker pool + system playbooks — primary** | Phase 1 + Phase 2.a complete (routing, deployment env, playbook YAML, internal API).  Tiny `system/outbox_publisher.yaml` auth-block follow-up is the last gate to end-to-end outbox publishing; then Phase 2.b (projector) and Phase 3 (more playbooks) | [Umbrella: System Pool Design](Umbrella-System-Pool-Design) |
+| **[#54][i54]** | 2026-06-04 | **2026-06-04** | **Phase F R5 — regression + e2e validation (Rust-only)** | Tier 1 (cargo unit) ✅; Tier 3 (kind validation rigs) ✅; Tier 4 (e2e playbooks): 7 fixtures clean end-to-end on Rust-only stack — hello_world, r3a, r3b, r3c, test/loop, test/simple_loop, **control_flow_workbook**.  Six interlocking server-side gaps (#55–#60) + two noetl-tools fixes (#15, #16) + worker dep bump shipped this iteration.  Tier 2 (Python pytest) dropped from R5 scope.  Production cutover (R5 closeout) remains a separate ops decision. | [Umbrella: Rust Server Port](Umbrella-Rust-Server-Port) (R5 follow-ups tracked there) |
+| **[#49][i49]** | 2026-06-02 | **2026-06-04** | **Rust server FastAPI parity port — primary** | v2.19.4 deployed.  Phase A (reads) + Phase B (writes) + Phase C (internal endpoints) + Phase D (orchestrator engine) + Phase E (SSE) + Phase F (sharding) all shipped.  v10 playbook compatibility complete on the Rust path: workload + input alias + pipeline shape + failure termination + workbook resolution + orchestrator template context. | [Umbrella: Rust Server Port](Umbrella-Rust-Server-Port) |
 | [#43][i43] | 2026-06-02 | 2026-06-02 | R-3 Phase C-2: container tool kind callback for K8s Job dispatch | In flight (design) | [Umbrella: Container Tool Callback](Umbrella-Container-Tool-Callback) |
-| ~~[#47][i47]~~ + ~~[#48][i48]~~ | 2026-06-02 | 2026-06-02 | ~~Rust Worker Parity Gaps umbrella~~ | ✅ **closed** — #47 (task_sequence routing) via noetl/noetl#662 (v4.12.0); #48 (alias resolution) via noetl/worker#40 (v5.10.0).  Regression baseline 17/53 → ~52/53. | [Umbrella: Rust Worker Parity Gaps](Umbrella-Rust-Worker-Parity-Gaps) |
 
+[i43]: https://github.com/noetl/ai-meta/issues/43
 [i49]: https://github.com/noetl/ai-meta/issues/49
+[i54]: https://github.com/noetl/ai-meta/issues/54
 
 ### Recently closed (last 7 days)
 
 | # | Closed | Title |
 |---|---|---|
-| [#45](https://github.com/noetl/ai-meta/issues/45) | **2026-06-02** | Replace remaining Python runtime components with Rust (server, outbox-publisher, projector) — superseded by #46 |
-| [#30](https://github.com/noetl/ai-meta/issues/30) | **2026-06-02** | Execute Appendix H — phased Rust migration of runtime hot path; R-1/R-2/R-3 work landed, R-4 superseded |
-| [#44](https://github.com/noetl/ai-meta/issues/44) | 2026-06-02 | noetl/worker release: publish multi-arch (amd64 + arm64) container image |
-| [#42](https://github.com/noetl/ai-meta/issues/42) | 2026-06-02 | R-3 Phase C-1: agent tool kind — design + unblock the Rust-side execution path |
-| [#41](https://github.com/noetl/ai-meta/issues/41) | 2026-06-02 | R-3 Phase B-4: KEDA dual-scaling — add ScaledObject for the Rust worker pool |
-| [#40](https://github.com/noetl/ai-meta/issues/40) | 2026-06-02 | R-3 Phase B-3: noetl/worker — bump noetl-tools to ^2.16 |
-| [#39](https://github.com/noetl/ai-meta/issues/39) | 2026-06-02 | R-3 Phase B-2: add 'mcp' tool kind to noetl-tools |
-| [#38](https://github.com/noetl/ai-meta/issues/38) | 2026-06-02 | R-3 Phase B-1: add 'nats' tool kind to noetl-tools |
-| [#37](https://github.com/noetl/ai-meta/issues/37) | 2026-06-01 | Status endpoint reports completed=False for ~30s (projection lag) |
-| [#36](https://github.com/noetl/ai-meta/issues/36) | 2026-06-01 | Server batch projector chokes on inline mixed-type rows |
+| [#60](https://github.com/noetl/ai-meta/issues/60) | **2026-06-04** | Rust orchestrator template context doesn't expose step data for next.arcs / step.when |
+| [#59](https://github.com/noetl/ai-meta/issues/59) | **2026-06-04** | Rust orchestrator doesn't resolve tool.kind:workbook references to inline actions |
+| [#58](https://github.com/noetl/ai-meta/issues/58) | **2026-06-04** | Rust orchestrator doesn't emit playbook.failed on command.failed — executions stall |
+| [#57](https://github.com/noetl/ai-meta/issues/57) | **2026-06-04** | Rust server rejects flat (name-as-field) pipeline shape in v10 playbook YAML |
+| [#56](https://github.com/noetl/ai-meta/issues/56) | **2026-06-04** | Canonical v10 playbook workload + input alias unrecognized on Rust stack |
+| [#55](https://github.com/noetl/ai-meta/issues/55) | **2026-06-04** | Rust server EventEmitRequest.execution_id wire-type drift blocks worker traffic |
+| [#53](https://github.com/noetl/ai-meta/issues/53) | 2026-06-04 | Rust worker → Rust server e2e compatibility (Phase D R3b/R3c terminal completion gap) |
+| [#52](https://github.com/noetl/ai-meta/issues/52) | 2026-06-03 | noetl-tools: add js_consume operation to nats tool kind |
+| [#51](https://github.com/noetl/ai-meta/issues/51) | 2026-06-03 | Fix system/outbox_publisher.yaml auth block to use AuthResolver pattern |
+| [#50](https://github.com/noetl/ai-meta/issues/50) | 2026-06-03 | Phase 2.a — system/outbox_publisher playbook + routing + auth wiring |
 
 [ai-task]: https://github.com/noetl/ai-meta/issues?q=is%3Aissue+is%3Aopen+label%3Aai-task
-[i30]: https://github.com/noetl/ai-meta/issues/30
-[i43]: https://github.com/noetl/ai-meta/issues/43
-[i45]: https://github.com/noetl/ai-meta/issues/45
-[i46]: https://github.com/noetl/ai-meta/issues/46
-[i47]: https://github.com/noetl/ai-meta/issues/47
-[i48]: https://github.com/noetl/ai-meta/issues/48
 
 ## Ecosystem map
 
 See the [Repo Map](Repo-Map) page for the full submodule inventory.
-Quick view of the production repos and their current versions:
+Quick view of the production repos and their current versions
+(2026-06-04):
 
-| Repo | Role | Version | Last commit | Recent |
-|---|---|---|---|---|
-| [`noetl/noetl`][r-noetl] | Python control plane + DSL | v4.8.0 | 2026-06-01 | KEDA multi-trigger landed via [#657](https://github.com/noetl/noetl/pull/657) |
-| [`noetl/server`][r-server] | Rust control plane (early skeleton) | v2.0.1 | 2026-05-31 | Receives put_result from Rust worker |
-| [`noetl/worker`][r-worker] | Rust NATS pull worker | **v5.9.0** | 2026-06-01 | Multi-arch image (amd64 + arm64 native) via [#39](https://github.com/noetl/worker/pull/39) |
-| [`noetl/tools`][r-tools] | Shared tool registry crate | v2.16.0 | 2026-06-02 | 14 tool kinds; NATS MCP dispatch |
-| [`noetl/cli`][r-cli] | Rust CLI + local-mode runner | v4.8.0 | 2026-06-02 | Includes `noetl-executor` crate |
-| [`noetl/gateway`][r-gateway] | Gatekeeper — auth + SSE | v2.14.1 | 2026-05-29 | Runtime contract Auth0 |
-| [`noetl/ops`][r-ops] | Helm + manifests | (untagged) | 2026-06-01 | Routing flag flipped via [#138](https://github.com/noetl/ops/pull/138) |
-| [`noetl/docs`][r-docs] | Docusaurus site | (untagged) | 2026-06-02 | ADR for system pool landed via [#176](https://github.com/noetl/docs/pull/176) |
-| [`noetl/travel`][r-travel] | Reference SPA (domain-fork example) | (untagged) | 2026-05-28 | Production |
+| Repo | Role | Version | Recent |
+|---|---|---|---|
+| [`noetl/server`][r-server] | Rust control plane | **v2.19.4** | v10 playbook compatibility complete; orchestrator template context + call.done capture (#67); workbook resolution + pipeline shape + failure termination (#61, #63, #65); EE-5 lax decode + workload + input alias (#57, #59) |
+| [`noetl/worker`][r-worker] | Rust NATS pull worker | **v5.11.0** | noetl-tools bumped 2.16 → 2.18 (#42) — picks up PythonTool result capture + TaskSequenceTool |
+| [`noetl/tools`][r-tools] | Shared tool registry crate | **v2.18.0** | TaskSequenceTool (#18); PythonTool result-global capture via sentinel marker (#17) |
+| [`noetl/cli`][r-cli] | Rust CLI + local-mode runner | v4.9.0 | Includes `noetl-executor` 0.4.0 crate |
+| [`noetl/gateway`][r-gateway] | Gatekeeper — auth + SSE | **v3.2.0** | Phase F R3b-2 shard-info twin endpoint |
+| [`noetl/noetl`][r-noetl] | Python control plane (legacy; retained for back-compat) | v4.12.1 | Deprioritized per [Rust-only direction][m-rust-only]; pytest debt at [noetl/noetl#663](https://github.com/noetl/noetl/issues/663) parked |
+| [`noetl/ops`][r-ops] | Helm + manifests | (untagged) | Phase F R4-5 kind validation script for N=2 shards |
+| [`noetl/docs`][r-docs] | Docusaurus site | (untagged) | ADR Implementation-status block |
+| [`noetl/travel`][r-travel] | Reference SPA (domain-fork example) | (untagged) | Production |
 
 [r-noetl]: https://github.com/noetl/noetl
 [r-server]: https://github.com/noetl/server
@@ -96,127 +87,121 @@ Quick view of the production repos and their current versions:
 
 ## Architecture at a glance
 
-### Today
+### Today — kind cluster is fully Rust
+
+The 2026-06-04 session retired all Python deployments + their
+services + configmaps from the kind cluster (per the user
+directive "delete all legacy stuff").  Local validation runs
+against the Rust topology by default:
 
 ```
               ┌──────────────────┐
-              │  Gateway         │  noetl/gateway  v2.14.1
-              │  (Rust)          │  auth · SSE · subscriptions
+              │  Gateway         │  noetl/gateway  v3.2.0
+              │  (Rust)          │  auth · SSE · subscriptions · shard routing
               └────────┬─────────┘
                        │ HTTPS
-              ┌────────▼─────────────────────────────────────┐
-              │  noetl-server (Python v4.10.1 + Rust v2.1.1) │
-              │  catalog · execute · events · /api/internal  │
-              │  [✅ /api/internal/* on both servers]        │
-              └────────┬─────────────────────────────────────┘
+              ┌────────▼──────────────────────────────┐
+              │  noetl-server-rust  (v2.19.4)         │
+              │  catalog · execute · events ·         │
+              │  /api/internal · DbPoolMap sharding   │
+              │  orchestrator engine · SSE            │
+              │  workbook resolution · pipeline parse │
+              └────────┬──────────────────────────────┘
                        │
-        ┌──────────────┼──────────────────┐
-        │              │                  │
-        ▼              ▼                  ▼
-  ┌──────────┐  ┌────────────┐    ┌────────────┐
-  │ outbox-  │  │ projector  │    │ NATS       │
-  │ publisher│  │ (Python)   │    │ JetStream  │
-  │ (Python) │  │            │    │ NOETL_*    │
-  │ ↓ to-be- │  │ ↓ to-be-   │    └─────┬──────┘
-  │ retired  │  │ retired    │          │
-  └──────────┘  └────────────┘          │
-                                        │
-                  ┌─────────────────────┼─────────────────────┐
-                  ▼                     ▼                     ▼
-            ┌──────────┐          ┌──────────┐         ┌──────────────────┐
-            │ Python   │          │ Rust     │         │ worker-system-   │
-            │ worker   │          │ worker   │         │ pool (Rust ✅)   │
-            │ pool     │          │ pool     │         │ + NOETL_INTERNAL │
-            │          │          │ v5.9.0   │         │   _API_TOKEN env │
-            └──────────┘          └──────────┘         └──────────────────┘
-              agent kind            shared kinds          system_* kinds
-              consumer:             consumer:             consumer:
-              noetl_worker_pool     ..._pool_shared       ..._pool_system
-              filter:               filter:               filter:
-              (legacy)              noetl.commands.       noetl.commands.
-                                    shared.>              system.>
-
-[Status legend: ✅ = shipped + kind-validated; ↓ = to-be-retired by
- system playbook taking over its function]
+              ┌────────▼─────────┐
+              │   NATS JetStream │  NOETL_COMMANDS stream
+              │   + Postgres     │  noetl.event + noetl.command
+              └────────┬─────────┘
+                       │
+        ┌──────────────┴──────────────┐
+        ▼                             ▼
+  ┌──────────────────┐         ┌──────────────────┐
+  │ noetl-worker-    │         │ worker-system-   │
+  │ rust v5.11.0     │         │ pool             │
+  │ (shared pool)    │         │ (Rust, runs      │
+  │                  │         │  system          │
+  │ noetl-tools      │         │  playbooks)      │
+  │ v2.18.0:         │         │                  │
+  │ python · shell · │         │ Consumer:        │
+  │ http · postgres  │         │  ..._pool_system │
+  │ duckdb · rhai ·  │         │ Filter:          │
+  │ task_sequence ·  │         │  noetl.commands. │
+  │ playbook · noop  │         │  system.>        │
+  └──────────────────┘         └──────────────────┘
+   Consumer:                     [Outbox publisher +
+    ..._pool_shared               projector migrated
+   Filter:                        to system playbooks
+    noetl.commands.               via Phase 2.a]
+    shared.>
 ```
 
-**What's live on kind right now (2026-06-02 end of session):**
+**Retired this session (2026-06-04):** `noetl-server` (Python
+deploy), `noetl-worker` (Python deploy), `noetl-outbox-publisher`
+(Python deploy), `noetl-projector` (Python statefulset), and
+the `noetl`/`noetl-ext`/`noetl-projector`/`noetl-worker-metrics`
+services + 4 legacy configmaps + `noetl-worker` SA.  The kind
+cluster is the regression-test topology for Rust-only e2e.
 
-- `noetl-server` (Python v4.10.1 + Rust v2.1.1 unit-tested) — `/api/internal/*` endpoints; kind-validated on Python.
-- `worker-system-pool` deployed + idle on `noetl.commands.system.>` consumer; bearer token mounted from K8s Secret.
-- `system/outbox_publisher.yaml` registered in the catalog (after [noetl/ops#142](https://github.com/noetl/ops/pull/142) merged).
-- `outbox-publisher` (Python) + `projector` (Python) **still running** — handover happens once Phase 2.a.2 server routing lands.
+[Status legend: ✅ = shipped + kind-validated]
 
-Per-pool NATS routing scheme details: [noetl/ai-meta#42][i42]
-(merged 2026-06-01).
+### v10 playbook compatibility on Rust (closed loop)
 
-[i42]: https://github.com/noetl/ai-meta/issues/42
-
-### Two primary umbrellas interlock
+Six interlocking gaps fixed in one iteration brought
+`control_flow_workbook` end-to-end on the Rust-only stack —
+exercising the complete v10 control-flow surface:
 
 ```
-   ┌──────────────────────┐          ┌──────────────────────────┐
-   │  noetl/ai-meta #49   │          │   noetl/ai-meta #46      │
-   │  Rust server port    │          │   System pool playbooks  │
-   │                      │          │                          │
-   │  Phase A: reads      │          │                          │
-   │  Phase B: writes     │          │                          │
-   │  Phase C: internal   ├─────────►│  Phase 2:                │
-   │   endpoints          │ unblocks │   system/outbox_publisher│
-   │                      │          │   system/projector       │
-   │  Phase D: engine     │          │                          │
-   │  Phase E: SSE etc    │          │  Phase 1.b: deployment   │
-   │  Phase F: shards     │          │                          │
-   │                      │          │  retires Python pods:    │
-   │  (Phase C lands on   │          │   - noetl-outbox-        │
-   │   both Python+Rust   │          │     publisher            │
-   │   in parallel)       │          │   - noetl-projector      │
-   └──────────┬───────────┘          └──────────┬───────────────┘
-              │                                 │
-              │ produces                        │ consumes
-              ▼                                 ▼
-   ┌──────────────────────────────────────────────────────────────┐
-   │ HTTP API surface (server is the data gatekeeper)             │
-   │                                                              │
-   │  POST /api/internal/outbox/claim                             │
-   │  POST /api/internal/outbox/mark-published                    │
-   │  POST /api/internal/outbox/mark-failed                       │
-   │  GET  /api/internal/outbox/pending-count                     │
-   │  POST /api/internal/events/project                           │
-   └──────────────────────────────────────────────────────────────┘
+playbook YAML  ──►  noetl-server-rust orchestrator                 noetl-worker-rust
+                                                                   + noetl-tools v2.18
+─────────────────  ──────────────────────────────────────────────  ──────────────────
+workload: {...}   ► #56 workload + input alias decode               PythonTool wrapper
+tool.kind: python ► (existing dispatch)                             globals().update(args)
+tool.kind:                                                          ► #17 capture
+  workbook        ► #59 parser substitutes inline action            `result = {...}`
+                                                                    global → data
+tool: [{...}]     ► #57 ToolDefinition::Pipeline accepts both       ► #18 TaskSequenceTool
+  (pipeline)        flat (name-as-field) + nested (label-as-key)     runtime
+                                                                    
+{{ step.field }}  ► #60 build_context exposes step data at top
+  in next.arcs      level (not just steps.<name>); apply_event
+                    captures call.done before command.completed
+                    overwrites
+                    
+command.failed    ► #58 trigger_orchestrator on command.failed
+                    + dedicated short-circuit in process_in_progress
+                    emits playbook.failed terminal
+                    
+worker → server   ► #55 EventEmitRequest accepts i64 wire shape
+  event emission    (was rejecting integer execution_id)
 ```
 
-Phase C of #49 is the **single PR that unblocks both umbrellas' next phases**.  Lands on both Python (`noetl/noetl`) and Rust (`noetl/server`) — system playbooks call HTTP, not DB, so they don't care which server is responding.
+Validated end-to-end:
+
+```
+noetl exec tests/fixtures/playbooks/control_flow_workbook
+→ playbook_started
+→ start (python)
+→ eval_flag (workbook→python; is_hot=true captured via marker)
+→ hot_path (next.arc when="{{ eval_flag.is_hot == true }}" matched)
+→ parallel hot_task_a + hot_task_b
+→ playbook.completed ✅
+```
 
 ### Long-term Python trajectory
 
-```
-TODAY (2026-06-02):           AFTER #46 PHASE 2:           LONG TERM:
+Per the Rust-only direction, Python pieces stay only as:
 
-PYTHON:                       PYTHON:                       PYTHON:
-  noetl-server (FastAPI)        noetl-server                   (none in platform)
-  noetl-worker (Py pool)        noetl-worker (Py pool)
-  noetl-outbox-publisher        ❌ retired                     Python lives INSIDE
-  noetl-projector               ❌ retired                     containers dispatched
-  Python tool impls             Python tool impls              by the container tool
-  DSL parser (Python)           DSL parser (Python)            kind (#43):
-                                                                 - Agent container
-RUST:                         RUST:                              - Tenant containers
-  noetl-worker (user pool)      noetl-worker (user pool)
-  noetl/server (skeleton)       noetl/server (Phase C done)    Each container is a
-  noetl/cli                     noetl/cli                      one-shot K8s Job;
-  noetl/tools                   noetl/tools                    exits when done.
-  noetl/executor                noetl/executor
-                                noetl-worker-system-pool      Platform runtime is
-                                (Rust, runs system playbooks) 100% Rust; Python is
-                                                              a container payload.
-```
+1. **Container payloads** — runtime stays Rust; user code that
+   wants Python ships in a container dispatched by the
+   container tool kind (#43, in design).
+2. **Back-compat GKE deployments** — existing Python pods on the
+   production cluster aren't removed (yet) since GKE traffic
+   still uses them; no new feature work goes there.
 
-Python becomes an implementation detail of containers NoETL dispatches — not a platform runtime requirement.  Same shape as Kubernetes: the orchestrator doesn't care what's inside the container.
-
-**In-flight migration tracking:**
-- Compiled-core Rust port: [Umbrella: Rust Server Port](Umbrella-Rust-Server-Port) (#49)
-- Plug-in ring system playbooks: [Umbrella: System Pool Design](Umbrella-System-Pool-Design) (#46)
+The kind cluster is the canary for the Rust-only topology.
+When the operator runs the validation rigs end-to-end against
+their live cluster, R5 cutover decision will move the
+production topology to match.
 
 ## Sessions log
 
@@ -225,39 +210,25 @@ Chronological notes on what each session accomplished — see
 
 **Most recent (top of log):**
 
-- **2026-06-02 (afternoon)** — *Architecture pivot: rest of
-  migration moves to system playbooks*.  Closed
-  [#30](https://github.com/noetl/ai-meta/issues/30) (Appendix H
-  worker migration: R-1/R-2/R-3 done, R-4 superseded) and
-  [#45](https://github.com/noetl/ai-meta/issues/45) (compiled
-  Rust rewrite plan dropped).  Promoted
-  [#46](https://github.com/noetl/ai-meta/issues/46) to primary
-  migration umbrella with expanded scope.  ADR revised (v2) on
-  docs site — publisher + projector reclassified from compiled
-  core → plug-in ring.
-  [Session details](Sessions-Log#2026-06-02-afternoon--architecture-pivot-system-playbooks)
-- **2026-06-02 (morning)** — *Rust worker v5.9.0 validation +
-  system pool ADR (v1)*.  Republished v5.9.0 as native multi-
-  arch; per-pool NATS routing proven end-to-end on kind (468
-  commands through `noetl_worker_pool_shared`); master
-  regression run surfaced two Rust-worker parity gaps; system-
-  pool ADR landed via [noetl/docs#176](https://github.com/noetl/docs/pull/176);
-  ai-meta wiki initialised as ecosystem dashboard.  Filed:
-  [#45](https://github.com/noetl/ai-meta/issues/45),
-  [#46](https://github.com/noetl/ai-meta/issues/46),
-  [#47](https://github.com/noetl/ai-meta/issues/47),
-  [#48](https://github.com/noetl/ai-meta/issues/48).
-  [Session details](Sessions-Log#2026-06-02--rust-worker-v590-validation--system-pool-adr)
-- **2026-06-01** — *PR-5 routing flag cutover + multi-arch umbrella*.
-  `NOETL_COMMAND_ROUTING_ENABLED=true` merged on ops via
-  [noetl/ops#138](https://github.com/noetl/ops/pull/138).  Filed
-  [#44](https://github.com/noetl/ai-meta/issues/44).
-- **2026-05-31** — *Tools v2.16.0 + NATS MCP dispatch*.
-  `noetl/tools` v2.16.0; `noetl/server` v2.0.1 with event envelope
-  EE-3.
-- **2026-05-30** — *PR-2c noetl-tools registry sweep complete*.
-  8 sub-PRs under [#36](https://github.com/noetl/ai-meta/issues/36)
-  closed; [noetl/cli#19](https://github.com/noetl/cli/issues/19) closed.
+- **2026-06-04 (late evening)** — *Rust-only e2e complete + legacy cleanup*.
+  Six interlocking server gaps closed in one iteration (#55–#60)
+  + two noetl-tools fixes (#15, #16); worker dep bump; kind cluster
+  legacy Python deployments retired.  control_flow_workbook runs
+  fully end-to-end on the Rust-only stack.  Standing direction
+  pinned: Rust-only focus, ignore Python tasks.
+  [Session details](Sessions-Log#2026-06-04-rust-only-e2e-complete--orchestrator-template--noetl-tools-chain--legacy-cleanup)
+- **2026-06-04 (afternoon)** — *Pipeline + failure termination + workbook resolution*.
+  Three server PRs landed together as v2.19.3 (#61, #63, #65).
+- **2026-06-04 (morning)** — *EE-5 lax decode + workload + input alias*.
+  v2.19.1 + v2.19.2 — unblocked Rust worker → Rust server
+  emission + canonical v10 playbook compatibility.
+- **2026-06-04 (early morning)** — *Phase F R4-5 + R4 complete*.
+  N=2 shard kind validation script + ExecutionService refactor.
+- **2026-06-03** — *Phase F R4 series* — DbPoolMap N+1 pool layer,
+  AppState wiring, per-execution handler cutover, cluster-wide
+  list fan-out.
+- **2026-06-02 (afternoon)** — *Architecture pivot: rest of migration
+  moves to system playbooks*.  Closed #30, #45; promoted #46.
 
 ## Releases
 
@@ -266,12 +237,25 @@ to GitHub Releases pages.
 
 Recent (2026-06):
 
-- **2026-06-02** — `noetl/worker` **v5.9.0** republish — native
-  multi-arch image (amd64 + arm64); KEDA multi-trigger scaler.
-- **2026-05-31** — `noetl/server` **v2.0.1** — event envelope EE-3.
-- **2026-05-31** — `noetl/tools` **v2.16.0** — NATS MCP dispatch.
-- **2026-05-30** — `noetl/cli` **v4.8.0** — port-conflict probe +
-  global `--context` flag.
+- **2026-06-04** — `noetl/server` **v2.19.4** — orchestrator
+  template context: step data at top level + call.done capture.
+- **2026-06-04** — `noetl/tools` **v2.18.0** — TaskSequenceTool.
+- **2026-06-04** — `noetl/tools` **v2.17.1** — PythonTool result-
+  global capture.
+- **2026-06-04** — `noetl/server` **v2.19.3** — three fixes
+  shipped together: pipeline flat shape decode (#61), failure
+  termination (#63), workbook resolution (#65).
+- **2026-06-04** — `noetl/server` **v2.19.2** — v10 workload +
+  input alias (#59).
+- **2026-06-04** — `noetl/server` **v2.19.1** — EE-5 lax decode
+  for integer execution_id (#57).
+- **2026-06-04** — `noetl/server` **v2.19.0** — Phase F R4-4b
+  (ExecutionService refactor + cluster-wide list fan-out).
+- **2026-06-04** — `noetl/server` **v2.13.0 → v2.19.0** — Phase
+  F R4 series (DbPoolMap N+1 pool layer through R4-5 kind
+  validation).
+- **2026-06-04** — `noetl/gateway` **v3.2.0** — Phase F R3b-2
+  shard-info twin endpoint.
 
 ## Conventions
 
@@ -282,7 +266,9 @@ ecosystem — pointers into the rule files in
 - [Issue tracking](Issue-Tracking) — when + how to open an
   ai-task issue ([rule][r-issue]).
 - [Wiki convention](Wiki-Convention) — ai-meta wiki vs per-repo
-  wikis ([rule][r-wiki]).
+  wikis ([rule][r-wiki]).  **Rule 0a** enumerates the four
+  wiki pages that drift together; spot-check Home against the
+  open-issue list at session start.
 - [Handoffs](Handoffs) — file-based cross-agent dispatch
   ([rule][r-handoff]).
 - [Deployment validation](Deployment-Validation) — kind-first
@@ -317,5 +303,6 @@ ecosystem — pointers into the rule files in
   issue on `noetl/ai-meta`, then add the umbrella to the table
   above and create the corresponding wiki page.
 - **Maintenance pass?** Refresh this Home + the [Sessions Log](Sessions-Log)
-  + the [Releases](Releases) page when you bump a submodule
-  pointer.
+  + the [Releases](Releases) page + the matching `Umbrella-*.md`
+  page when you bump a submodule pointer.  All four pages drift
+  together — see Rule 0a's checklist.
