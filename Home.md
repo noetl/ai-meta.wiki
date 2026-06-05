@@ -1,6 +1,6 @@
 # NoETL Ecosystem Dashboard
 
-**Last refreshed:** 2026-06-05 (Claude session — full v10 + credential + iterator-pipeline surface GREEN on Rust-only: `iterator_save_test` reaches `playbook.completed` and writes 3 rows to the real `demo_noetl` DB via an iterator → task_sequence pipeline → nested keychain credential → postgres; server v2.19.7 + worker v5.11.3 + tools v2.18.2; postgres tool surfaces real SQLSTATE errors)
+**Last refreshed:** 2026-06-05 (Claude session — Rust-only regression rig: canonical v10 SQL + http config-shape fixes landed in noetl-tools v2.18.4 (postgres/duckdb `command:` alias + multi-statement SQL + http param/header coercion; tools#24/#25/#26) and adopted by the worker (worker#50/#51); `duckdb_test`, `json_serialization_save`, `duckdb_retry_query`, pagination/{offset,cursor,max_iterations,pipeline} now GREEN.  server v2.19.7 + worker v5.11.3 + tools v2.18.4)
 **Refresh cadence:** every session that lands meaningful cross-repo work (per `agents/rules/wiki-maintenance.md` Rule 0a)
 
 > **Standing direction (2026-06-04).** Per [memory entry][m-rust-only],
@@ -32,7 +32,7 @@ session decisions.
 
 | # | Opened | Last update | Umbrella | Status | Wiki page |
 |---|---|---|---|---|---|
-| **[#54][i54]** | 2026-06-04 | **2026-06-05** | **Phase F R5 — regression + e2e validation (Rust-only)** | Tier 1 (cargo unit) ✅; Tier 3 (kind validation rigs) ✅; Tier 4 (e2e playbooks): the full v10 control-flow surface now runs end-to-end on Rust-only — `start_with_action`, `end_with_action`, `loop_test`, `control_flow_workbook` all reach `playbook.completed`; `actions_test` correct-fails (missing `TEST_SECRET` env).  This iteration: 6 server commits (v2.19.5 — catalog INT4 + catalog_id alias + ToolSpec skip-null + orchestrator end-step-with-action + template Chainable-undefined + end-step trigger gate; server#68) + 1 worker commit (v5.11.1 — array `tool_config` preserve for task_sequence; worker#43) + tools v2.18.1 (task_sequence worker-envelope).  Tier 2 (Python pytest) dropped from R5 scope.  **Credential-path widening** (server v2.19.6 + worker v5.11.2): keychain `postgres` credential register→decrypt→alias-resolve→connect proven end-to-end — `iterator_save_test`'s `create_table` runs against the real `demo_noetl` DB.  **`iterator_save_test` is GREEN** — reaches `playbook.completed` and writes 3 rows to the real `demo_noetl` DB (iterator ×3 → task_sequence pipeline transform→save_item → `_prev` chaining → nested keychain credential → postgres).  Full credential + iterator + pipeline chain fixed + validated: credential store TEXT/base64 (server#71), `credential:`-key alias (worker#46), nested task_sequence aliases (worker#48), task_sequence `_prev`/`_results` defer-render (server#73 v2.19.7).  **Observability:** postgres tool now surfaces the real SQLSTATE + message instead of opaque `db error` (tools#21 v2.18.2 + worker#49 dep bump) — validated: a bad query reports `ERROR: relation "..." does not exist (SQLSTATE 42P01)`.  Remaining R5: sharded-N=2 mode, 60-fixture regression rig, production cutover. | [Umbrella: Rust Server Port](Umbrella-Rust-Server-Port) (R5 follow-ups tracked there) |
+| **[#54][i54]** | 2026-06-04 | **2026-06-05** | **Phase F R5 — regression + e2e validation (Rust-only)** | Tier 1 (cargo unit) ✅; Tier 3 (kind validation rigs) ✅; Tier 4 (e2e playbooks): the full v10 control-flow surface now runs end-to-end on Rust-only — `start_with_action`, `end_with_action`, `loop_test`, `control_flow_workbook` all reach `playbook.completed`; `actions_test` correct-fails (missing `TEST_SECRET` env).  This iteration: 6 server commits (v2.19.5 — catalog INT4 + catalog_id alias + ToolSpec skip-null + orchestrator end-step-with-action + template Chainable-undefined + end-step trigger gate; server#68) + 1 worker commit (v5.11.1 — array `tool_config` preserve for task_sequence; worker#43) + tools v2.18.1 (task_sequence worker-envelope).  Tier 2 (Python pytest) dropped from R5 scope.  **Credential-path widening** (server v2.19.6 + worker v5.11.2): keychain `postgres` credential register→decrypt→alias-resolve→connect proven end-to-end — `iterator_save_test`'s `create_table` runs against the real `demo_noetl` DB.  **`iterator_save_test` is GREEN** — reaches `playbook.completed` and writes 3 rows to the real `demo_noetl` DB (iterator ×3 → task_sequence pipeline transform→save_item → `_prev` chaining → nested keychain credential → postgres).  Full credential + iterator + pipeline chain fixed + validated: credential store TEXT/base64 (server#71), `credential:`-key alias (worker#46), nested task_sequence aliases (worker#48), task_sequence `_prev`/`_results` defer-render (server#73 v2.19.7).  **Observability:** postgres tool now surfaces the real SQLSTATE + message instead of opaque `db error` (tools#21 v2.18.2 + worker#49 dep bump) — validated: a bad query reports `ERROR: relation "..." does not exist (SQLSTATE 42P01)`.  **Regression rig underway** — ~30 self-contained fixtures swept; three canonical-v10 config-shape classes fixed in noetl-tools v2.18.4 (postgres/duckdb `command:` alias + multi-statement SQL, tools#24; duckdb alias + http param/header coercion, tools#26) and adopted by the worker (worker#50/#51); `duckdb_test`, `json_serialization_save`, `duckdb_retry_query`, pagination/{offset,cursor,max_iterations,pipeline} now GREEN.  Remaining R5: finish the fixture sweep, sharded-N=2 mode, production cutover. | [Umbrella: Rust Server Port](Umbrella-Rust-Server-Port) (R5 follow-ups tracked there) |
 | **[#49][i49]** | 2026-06-02 | **2026-06-04** | **Rust server FastAPI parity port — primary** | v2.19.4 deployed.  Phase A (reads) + Phase B (writes) + Phase C (internal endpoints) + Phase D (orchestrator engine) + Phase E (SSE) + Phase F (sharding) all shipped.  v10 playbook compatibility complete on the Rust path: workload + input alias + pipeline shape + failure termination + workbook resolution + orchestrator template context. | [Umbrella: Rust Server Port](Umbrella-Rust-Server-Port) |
 | [#43][i43] | 2026-06-02 | 2026-06-02 | R-3 Phase C-2: container tool kind callback for K8s Job dispatch | In flight (design) | [Umbrella: Container Tool Callback](Umbrella-Container-Tool-Callback) |
 
@@ -66,8 +66,8 @@ Quick view of the production repos and their current versions
 | Repo | Role | Version | Recent |
 |---|---|---|---|
 | [`noetl/server`][r-server] | Rust control plane | **v2.19.7** | defers task_sequence `_prev`/`_results` refs at command-build (server#73) so nested-pipeline templates render at task_sequence runtime — `iterator_save_test` GREEN.  Prior: credential store TEXT/base64 (v2.19.6, server#71); v10 control-flow end-to-end (v2.19.5, server#69, 6 commits) |
-| [`noetl/worker`][r-worker] | Rust NATS pull worker | **v5.11.3** (+ noetl-tools 2.18.2, worker#49) | resolves keychain aliases on task_sequence SUB-tasks (worker#48) — nested postgres-in-a-pipeline steps connect; bumped to noetl-tools 2.18.2 for real-SQLSTATE postgres errors.  Prior: `credential:`-key alias (v5.11.2, worker#46); array `tool_config` preserve (v5.11.1, worker#44) |
-| [`noetl/tools`][r-tools] | Shared tool registry crate | **v2.18.2** | postgres tool surfaces the real SQLSTATE + message instead of opaque `db error` (tools#21); task_sequence `parse_tasks` worker-envelope (`tool_config` key); TaskSequenceTool (#18); PythonTool result-global capture (#17) |
+| [`noetl/worker`][r-worker] | Rust NATS pull worker | **v5.11.3** (+ noetl-tools 2.18.4, worker#51) | adopts noetl-tools 2.18.4 (duckdb `command:` alias + http param/header coercion, worker#51) then 2.18.3 (multi-statement SQL + postgres `command:` alias, worker#50).  Prior: keychain aliases on task_sequence SUB-tasks (worker#48); `credential:`-key alias (v5.11.2, worker#46); array `tool_config` preserve (v5.11.1, worker#44) |
+| [`noetl/tools`][r-tools] | Shared tool registry crate | **v2.18.4** | duckdb `command:` alias + http `params`/`headers`/`form` non-string coercion (tools#26); postgres `command:` alias + multi-statement SQL on postgres + duckdb (tools#24, v2.18.3); postgres real-SQLSTATE errors (tools#21, v2.18.2); TaskSequenceTool (#18); PythonTool result-global capture (#17) |
 | [`noetl/cli`][r-cli] | Rust CLI + local-mode runner | v4.9.0 | Includes `noetl-executor` 0.4.0 crate |
 | [`noetl/gateway`][r-gateway] | Gatekeeper — auth + SSE | **v3.2.0** | Phase F R3b-2 shard-info twin endpoint |
 | [`noetl/noetl`][r-noetl] | Python control plane (legacy; retained for back-compat) | v4.12.1 | Deprioritized per [Rust-only direction][m-rust-only]; pytest debt at [noetl/noetl#663](https://github.com/noetl/noetl/issues/663) parked |
@@ -210,6 +210,18 @@ Chronological notes on what each session accomplished — see
 
 **Most recent (top of log):**
 
+- **2026-06-05** — *Rust-only regression rig — canonical v10 SQL + http config shapes*.
+  Swept ~30 self-contained e2e fixtures against the Rust-only kind stack
+  and fixed three config-shape classes in noetl-tools: postgres `command:`
+  alias + multi-statement SQL (tools#24, v2.18.3), a task_sequence→duckdb
+  regression test (tools#25), and the duckdb `command:` alias + http
+  `params`/`headers`/`form` non-string coercion (tools#26, v2.18.4).
+  Worker adopted both (worker#50, worker#51).  Newly GREEN: `duckdb_test`,
+  `json_serialization_save`, `duckdb_retry_query`,
+  `pagination/{offset,cursor,max_iterations,pipeline}`, `retry_simple_config`.
+  Recovered the cluster first (server had latched into `NATS not configured`
+  after a podman restart).  Server-side follow-up noted: `loop_with_pagination`
+  renders `{{ execution_id }}` empty in a multi-statement postgres `command`.
 - **2026-06-05** — *postgres-tool observability — real SQLSTATE errors*.
   noetl-tools 2.18.2 (tools#21) + worker dep bump (worker#49): the
   postgres tool surfaces the real SQLSTATE + message instead of the
@@ -284,6 +296,14 @@ to GitHub Releases pages.
 
 Recent (2026-06):
 
+- **2026-06-05** — `noetl/tools` **v2.18.4** — duckdb `command:` alias
+  (parity with postgres) + http `params`/`headers`/`form` non-string
+  coercion (tools#26); worker adopts it (worker#51).  Unblocks the
+  pagination + http + duckdb-`command` fixtures.
+- **2026-06-05** — `noetl/tools` **v2.18.3** — postgres `command:` alias
+  + multi-statement SQL on postgres + duckdb (tools#24, closes tools#23);
+  worker adopts it (worker#50).  `duckdb_test` + `json_serialization_save`
+  GREEN.
 - **2026-06-05** — `noetl/tools` **v2.18.2** — postgres tool surfaces
   the real SQLSTATE + message instead of `db error` (tools#21); worker
   bumped to it (worker#49).

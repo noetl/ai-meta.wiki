@@ -14,6 +14,76 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-05 (Rust-only regression rig — canonical v10 SQL + http config shapes)
+
+**Agent:** Claude (continuation of the same multi-day session)
+**Repos touched:** `noetl/tools`, `noetl/worker`, `noetl/ai-meta`, `noetl/ai-meta.wiki`; kind cluster (Rust-only)
+
+**Headline.** Stood up a fixture regression sweep against the Rust-only
+kind stack (noetl-server-rust 2.19.7 + noetl-worker-rust on noetl-tools
+2.18.4, Python at 0) and fixed three classes of canonical-v10 config-shape
+bug the e2e fixtures exercised.  Recovered the cluster first: after a
+podman-machine restart the server had latched into `NATS not configured`
+(it came up before NATS was ready) — a server rollout restored command flow.
+
+**Fixes (all on `noetl/tools`, adopted by the worker):**
+
+- **Multi-statement SQL + postgres `command:` alias**
+  ([noetl/tools#24](https://github.com/noetl/tools/pull/24), v2.18.3,
+  closes [tools#23](https://github.com/noetl/tools/issues/23)).  Canonical
+  v10 postgres steps use `command:` (not `query:`) and SQL tools accept
+  multi-statement blocks (`CREATE …; INSERT …; SELECT …`).  The postgres
+  config required `query`; both postgres (`query()`/`execute()` extended
+  protocol) and duckdb (`prepare()`) rejected multiple statements.  Added
+  the `command` alias + a quote-aware statement splitter: leading
+  statements run as a batch (`batch_execute`/`execute_batch`), the final
+  statement keeps the typed single-statement path (a trailing SELECT still
+  returns typed rows); only fires for param-free SQL.
+- **task_sequence→duckdb regression test**
+  ([noetl/tools#25](https://github.com/noetl/tools/pull/25), test-only).
+  Pins the multi-statement path through the task_sequence dispatch shape
+  (duckdb_test.yaml's single-item `tool:` list) after a rollout claim-race
+  briefly looked like a fix bug.
+- **duckdb `command:` alias + http param/header coercion**
+  ([noetl/tools#26](https://github.com/noetl/tools/pull/26), v2.18.4).
+  (a) duckdb gains the same `command:` alias (parity with postgres; 9+
+  fixtures).  (b) http `params`/`headers`/`form` were typed
+  `HashMap<String,String>` but template rendering yields integers
+  (`offset: "{{ ctx.offset }}"`) or null (undefined ref) → `invalid type:
+  integer/null, expected a string`.  Lenient deserializer coerces
+  numbers/bools to strings and drops null entries.
+
+**Worker adoption.** [worker#50](https://github.com/noetl/worker/pull/50)
+(2.18.3) + [worker#51](https://github.com/noetl/worker/pull/51) (2.18.4),
+both `chore(deps)` (non-releasing).  Built `noetl-worker:dev` per version,
+loaded into the kind node, rolled + revalidated (waiting for the single
+stable pod each time to avoid a terminating-pod claim race).
+
+**Validation (Rust-only kind).** ~30 self-contained fixtures swept.
+Reaching `playbook.completed`: hello_world, simple_python,
+comprehensive_test, test_args_passing, loops, vars, control_flow_workbook,
+iterator_save_test, **duckdb_test** (multi-statement), **json_serialization_save**
+(postgres `command:` + DROP;CREATE), **duckdb_retry_query** (duckdb
+`command:`), **pagination/{offset,cursor,max_iterations,pipeline}** +
+retry_simple_config (http coercion).  Correct-FAILs catalogued (external
+`api.example.com`, missing-credential, the `artifact` tool kind not ported,
+`tool.spec.*` non-canonical wrapper, experimental AI-OS spike).  Test-server
+caveat: `paginated-api.test-server.svc:5555` intentionally serves flaky/5xx
+endpoints — scored on terminal state after the fixture's retry/error policy.
+
+**Server-side finding (filed for follow-up).** `loop_with_pagination`'s
+multi-statement postgres has `WHERE execution_id = {{ execution_id }}`
+rendering empty → `= ;` syntax error; the multi-statement fix surfaces it
+more accurately than the old "cannot prepare" mask.  Root cause is
+server-side `execution_id` render-scoping in a postgres `command` at
+command-build time.
+
+**Pointers.** ai-meta `repos/tools` → `3e1df11` (v2.18.4), `repos/worker`
+→ `4759bd1` (tools-lock 2.18.4).  Tracks
+[noetl/ai-meta#54](https://github.com/noetl/ai-meta/issues/54).
+
+---
+
 ## 2026-06-05 (postgres-tool observability — real SQLSTATE errors)
 
 **Agent:** Claude (continuation of the same multi-day session)
