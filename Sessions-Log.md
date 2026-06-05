@@ -14,6 +14,49 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-04 (Rust-only e2e expansion — pipeline + failure + workbook)
+
+**Agent:** Claude (continuation of the same multi-day session)
+**Repos touched:** `noetl/server`, `noetl/ai-meta`, `noetl/ai-meta.wiki`
+
+### Headline
+
+E2E probe sequence on the Rust-only stack expanded past hello_world.  Six fixtures pass cleanly (hello_world, r3a_conditional, r3b_iterator, r3c_parallel, test/loop, test/simple_loop); three more gaps mapped, fixed, and shipped together as noetl/server v2.19.3 ([noetl/server#61](https://github.com/noetl/server/pull/61) + [#63](https://github.com/noetl/server/pull/63) + [#65](https://github.com/noetl/server/pull/65)).  Closes [noetl/ai-meta#57](https://github.com/noetl/ai-meta/issues/57), [#58](https://github.com/noetl/ai-meta/issues/58), [#59](https://github.com/noetl/ai-meta/issues/59).  Two follow-up noetl-tools sub-issues filed ([noetl/cli#53](https://github.com/noetl/cli/issues/53), [#54](https://github.com/noetl/cli/issues/54)) for the runtime pieces.
+
+### What landed
+
+- **Gap C (pipeline flat shape, [noetl/server#61](https://github.com/noetl/server/pull/61))** — `ToolDefinition::Pipeline` accepts both YAML shapes (flat `name`-as-field, nested label-as-key) via an untagged `PipelineItem` enum.  Custom `Serialize` normalises on the wire to the nested form so the worker's `task_sequence` consumer is unchanged.  Frequency check: 446 flat-shape uses across `repos/e2e/fixtures/playbooks/` vs 37 nested.
+- **Gap B (failure termination, [noetl/server#63](https://github.com/noetl/server/pull/63))** — four interlocking gaps in the failure-handling path: (a) handler trigger gate only allowed `command.completed`; (b) `trigger_orchestrator` hardcoded the trigger_event_type to `command.completed`; (c) `process_in_progress` early-returned on non-completion triggers; (d) `state.rs::apply_event` extracted errors only from the top-level `result.error` shape, missing the nested `result.context.error` shape workers actually emit.  Fix: extend trigger gate; derive trigger_event_type from the actual event; dedicated `command.failed` short-circuit in `process_in_progress` using `StepState::Failed` (durable signal); error extraction walks into `result.context.error` too.  Parallel-branch deferral preserved.
+- **Gap A (workbook resolution, [noetl/server#65](https://github.com/noetl/server/pull/65))** — `resolve_workbook_references` in `parser.rs` substitutes any `tool.kind: workbook` reference with the inline action's tool spec from `playbook.workbook[]`, merging step `input` over workbook input defaults (step wins).  Discoverable error messages for missing name field and unknown action labels.
+
+### Validation
+
+End-to-end in local kind on the Rust-only stack:
+
+- `control_flow_workbook` — `eval_flag` step dispatches the resolved python action and emits `call.done | COMPLETED` + `command.completed | success` (was: `Tool not found: workbook`).
+- `iterator_save_test`, `start_with_action`, `end_with_action` — parse and dispatch (was: 400 parse rejection); `iterator_save_test` advances past the pipeline boundary and runs the start step + create_table postgres step before hitting a kind-env keychain config (not a Rust gap).
+- `control_flow_workbook` on the failure path — when the workbook tool is later forced to fail (or any step fails), event log terminates with `playbook.failed | playbook | FAILED` instead of stalling forever.
+- 6/6 prior R3-era fixtures still pass cleanly.
+
+`cargo test -p noetl-server --lib` — 261/262 (the 1 fail is pre-existing `test_parse_invalid_next_reference` unchanged from origin/main).
+
+### Pointers
+
+- noetl/server PRs: [#61](https://github.com/noetl/server/pull/61), [#63](https://github.com/noetl/server/pull/63), [#65](https://github.com/noetl/server/pull/65) — all merged; release-bot rolled into v2.19.3.
+- noetl/server sub-issues: [#60](https://github.com/noetl/server/issues/60), [#62](https://github.com/noetl/server/issues/62), [#64](https://github.com/noetl/server/issues/64) — all CLOSED.
+- ai-meta umbrellas: [#57](https://github.com/noetl/ai-meta/issues/57), [#58](https://github.com/noetl/ai-meta/issues/58), [#59](https://github.com/noetl/ai-meta/issues/59) — all CLOSED, board `Done`.
+- Two noetl-tools follow-ups filed: [noetl/cli#53](https://github.com/noetl/cli/issues/53) (`task_sequence` runtime), [noetl/cli#54](https://github.com/noetl/cli/issues/54) (PythonTool result capture).
+- R5 umbrella ([noetl/ai-meta#54](https://github.com/noetl/ai-meta/issues/54)) updated with progress table.
+- ai-meta pointer bump commit: see latest `chore(sync): bump server to 1884c2f` on ai-meta `main`.
+
+### Status
+
+- Phase F R5 Tier 4 (E2E playbooks on Rust-only stack): 6 fixtures clean + 3 fixtures parse-dispatch + 1 fixture runs the workbook step + failure termination works.
+- Remaining Tier 4 blockers are in noetl-tools (not server): pipeline runtime + PythonTool result capture.
+- Per the standing Rust-only direction ([memory entry 20260605-005607](https://github.com/noetl/ai-meta/blob/main/memory/inbox/2026/06/20260605-005607-standing-direction-rust-only-focus-ignore-python-tasks.md)), Python tiers stay deprioritized.
+
+---
+
 ## 2026-06-04 (Rust-only direction + canonical v10 playbook compat)
 
 **Agent:** Claude (continuation of the same multi-day session)
