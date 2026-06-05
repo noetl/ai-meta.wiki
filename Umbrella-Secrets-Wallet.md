@@ -224,10 +224,58 @@ secrets must resolve **locally** and honor **residency**.
    - Plus **mTLS** (SPIFFE/SPIRE or cert-manager issued certs) for the
      transport channel.
 
-6. **Region-local, execution-scoped cache.** Reuse the keychain's
-   scope (local/shared/global) + expiry; cached resolved secrets are
-   themselves envelope-encrypted, `execution_id`-scoped, TTL-bounded, and
-   never replicated across a residency boundary.
+6. **Keychain = the execution-scoped resolved-secret / token cache** (see
+   §5a). Cached entries are envelope-encrypted (same wallet primitives),
+   `execution_id`-scoped, lineage-inheritable, TTL-bounded, region-local,
+   and never replicated across a residency boundary.
+
+### 5a. Keychain — execution-scoped cache + sub-playbook inheritance
+
+`noetl.keychain` is **not a second credential store** — the wallet
+(`noetl.credential` + external providers) is the source of truth. The
+keychain is the **per-execution-instance cache of *resolved* secrets and
+*minted* tokens** for a running playbook:
+
+- When a step resolves a `secret://…` (wallet or external provider) or
+  mints an OAuth / STS / cloud-access token, the **resolved material** is
+  cached in the keychain keyed by `(name, execution_id, scope)`,
+  **envelope-encrypted** (same DEK/KEK primitives — the cache is not a
+  plaintext hole), with `expires_at` + `auto_renew`.
+- Later steps in the **same execution** read the cache instead of
+  re-resolving — one provider call / one OAuth refresh per execution, not
+  per step — and a single **renewer** keeps a shared token fresh (no
+  thundering-herd refresh).
+
+**Scope semantics** (the existing `scope_type` column, made precise):
+
+| scope | visible to | use |
+| :-- | :-- | :-- |
+| `local` | the one `execution_id` only | per-execution secrets that must not leak to children |
+| `shared` | the execution **lineage** (this execution + its sub-playbook descendants) | the default for inherited creds/tokens |
+| `global` | all executions for the catalog entry | long-lived shared service tokens |
+
+**Sub-playbook inheritance.** A `kind: playbook` step starts a **child
+execution** with its own `execution_id` and a `parent_execution_id` link
+(already recorded; the worker threads `parent_execution_id` on
+`get_credential` — `worker/src/client/control_plane.rs`). A keychain
+lookup for a child resolves by **walking the lineage chain**
+(`execution_id → parent_execution_id → … → root`) and returns the nearest
+`shared` / `global` entry:
+
+- A token the **parent** resolved / refreshed is **inherited** by its
+  sub-playbooks — no redundant provider call, no duplicate OAuth refresh,
+  one refresh authority per token across the whole execution tree.
+- `local`-scope entries stay private to their execution (not inherited) —
+  the isolation knob for secrets a sub-playbook must not see.
+- Server-side the resolver walks `noetl.execution`'s parent links;
+  inheritance is a server concern (workers never see the chain, only the
+  sealed result), keeping it consistent with the data-access boundary.
+
+**Distributed caveat.** Inheritance is **lineage + region-local**: a
+sub-playbook dispatched to a *different* region re-resolves in that region
+rather than inheriting plaintext across a residency boundary — residency
+wins over cache reuse. The cached blob is sealed/at-rest-encrypted in its
+origin region only.
 
 ```
 playbook step: auth: secret://wallet/pg_eu  (residency=eu)
@@ -245,6 +293,12 @@ playbook step: auth: secret://wallet/pg_eu  (residency=eu)
   `kek_provider TEXT`, `kek_key_id TEXT`, `kek_key_version TEXT`,
   `enc_alg TEXT`, `enc_version SMALLINT`, `residency TEXT NULL`, and a
   `wrap_regions JSONB NULL` (per-region wrapped DEKs for option 5b).
+- `noetl.keychain`: keep `scope_type` (local/shared/global) + `execution_id`
+  + `expires_at` + `auto_renew`; inheritance walks
+  `noetl.execution.parent_execution_id` (already recorded for sub-playbook
+  child executions — add/confirm the column + an index on it). A keychain
+  GET for a child resolves `(name, scope)` by walking the lineage chain and
+  returning the nearest `shared`/`global` hit.
 - `noetl.runtime`: add `ephemeral_pubkey BYTEA`, `pubkey_expires_at`.
 - New `noetl.secret_audit` (append-only): `id, ts, principal, alias,
   provider, region, execution_id, action, outcome`.
@@ -274,7 +328,8 @@ playbook step: auth: secret://wallet/pg_eu  (residency=eu)
 | Phase | Deliverable | Repos |
 | :-- | :-- | :-- |
 | **0** | This design + threat model + decisions sign-off | ai-meta |
-| **1** | Envelope-encryption core: `KeyManager` trait + `LocalDevKms`; new columns + migration + re-encrypt job; **remove the all-zeros default (fail-closed)** | server |
+| **1** | Envelope-encryption core: `KeyManager` trait + `LocalDevKms`; new columns + migration + re-encrypt job for **both `noetl.credential` and `noetl.keychain`**; **remove the all-zeros default (fail-closed)** — Phase **1a** (this PR, server#75) ships the fail-closed step first | server |
+| **3a** | Keychain as execution-scoped cache: write resolved secrets/tokens envelope-encrypted with scope + TTL; **sub-playbook inheritance** via the `parent_execution_id` lineage walk (single refresh authority across the execution tree) | server |
 | **2** | KMS providers: GcpKms, AwsKms, AzureKeyVaultKeys, VaultTransit (feature-gated) | server |
 | **3** | Secret providers + `secret://` resolver: GCP SM, AWS SM, Azure KV, Vault, K8s | tools |
 | **4** | Sealed worker delivery: ephemeral keypair + registration, server seals, worker unseals + `zeroize` | server, worker |
