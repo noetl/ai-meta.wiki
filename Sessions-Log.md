@@ -236,7 +236,7 @@ The Rust server uses serde, which doesn't coerce.  The bug was real but only man
 
 ---
 
-## 2026-06-07 (Phase F R4-5) — Kind validation N=2 shards; **R4 complete**
+## 2026-06-04 (Phase F R4-5) — Kind validation N=2 shards; **R4 complete**
 
 **Agent:** Claude (continuation of the same multi-day session)
 **Repos touched:** `noetl/ops`, `noetl/ai-meta`, `noetl/ai-meta.wiki`
@@ -295,7 +295,7 @@ Closes noetl/server#48 (R4 umbrella sub-issue).
 
 ---
 
-## 2026-06-07 (Phase F R4-4b) — ExecutionService refactor + list fan-out (server v2.19.0)
+## 2026-06-04 (Phase F R4-4b) — ExecutionService refactor + list fan-out (server v2.19.0)
 
 **Agent:** Claude (continuation of the same multi-day session)
 **Repos touched:** `noetl/server`, `noetl/ai-meta`, `noetl/ai-meta.wiki`
@@ -342,7 +342,7 @@ In-server migration to `DbPoolMap` complete.  Phase G (deferred): keychain-backe
 
 ---
 
-## 2026-06-07 (Phase F R4-4) — Cross-shard fan-out + event_id resolver (server v2.18.0)
+## 2026-06-04 (Phase F R4-4) — Cross-shard fan-out + event_id resolver (server v2.18.0)
 
 **Agent:** Claude (continuation of the same multi-day session)
 **Repos touched:** `noetl/server`, `noetl/ai-meta`, `noetl/ai-meta.wiki`
@@ -392,7 +392,7 @@ Phase G (deferred): keychain-backed shard endpoints.
 
 ---
 
-## 2026-06-07 (Phase F R4-3c) — health.rs cut over; R4-3 complete (server v2.17.0)
+## 2026-06-04 (Phase F R4-3c) — health.rs cut over; R4-3 complete (server v2.17.0)
 
 **Agent:** Claude (continuation of the same multi-day session)
 **Repos touched:** `noetl/server`, `noetl/ai-meta`, `noetl/ai-meta.wiki`
@@ -441,7 +441,7 @@ Phase G (deferred): keychain-backed `noetl.shard_endpoint` table + `result_ref.c
 
 ---
 
-## 2026-06-07 (Phase F R4-3b) — execute.rs cut over to DbPoolMap (server v2.16.0)
+## 2026-06-04 (Phase F R4-3b) — execute.rs cut over to DbPoolMap (server v2.16.0)
 
 **Agent:** Claude (continuation of the same multi-day session)
 **Repos touched:** `noetl/server`, `noetl/ai-meta`, `noetl/ai-meta.wiki`
@@ -487,7 +487,7 @@ Phase G (deferred): keychain-backed `noetl.shard_endpoint` table + `result_ref.c
 
 ---
 
-## 2026-06-07 (Phase F R4-3a) — events.rs cut over to DbPoolMap (server v2.15.0)
+## 2026-06-04 (Phase F R4-3a) — events.rs cut over to DbPoolMap (server v2.15.0)
 
 **Agent:** Claude (continuation of the same multi-day session)
 **Repos touched:** `noetl/server`, `noetl/ai-meta`, `noetl/ai-meta.wiki`, `noetl/server.wiki`
@@ -546,7 +546,7 @@ Phase G (deferred): keychain-backed `noetl.shard_endpoint` table + `result_ref.c
 
 ---
 
-## 2026-06-07 (Phase F R4-2) — DbPoolMap wired into AppState (server v2.14.0)
+## 2026-06-04 (Phase F R4-2) — DbPoolMap wired into AppState (server v2.14.0)
 
 **Agent:** Claude (continuation of the same multi-day session)
 **Repos touched:** `noetl/server`, `noetl/ai-meta`, `noetl/ai-meta.wiki`
@@ -590,7 +590,7 @@ Rewriting ~70 call sites in one PR is reviewer-hostile.  R4-3 does the disciplin
 
 ---
 
-## 2026-06-07 (Phase F R4-1) — Per-shard DB pool layer (server v2.13.0)
+## 2026-06-04 (Phase F R4-1) — Per-shard DB pool layer (server v2.13.0)
 
 **Agent:** Claude (continuation of the same multi-day session)
 **Repos touched:** `noetl/server`, `noetl/ai-meta`, `noetl/ai-meta.wiki`
@@ -641,7 +641,7 @@ Until then (today's default), server runs identically to pre-R4 single-pool depl
 
 ---
 
-## 2026-06-07 (Phase F R3b-3) — Shard-drift-guard integration test in noetl/ops
+## 2026-06-04 (Phase F R3b-3) — Shard-drift-guard integration test in noetl/ops
 
 **Agent:** Claude (continuation of the same multi-day session)
 **Repos touched:** `noetl/ops`, `noetl/ai-meta`, `noetl/ai-meta.wiki`, `noetl/ops.wiki`
@@ -684,7 +684,7 @@ R3b-3 of Phase F under [noetl/ai-meta#49](https://github.com/noetl/ai-meta/issue
 
 ---
 
-## 2026-06-07 (Phase F R3b-2) — Gateway shard-info twin endpoint (gateway v3.2.0)
+## 2026-06-04 (Phase F R3b-2) — Gateway shard-info twin endpoint (gateway v3.2.0)
 
 **Agent:** Claude (continuation of the same multi-day session)
 **Repos touched:** `noetl/gateway`, `noetl/ai-meta`, `noetl/ai-meta.wiki`, `noetl/gateway.wiki`
@@ -725,7 +725,7 @@ Full suite 44/44 (no regressions on the prior R3a + R3a-2 tests).  Formal HTTP h
 
 ---
 
-## 2026-06-07 (Phase F R3b-1) — Server-side shard-info diagnostic endpoint (server v2.12.0)
+## 2026-06-04 (Phase F R3b-1) — Server-side shard-info diagnostic endpoint (server v2.12.0)
 
 **Agent:** Claude (continuation of the same multi-day session)
 **Repos touched:** `noetl/server`, `noetl/ai-meta`, `noetl/ai-meta.wiki`, `noetl/server.wiki`
@@ -768,7 +768,7 @@ R3b-1 of Phase F under [noetl/ai-meta#49](https://github.com/noetl/ai-meta/issue
 
 ---
 
-## 2026-06-07 (Phase F R3a-2) — Body-param JSON routing for events endpoints (gateway v3.1.0)
+## 2026-06-04 (Phase F R3a-2) — Body-param JSON routing for events endpoints (gateway v3.1.0)
 
 **Agent:** Claude (continuation of the same multi-day session)
 **Repos touched:** `noetl/gateway`, `noetl/ai-meta`, `noetl/ai-meta.wiki`, `noetl/gateway.wiki`
@@ -827,7 +827,7 @@ R3b is the next concrete round: drift-guard endpoint `GET /api/internal/shard-in
 
 ---
 
-## 2026-06-07 (Phase F R3a) — Gateway-side shard routing infrastructure (gateway v3.0.0)
+## 2026-06-04 (Phase F R3a) — Gateway-side shard routing infrastructure (gateway v3.0.0)
 
 **Agent:** Claude (continuation of the same multi-day session)
 **Repos touched:** `noetl/gateway`, `noetl/ai-meta`, `noetl/ai-meta.wiki`, `noetl/gateway.wiki`
@@ -880,7 +880,7 @@ Same call as Phase F R2: twox-hash XxHash64 with fixed seed `0`.  Identical byte
 
 ---
 
-## 2026-06-07 (Phase F R2) — Server-side shard_id() helper + ShardConfig (server v2.11.0)
+## 2026-06-04 (Phase F R2) — Server-side shard_id() helper + ShardConfig (server v2.11.0)
 
 **Agent:** Claude (continuation of the same multi-day session)
 **Repos touched:** `noetl/server`, `noetl/ai-meta`, `noetl/ai-meta.wiki`, `noetl/server.wiki`
