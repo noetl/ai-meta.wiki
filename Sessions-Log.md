@@ -14,6 +14,59 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-05 (iterator_save_test GREEN — full v10 + credential + iterator-pipeline surface)
+
+**Agent:** Claude (continuation of the same multi-day session)
+**Repos touched:** `noetl/server`, `noetl/ai-meta`, `noetl/ai-meta.wiki`; kind cluster (Rust-only)
+
+**Headline.** server#73 (v2.19.7) lands the last `iterator_save_test`
+blocker.  The fixture now reaches `playbook.completed` **and writes 3
+rows to the real `demo_noetl` DB** — exercising the deepest v10 path
+NoETL has end-to-end on Rust-only.
+
+**The fix ([noetl/server#73](https://github.com/noetl/server/pull/73), v2.19.7, closes [server#72](https://github.com/noetl/server/issues/72)).**
+The server pre-rendered the entire task_sequence pipeline config at
+command-build time, so `{{ _prev.* }}` / `{{ _results.* }}`
+(task_sequence RUNTIME values) rendered against an undefined `_prev`
+and — since the v2.19.5 `UndefinedBehavior::Chainable` change —
+silently became empty strings → malformed SQL.  Added
+`render_value_deferring(value, ctx, deferred_roots)`: renders every
+`{{ ... }}` block EXCEPT those referencing a deferred root (masked with
+a null-delimited placeholder, restored verbatim).  The Pipeline branch
+defers `_prev` / `_results`.  This keeps the worker keychain-alias
+resolution working — `{{ pg_auth }}` (a workload ref) still resolves to
+`pg_k8s` at build time; only `_prev`/`_results` survive to
+task_sequence.  3 new template unit tests (18/18 template::jinja pass).
+
+**Validation — the data is the proof:**
+
+```
+$ psql demo_noetl -c 'SELECT id, item_name, item_value FROM public.iterator_save_test ORDER BY item_name'
+321303386936840192:item1 | item1 | 100
+321303386936840192:item2 | item2 | 200
+321303386936840192:item3 | item3 | 300
+```
+
+35-event chain: `start → create_table → process_items (×3: transform →
+save_item) → end → playbook.completed`.  Exercises iterator fan-out,
+per-iteration task_sequence pipeline, `_prev` chaining (transform's
+output → save_item's INSERT), nested keychain-credential resolution
+(worker#48), and a real postgres write.
+
+**Credential + iterator + pipeline chain — all merged + validated:**
+store TEXT/base64 (server#71) → `credential:`-key alias (worker#46) →
+nested resolution (worker#48) → `_prev`/`_results` defer-render
+(server#73).
+
+**Pointer bumped:** server → `24a1966` (v2.19.7).
+
+**Still filed (noetl-tools follow-up):** the postgres tool swallows the
+real SQL error behind a generic "db error" — observability gap.
+
+**Tracking:** [noetl/ai-meta#54](https://github.com/noetl/ai-meta/issues/54) stays open — remaining R5: sharded-N=2 mode, 60-fixture regression rig, production cutover.
+
+---
+
 ## 2026-06-05 (Nested-pipeline credentials + template-timing finding)
 
 **Agent:** Claude (continuation of the same multi-day session)
