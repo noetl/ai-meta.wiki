@@ -14,6 +14,54 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-05 (Nested-pipeline credentials + template-timing finding)
+
+**Agent:** Claude (continuation of the same multi-day session)
+**Repos touched:** `noetl/worker`, `noetl/ai-meta`, `noetl/ai-meta.wiki`; kind cluster (Rust-only)
+
+**Headline.** Picked up the deferred worker#47 (nested task_sequence
+credentials), shipped + validated it (worker#48, v5.11.3), and found
+the last `iterator_save_test` blocker — a server template-timing bug
+(server#72).
+
+**worker#48 ([noetl/worker#48](https://github.com/noetl/worker/pull/48), v5.11.3, closes [worker#47](https://github.com/noetl/worker/issues/47)).**
+Split `resolve_auth_alias` into a dispatcher + single-tool helper.
+task_sequence pipelines carry the keychain alias on each SUB-task
+(`credential:` inside a pipeline entry), not the outer envelope; the
+task_sequence tool dispatches sub-tasks through noetl-tools (no
+ControlPlaneClient), so nested aliases never resolved.  The worker now
+walks the `tool_config` pipeline array and pre-resolves each sub-task's
+alias before dispatch.  **Validated:** `iterator_save_test`'s
+`process_items.save_item` (postgres-in-a-pipeline-in-an-iterator) now
+connects to `demo_noetl` — the prior "error connecting to server" is
+gone.  This closes the credential-path chain: store TEXT/base64
+(server#71) → `credential:`-key alias (worker#46) → nested resolution
+(worker#48), all validated.
+
+**Last `iterator_save_test` blocker — filed [noetl/server#72](https://github.com/noetl/server/issues/72).**
+The server pre-renders the *entire* task_sequence pipeline config at
+command-build time, including each sub-task's templates.  But `_prev`
+/ `_results` are task_sequence RUNTIME values, so `{{ _prev.item_name }}`
+/ `{{ _prev.item_value }}` render against an undefined `_prev` and —
+since the v2.19.5 `UndefinedBehavior::Chainable` change — silently
+become empty strings → malformed SQL:
+
+```sql
+VALUES ('321...:', '321...', '', )   -- empty item_name + empty item_value → syntax error
+```
+
+Evidence: read the rendered query straight from `noetl.event.context`.
+Recommended fix: defer task_sequence sub-task rendering to the
+task_sequence tool (which has `_prev`/`_results`).  Also flagged: the
+postgres tool swallows the real SQL error behind a generic "db error"
+(noetl-tools observability gap).
+
+**Pointer bumped:** worker → `fbefd57` (v5.11.3).
+
+**Tracking:** [noetl/ai-meta#54](https://github.com/noetl/ai-meta/issues/54) stays open — remaining: server#72 (the last `iterator_save_test` blocker), sharded-N=2 mode, 60-fixture regression rig, production cutover.
+
+---
+
 ## 2026-06-05 (Keychain-credential path validated on Rust-only)
 
 **Agent:** Claude (continuation of the same multi-day session)
