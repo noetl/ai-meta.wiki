@@ -14,6 +14,66 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-04 (Phase F R5 follow-up) — Rust worker → Rust server event-id wire-shape unblocker
+
+**Agent:** Claude (continuation of the same multi-day session)
+**Repos touched:** `noetl/server`, `noetl/ai-meta`, `noetl/ai-meta.wiki`, `noetl/server.wiki`
+
+### Headline
+
+Phase F R5 Rust-only e2e validation surfaced a year-long latent contract drift between the Rust worker and the Rust server's HTTP event-ingest endpoint.  Fixed in [noetl/server#57](https://github.com/noetl/server/pull/57) (v2.19.1) → tracked on [noetl/ai-meta#55](https://github.com/noetl/ai-meta/issues/55) + [noetl/server#56](https://github.com/noetl/server/issues/56).  R5 Rust-only stack is unblocked; hello_world playbook runs end-to-end on Rust server + Rust worker with Python deployments scaled to 0.
+
+### What surfaced
+
+Running `noetl exec tests/fixtures/playbooks/hello_world` against the Rust-only stack in local kind: the worker claimed the command off NATS successfully, then tried to emit a `step.start` event to the Rust server and failed with:
+
+```
+Failed to emit event: Failed to deserialize the JSON body into the target type:
+execution_id: invalid type: integer `321079436235509760`, expected a string at line 1 column 34
+```
+
+After 3 retries the command failed and the execution stalled at 0/0 completed steps.  This blocked **every** worker → Rust-server event emission in the Rust-only stack — meaning R5 production cutover (Phase F's last step) couldn't proceed.
+
+### Root cause
+
+EE-4 unified the event-envelope shape via the `noetl-events` crate but only renamed fields + added aliases.  Field **types** weren't harmonized:
+
+- Worker (`repos/worker/src/client/control_plane.rs`) serializes `ExecutorEvent` via `.json(&event)`; the shared crate at `repos/cli/events/src/lib.rs` declares `pub execution_id: i64` → JSON integer on the wire.
+- Rust server (`repos/server/src/handlers/events.rs`) had `pub execution_id: String` → strict serde rejects int.
+- Python server schema (`repos/noetl/noetl/server/api/broker/schema.py`) is also typed `str`, but Pydantic v2's lax-mode int→str coercion silently bridged the gap for over a year on the Python stack.
+
+The Rust server uses serde, which doesn't coerce.  The bug was real but only manifested in the Rust-only stack.
+
+### What landed
+
+- **Fix** ([noetl/server#57](https://github.com/noetl/server/pull/57), v2.19.1): added `deserialize_string_or_i64` + `deserialize_optional_string_or_i64` adapters; applied to `EventRequest.execution_id`, `EventRequest.event_id`, `BatchEventRequest.execution_id`.  Outbound encoding stays `String` (browser JSON-number precision intent preserved).  6 new unit tests pin both wire shapes + bogus-shape rejection.
+- **Wiki** (lockstep per Rule 2): [noetl/server wiki event-envelope](https://github.com/noetl/server/wiki/event-envelope) gains an `EE-5 follow-up` subsection describing the lax-decode rationale.
+- **Tracking trail**: [noetl/ai-meta#55](https://github.com/noetl/ai-meta/issues/55) (umbrella, closed via PR), [noetl/server#56](https://github.com/noetl/server/issues/56) (sub-issue, closed via PR), umbrella comment on [noetl/ai-meta#54](https://github.com/noetl/ai-meta/issues/54) (R5).
+
+### Validation
+
+- `cargo build -p noetl-server` clean.
+- `cargo test -p noetl-server --lib handlers::events` — 23/23 pass (including the 6 new ones).
+- Rebuilt `localhost/noetl-server-rust:dev`, `kind load image-archive`, `rollout restart`.
+- Direct HTTP probe: int → 200, str → 200 (was int → 422 invalid type, str → 422 missing other field).
+- `noetl exec tests/fixtures/playbooks/hello_world` on Rust server + Rust worker (Python scaled to 0): event log shows `start` + `test_step` both claimed → executed → `playbook.completed`.
+- Pre-existing `playbook::parser::tests::test_parse_invalid_next_reference` also fails on origin/main (verified via `git stash`); not introduced here, not addressed here.
+
+### Pointers
+
+- noetl/server PR: [#57](https://github.com/noetl/server/pull/57)
+- noetl/server sub-issue: [#56](https://github.com/noetl/server/issues/56)
+- ai-meta umbrella: [#55](https://github.com/noetl/ai-meta/issues/55)
+- R5 umbrella update: [comment on #54](https://github.com/noetl/ai-meta/issues/54)
+- ai-meta pointer bump commit: see latest `chore(sync): bump server to 44c9ef0` in ai-meta `main`.
+
+### Status
+
+- Phase F R5 unblocker complete.  Rust-only e2e tier passes hello_world.
+- R5 production cutover remains a separate ops decision after the operator runs `validate-shard-routing-n2.sh` against their live cluster (parking comment on [ai-meta#54](https://github.com/noetl/ai-meta/issues/54) still applies).
+
+---
+
 ## 2026-06-07 (Phase F R4-5) — Kind validation N=2 shards; **R4 complete**
 
 **Agent:** Claude (continuation of the same multi-day session)
