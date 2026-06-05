@@ -14,6 +14,41 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-05 (Secrets Wallet Phase 3a — GCP Secret Manager provider)
+
+**Agent:** Claude (continuation of the same multi-day session)
+**Repos touched:** `noetl/tools`, `noetl/ai-meta`, `noetl/tools.wiki`, `noetl/ai-meta.wiki`
+
+**Headline.** Secrets Wallet moves to the worker side: the `secrets` /
+`secret_manager` tools now resolve a secret *reference* to its value at
+step-execution time. Phase 3a ships the first external provider, **GCP Secret
+Manager**, behind a new `SecretProvider` trait (`noetl-tools::secrets`).
+
+**What landed.**
+- **noetl/tools#29** → **v2.19.0** (`feat`): `secrets::{SecretProvider,
+  SecretRef, SecretValue}` trait + `GcpSecretManager` (Secret Manager REST
+  `:access` + ambient GKE Workload-Identity token, cached; same token source
+  as the Phase 2 Cloud KMS `KeyManager`). The tools dispatch on a `provider`
+  field (`env` unchanged | `gcp`). `SecretsConfig` gains `project` + `version`;
+  short id or fully-qualified `projects/.../secrets/...` path. No SA key in
+  worker env (`execution-model.md`'s secrets rule). Closes tools#28.
+- **8 unit tests** (URL shaping + base64 response parse); build/test/clippy/fmt
+  clean, zero new warnings.
+
+**Validation.** Crate-level unit tests (the live GCP fetch needs GKE Workload
+Identity — not available on kind). The worker-adoption round kind-validates
+dispatch + env-provider regression; live fetch is an operator GKE step. Same
+shape as Phase 2's Cloud KMS `KeyManager`.
+
+**Wiki.** noetl-tools-wiki `secrets-tool` page (new) + Home/_Sidebar;
+Umbrella-Secrets-Wallet status → Phases 1+2 ✅ / 3a 🔄→✅.
+
+**Pointers.** `repos/tools` → `75ef23a` (v2.19.0). **Next:** worker adopts
+noetl-tools 2.19.0 (bump dep → rebuild → kind-validate), then AWS SM / Azure
+KV / Vault / K8s providers behind the same trait.
+
+---
+
 ## 2026-06-05 (Secrets Wallet Phase 1 — envelope encryption live)
 
 **Agent:** Claude (continuation of the same multi-day session)
