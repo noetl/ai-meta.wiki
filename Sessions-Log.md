@@ -14,6 +14,47 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-05 (postgres-tool observability — real SQLSTATE errors)
+
+**Agent:** Claude (continuation of the same multi-day session)
+**Repos touched:** `noetl/tools`, `noetl/worker`, `noetl/ai-meta`, `noetl/ai-meta.wiki`; kind cluster (Rust-only)
+
+**Headline.** Closed the last follow-up from the credential/iterator
+saga — the postgres tool's opaque `db error`.  Full release chain
+executed + validated.
+
+**Fix ([noetl/tools#22](https://github.com/noetl/tools/pull/22), v2.18.2, closes [tools#21](https://github.com/noetl/tools/issues/21)).**
+`tokio_postgres::Error`'s `Display` renders just `db error` for a
+server-side failure — the real SQLSTATE + message lives in the
+attached `DbError`.  Added `format_pg_error(context, &e)`: surfaces
+`severity: message (SQLSTATE code)` + DETAIL/HINT when present, with a
+`std::error::Error::source` chain fallback for connection/type errors.
+Wired into the `Query failed` + `Execute failed` sites.
+
+**Worker dep bump ([noetl/worker#49](https://github.com/noetl/worker/pull/49)).**
+`cargo update -p noetl-tools` → 2.18.2 (Cargo.lock-only; `^2.18`
+already covered it).  `chore(deps)` is non-releasing, so the worker
+stays semver v5.11.3 with the bump on `main` (`64db698`).
+
+**Validation — the data is the proof.**  Built the worker image
+against 2.18.2, deployed, ran a probe playbook with a bad query
+(`SELECT * FROM public.this_relation_does_not_exist_xyz`):
+
+```
+call.error[bad_query]: Database error: Query failed: ERROR: relation
+"public.this_relation_does_not_exist_xyz" does not exist (SQLSTATE 42P01)
+```
+
+(was: `Query failed: db error`).  Diagnosing future failing-SQL
+playbook steps no longer requires reading the rendered query out of
+`noetl.event.context`.
+
+**Pointers bumped:** tools → `e636845` (v2.18.2), worker → `64db698`.
+
+**Tracking:** [noetl/ai-meta#54](https://github.com/noetl/ai-meta/issues/54) stays open — remaining R5: sharded-N=2 mode, 60-fixture regression rig, production cutover.
+
+---
+
 ## 2026-06-05 (iterator_save_test GREEN — full v10 + credential + iterator-pipeline surface)
 
 **Agent:** Claude (continuation of the same multi-day session)

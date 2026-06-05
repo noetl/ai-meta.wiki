@@ -1,6 +1,6 @@
 # NoETL Ecosystem Dashboard
 
-**Last refreshed:** 2026-06-05 (Claude session — full v10 + credential + iterator-pipeline surface GREEN on Rust-only: `iterator_save_test` reaches `playbook.completed` and writes 3 rows to the real `demo_noetl` DB via an iterator → task_sequence pipeline → nested keychain credential → postgres; server v2.19.7 + worker v5.11.3 + tools v2.18.1)
+**Last refreshed:** 2026-06-05 (Claude session — full v10 + credential + iterator-pipeline surface GREEN on Rust-only: `iterator_save_test` reaches `playbook.completed` and writes 3 rows to the real `demo_noetl` DB via an iterator → task_sequence pipeline → nested keychain credential → postgres; server v2.19.7 + worker v5.11.3 + tools v2.18.2; postgres tool surfaces real SQLSTATE errors)
 **Refresh cadence:** every session that lands meaningful cross-repo work (per `agents/rules/wiki-maintenance.md` Rule 0a)
 
 > **Standing direction (2026-06-04).** Per [memory entry][m-rust-only],
@@ -32,7 +32,7 @@ session decisions.
 
 | # | Opened | Last update | Umbrella | Status | Wiki page |
 |---|---|---|---|---|---|
-| **[#54][i54]** | 2026-06-04 | **2026-06-05** | **Phase F R5 — regression + e2e validation (Rust-only)** | Tier 1 (cargo unit) ✅; Tier 3 (kind validation rigs) ✅; Tier 4 (e2e playbooks): the full v10 control-flow surface now runs end-to-end on Rust-only — `start_with_action`, `end_with_action`, `loop_test`, `control_flow_workbook` all reach `playbook.completed`; `actions_test` correct-fails (missing `TEST_SECRET` env).  This iteration: 6 server commits (v2.19.5 — catalog INT4 + catalog_id alias + ToolSpec skip-null + orchestrator end-step-with-action + template Chainable-undefined + end-step trigger gate; server#68) + 1 worker commit (v5.11.1 — array `tool_config` preserve for task_sequence; worker#43) + tools v2.18.1 (task_sequence worker-envelope).  Tier 2 (Python pytest) dropped from R5 scope.  **Credential-path widening** (server v2.19.6 + worker v5.11.2): keychain `postgres` credential register→decrypt→alias-resolve→connect proven end-to-end — `iterator_save_test`'s `create_table` runs against the real `demo_noetl` DB.  **`iterator_save_test` is GREEN** — reaches `playbook.completed` and writes 3 rows to the real `demo_noetl` DB (iterator ×3 → task_sequence pipeline transform→save_item → `_prev` chaining → nested keychain credential → postgres).  Full credential + iterator + pipeline chain fixed + validated: credential store TEXT/base64 (server#71), `credential:`-key alias (worker#46), nested task_sequence aliases (worker#48), task_sequence `_prev`/`_results` defer-render (server#73 v2.19.7).  Remaining R5: sharded-N=2 mode, 60-fixture regression rig, production cutover. | [Umbrella: Rust Server Port](Umbrella-Rust-Server-Port) (R5 follow-ups tracked there) |
+| **[#54][i54]** | 2026-06-04 | **2026-06-05** | **Phase F R5 — regression + e2e validation (Rust-only)** | Tier 1 (cargo unit) ✅; Tier 3 (kind validation rigs) ✅; Tier 4 (e2e playbooks): the full v10 control-flow surface now runs end-to-end on Rust-only — `start_with_action`, `end_with_action`, `loop_test`, `control_flow_workbook` all reach `playbook.completed`; `actions_test` correct-fails (missing `TEST_SECRET` env).  This iteration: 6 server commits (v2.19.5 — catalog INT4 + catalog_id alias + ToolSpec skip-null + orchestrator end-step-with-action + template Chainable-undefined + end-step trigger gate; server#68) + 1 worker commit (v5.11.1 — array `tool_config` preserve for task_sequence; worker#43) + tools v2.18.1 (task_sequence worker-envelope).  Tier 2 (Python pytest) dropped from R5 scope.  **Credential-path widening** (server v2.19.6 + worker v5.11.2): keychain `postgres` credential register→decrypt→alias-resolve→connect proven end-to-end — `iterator_save_test`'s `create_table` runs against the real `demo_noetl` DB.  **`iterator_save_test` is GREEN** — reaches `playbook.completed` and writes 3 rows to the real `demo_noetl` DB (iterator ×3 → task_sequence pipeline transform→save_item → `_prev` chaining → nested keychain credential → postgres).  Full credential + iterator + pipeline chain fixed + validated: credential store TEXT/base64 (server#71), `credential:`-key alias (worker#46), nested task_sequence aliases (worker#48), task_sequence `_prev`/`_results` defer-render (server#73 v2.19.7).  **Observability:** postgres tool now surfaces the real SQLSTATE + message instead of opaque `db error` (tools#21 v2.18.2 + worker#49 dep bump) — validated: a bad query reports `ERROR: relation "..." does not exist (SQLSTATE 42P01)`.  Remaining R5: sharded-N=2 mode, 60-fixture regression rig, production cutover. | [Umbrella: Rust Server Port](Umbrella-Rust-Server-Port) (R5 follow-ups tracked there) |
 | **[#49][i49]** | 2026-06-02 | **2026-06-04** | **Rust server FastAPI parity port — primary** | v2.19.4 deployed.  Phase A (reads) + Phase B (writes) + Phase C (internal endpoints) + Phase D (orchestrator engine) + Phase E (SSE) + Phase F (sharding) all shipped.  v10 playbook compatibility complete on the Rust path: workload + input alias + pipeline shape + failure termination + workbook resolution + orchestrator template context. | [Umbrella: Rust Server Port](Umbrella-Rust-Server-Port) |
 | [#43][i43] | 2026-06-02 | 2026-06-02 | R-3 Phase C-2: container tool kind callback for K8s Job dispatch | In flight (design) | [Umbrella: Container Tool Callback](Umbrella-Container-Tool-Callback) |
 
@@ -66,8 +66,8 @@ Quick view of the production repos and their current versions
 | Repo | Role | Version | Recent |
 |---|---|---|---|
 | [`noetl/server`][r-server] | Rust control plane | **v2.19.7** | defers task_sequence `_prev`/`_results` refs at command-build (server#73) so nested-pipeline templates render at task_sequence runtime — `iterator_save_test` GREEN.  Prior: credential store TEXT/base64 (v2.19.6, server#71); v10 control-flow end-to-end (v2.19.5, server#69, 6 commits) |
-| [`noetl/worker`][r-worker] | Rust NATS pull worker | **v5.11.3** | resolves keychain aliases on task_sequence SUB-tasks (worker#48) — nested postgres-in-a-pipeline steps connect.  Prior: `credential:`-key alias (v5.11.2, worker#46); array `tool_config` preserve (v5.11.1, worker#44); noetl-tools 2.18.1 |
-| [`noetl/tools`][r-tools] | Shared tool registry crate | **v2.18.1** | task_sequence `parse_tasks` accepts the worker-envelope shape (`tool_config` key); TaskSequenceTool (#18); PythonTool result-global capture (#17) |
+| [`noetl/worker`][r-worker] | Rust NATS pull worker | **v5.11.3** (+ noetl-tools 2.18.2, worker#49) | resolves keychain aliases on task_sequence SUB-tasks (worker#48) — nested postgres-in-a-pipeline steps connect; bumped to noetl-tools 2.18.2 for real-SQLSTATE postgres errors.  Prior: `credential:`-key alias (v5.11.2, worker#46); array `tool_config` preserve (v5.11.1, worker#44) |
+| [`noetl/tools`][r-tools] | Shared tool registry crate | **v2.18.2** | postgres tool surfaces the real SQLSTATE + message instead of opaque `db error` (tools#21); task_sequence `parse_tasks` worker-envelope (`tool_config` key); TaskSequenceTool (#18); PythonTool result-global capture (#17) |
 | [`noetl/cli`][r-cli] | Rust CLI + local-mode runner | v4.9.0 | Includes `noetl-executor` 0.4.0 crate |
 | [`noetl/gateway`][r-gateway] | Gatekeeper — auth + SSE | **v3.2.0** | Phase F R3b-2 shard-info twin endpoint |
 | [`noetl/noetl`][r-noetl] | Python control plane (legacy; retained for back-compat) | v4.12.1 | Deprioritized per [Rust-only direction][m-rust-only]; pytest debt at [noetl/noetl#663](https://github.com/noetl/noetl/issues/663) parked |
@@ -210,6 +210,13 @@ Chronological notes on what each session accomplished — see
 
 **Most recent (top of log):**
 
+- **2026-06-05** — *postgres-tool observability — real SQLSTATE errors*.
+  noetl-tools 2.18.2 (tools#21) + worker dep bump (worker#49): the
+  postgres tool surfaces the real SQLSTATE + message instead of the
+  opaque `db error`.  Validated end-to-end — a bad query reports
+  `ERROR: relation "..." does not exist (SQLSTATE 42P01)` in the
+  `call.error` event.  Closes the last follow-up from the
+  credential/iterator saga.
 - **2026-06-05** — *`iterator_save_test` GREEN — full v10 + credential + iterator-pipeline surface validated*.
   server#73 (v2.19.7) defers task_sequence `_prev`/`_results` refs at
   command-build so nested-pipeline templates render at runtime.
@@ -277,6 +284,9 @@ to GitHub Releases pages.
 
 Recent (2026-06):
 
+- **2026-06-05** — `noetl/tools` **v2.18.2** — postgres tool surfaces
+  the real SQLSTATE + message instead of `db error` (tools#21); worker
+  bumped to it (worker#49).
 - **2026-06-05** — `noetl/server` **v2.19.7** — defer task_sequence
   `_prev`/`_results` refs at command-build (server#73); nested-pipeline
   templates render at runtime → `iterator_save_test` GREEN.
