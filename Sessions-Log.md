@@ -14,6 +14,45 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-05 (Secrets Wallet design + dollar-quote splitter fix)
+
+**Agent:** Claude (continuation of the same multi-day session)
+**Repos touched:** `noetl/tools`, `noetl/ai-meta`, `noetl/ai-meta.wiki`; kind cluster (Rust-only)
+
+**Headline.** Two threads. (1) Continued the regression rig: re-registered
+all dir credentials via the Rust API (pre-Rust creds had Python-era
+ciphertext the base64-armor decrypt couldn't read — the dominant cause of
+fixture stalls), which unblocked the postgres tier and surfaced a
+**correctness regression in my own multi-statement splitter** —
+`postgres_jsonb_test`'s plpgsql `$$ … $$` body was split on inner `;`.
+Fixed: dollar-quote-aware splitter ([noetl/tools#27](https://github.com/noetl/tools/pull/27) → 2.18.5).
+(2) Opened a new security umbrella.
+
+**New umbrella — Secrets Wallet (Rust) ([noetl/ai-meta#61](https://github.com/noetl/ai-meta/issues/61)).**
+Security review found the Rust stack's secrets are AES-GCM encrypted but
+under a single static `NOETL_ENCRYPTION_KEY` that falls back to an
+all-zeros default, with no KMS / rotation / envelope encryption, plaintext
+credentials shipped to workers over plain HTTP, secrets unzeroized in
+worker RAM, and an env-only secret provider — fails any real security
+validation.  Wrote a thorough design
+([Umbrella: Secrets Wallet](Umbrella-Secrets-Wallet)): DEK-per-record +
+KEK-in-KMS envelope encryption; pluggable KMS (GCP/AWS/Azure/Vault) +
+secret providers (GCP SM / AWS SM / **Azure KV** / Vault / **K8s** / env);
+a `secret://` reference model; **sealed** (per-worker ephemeral X25519 key)
++ **mTLS** delivery; **region-local brokers + residency policy + short-lived
+dynamic secrets** for the distributed multi-cloud/multi-region fleet;
+rotation + key versioning + audit.  8-phase plan, Rust-only (Python
+untouched).  Phase 0 awaiting six strategic decisions (primary KMS,
+multi-region key strategy, sealed-vs-mTLS, residency, dynamic-vs-static,
+break-glass read).  Survey grounded the current state with file:line
+citations; gaps catalogued.
+
+**Pointers.** ai-meta wiki only (design + dashboard); no submodule pointer
+moved this entry.  Tracks [noetl/ai-meta#61](https://github.com/noetl/ai-meta/issues/61),
+[#54](https://github.com/noetl/ai-meta/issues/54).
+
+---
+
 ## 2026-06-05 (Rust-only regression rig — canonical v10 SQL + http config shapes)
 
 **Agent:** Claude (continuation of the same multi-day session)

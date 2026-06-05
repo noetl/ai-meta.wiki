@@ -1,6 +1,6 @@
 # NoETL Ecosystem Dashboard
 
-**Last refreshed:** 2026-06-05 (Claude session — Rust-only regression rig: canonical v10 SQL + http config-shape fixes landed in noetl-tools v2.18.4 (postgres/duckdb `command:` alias + multi-statement SQL + http param/header coercion; tools#24/#25/#26) and adopted by the worker (worker#50/#51); `duckdb_test`, `json_serialization_save`, `duckdb_retry_query`, pagination/{offset,cursor,max_iterations,pipeline} now GREEN.  server v2.19.7 + worker v5.11.3 + tools v2.18.4)
+**Last refreshed:** 2026-06-05 (Claude session — Rust-only regression rig (canonical v10 SQL + http config-shape fixes, noetl-tools v2.18.4; dollar-quote splitter fix in flight, tools#27) + **new umbrella #61: Secrets Wallet (Rust)** design — envelope encryption + KMS/secret-provider plugins + sealed worker delivery + distributed multi-region resolution.  server v2.19.7 + worker v5.11.3 + tools v2.18.4)
 **Refresh cadence:** every session that lands meaningful cross-repo work (per `agents/rules/wiki-maintenance.md` Rule 0a)
 
 > **Standing direction (2026-06-04).** Per [memory entry][m-rust-only],
@@ -26,7 +26,7 @@ what's in flight, what shipped, what's next.
 
 ## Active umbrellas
 
-Three open umbrellas in the [`ai-task` queue][ai-task].  Each has a
+Four open umbrellas in the [`ai-task` queue][ai-task].  Each has a
 dedicated page below with status, sub-tasks, related PRs, and
 session decisions.
 
@@ -34,11 +34,13 @@ session decisions.
 |---|---|---|---|---|---|
 | **[#54][i54]** | 2026-06-04 | **2026-06-05** | **Phase F R5 — regression + e2e validation (Rust-only)** | Tier 1 (cargo unit) ✅; Tier 3 (kind validation rigs) ✅; Tier 4 (e2e playbooks): the full v10 control-flow surface now runs end-to-end on Rust-only — `start_with_action`, `end_with_action`, `loop_test`, `control_flow_workbook` all reach `playbook.completed`; `actions_test` correct-fails (missing `TEST_SECRET` env).  This iteration: 6 server commits (v2.19.5 — catalog INT4 + catalog_id alias + ToolSpec skip-null + orchestrator end-step-with-action + template Chainable-undefined + end-step trigger gate; server#68) + 1 worker commit (v5.11.1 — array `tool_config` preserve for task_sequence; worker#43) + tools v2.18.1 (task_sequence worker-envelope).  Tier 2 (Python pytest) dropped from R5 scope.  **Credential-path widening** (server v2.19.6 + worker v5.11.2): keychain `postgres` credential register→decrypt→alias-resolve→connect proven end-to-end — `iterator_save_test`'s `create_table` runs against the real `demo_noetl` DB.  **`iterator_save_test` is GREEN** — reaches `playbook.completed` and writes 3 rows to the real `demo_noetl` DB (iterator ×3 → task_sequence pipeline transform→save_item → `_prev` chaining → nested keychain credential → postgres).  Full credential + iterator + pipeline chain fixed + validated: credential store TEXT/base64 (server#71), `credential:`-key alias (worker#46), nested task_sequence aliases (worker#48), task_sequence `_prev`/`_results` defer-render (server#73 v2.19.7).  **Observability:** postgres tool now surfaces the real SQLSTATE + message instead of opaque `db error` (tools#21 v2.18.2 + worker#49 dep bump) — validated: a bad query reports `ERROR: relation "..." does not exist (SQLSTATE 42P01)`.  **Regression rig underway** — ~30 self-contained fixtures swept; three canonical-v10 config-shape classes fixed in noetl-tools v2.18.4 (postgres/duckdb `command:` alias + multi-statement SQL, tools#24; duckdb alias + http param/header coercion, tools#26) and adopted by the worker (worker#50/#51); `duckdb_test`, `json_serialization_save`, `duckdb_retry_query`, pagination/{offset,cursor,max_iterations,pipeline} now GREEN.  Remaining R5: finish the fixture sweep, sharded-N=2 mode, production cutover. | [Umbrella: Rust Server Port](Umbrella-Rust-Server-Port) (R5 follow-ups tracked there) |
 | **[#49][i49]** | 2026-06-02 | **2026-06-04** | **Rust server FastAPI parity port — primary** | v2.19.4 deployed.  Phase A (reads) + Phase B (writes) + Phase C (internal endpoints) + Phase D (orchestrator engine) + Phase E (SSE) + Phase F (sharding) all shipped.  v10 playbook compatibility complete on the Rust path: workload + input alias + pipeline shape + failure termination + workbook resolution + orchestrator template context. | [Umbrella: Rust Server Port](Umbrella-Rust-Server-Port) |
+| **[#61][i61]** | **2026-06-05** | **2026-06-05** | **Secrets Wallet (Rust) — envelope encryption + KMS/secret-provider plugins + sealed worker delivery + distributed multi-region resolution** | **Design (Phase 0 — proposal, awaiting decisions).**  Today secrets are AES-GCM encrypted but under a single static `NOETL_ENCRYPTION_KEY` that falls back to an all-zeros default, no KMS / rotation / envelope encryption, plaintext credentials to workers over plain HTTP, env-only secret provider — fails security validation.  Design: DEK-per-record + KEK-in-KMS envelope encryption; pluggable KMS (GCP/AWS/Azure/Vault) + secret providers (GCP SM / AWS SM / Azure KV / Vault / K8s / env); `secret://` reference model; sealed (per-worker ephemeral key) + mTLS delivery; region-local brokers + residency policy + short-lived dynamic secrets; rotation + key versioning + audit.  8-phase plan, Rust-only. | [Umbrella: Secrets Wallet](Umbrella-Secrets-Wallet) |
 | [#43][i43] | 2026-06-02 | 2026-06-02 | R-3 Phase C-2: container tool kind callback for K8s Job dispatch | In flight (design) | [Umbrella: Container Tool Callback](Umbrella-Container-Tool-Callback) |
 
 [i43]: https://github.com/noetl/ai-meta/issues/43
 [i49]: https://github.com/noetl/ai-meta/issues/49
 [i54]: https://github.com/noetl/ai-meta/issues/54
+[i61]: https://github.com/noetl/ai-meta/issues/61
 
 ### Recently closed (last 7 days)
 

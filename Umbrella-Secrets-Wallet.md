@@ -1,0 +1,328 @@
+# Umbrella — Secrets Wallet (Rust)
+
+**Status:** Design (Phase 0 — proposal, awaiting sign-off)
+**Tracking issue:** [noetl/ai-meta#61](https://github.com/noetl/ai-meta/issues/61)
+**Scope:** `noetl/server`, `noetl/worker`, `noetl/tools`, `noetl/ops` —
+**Rust only. Do not touch Python (`repos/noetl`).**
+**Codified:** 2026-06-05 from the standing instruction: "we need to
+create a true wallet … secrets in postgres unencrypted won't pass any
+security validation … keep keychain unencrypted … pass credentials to
+workers unencrypted … add Azure secret manager, all token types,
+Kubernetes secrets … design how to handle secret references in a very
+distributed environment where tasks run in different regional / cloud /
+data-center zones."
+
+---
+
+## 1. Current state (grounded survey, 2026-06-05)
+
+Secrets **are** AES-256-GCM encrypted at rest today — but the way the
+key is managed makes it fail any real security review.
+
+| Area | Today | File |
+| :-- | :-- | :-- |
+| Cipher | AES-256-GCM, random 96-bit nonce prepended, 16-byte tag | `server/src/crypto/encryption.rs` |
+| Key source | **single static key** from `NOETL_ENCRYPTION_KEY`; **falls back to a hardcoded all-zeros default** with only a WARN | `server/src/main.rs:26,375` |
+| `noetl.credential.data_encrypted` | TEXT, base64-armored ciphertext (server#71) | `server/src/db/{models,queries}/credential.rs` |
+| `noetl.keychain.data` | BYTEA, raw AES-GCM ciphertext | `server/src/db/{models,queries}/keychain.rs` |
+| Key rotation / versioning | **none** — one key, no `key_version` column | — |
+| Envelope encryption (DEK/KEK) | **none** — every record under the one key | — |
+| KMS integration | **none** — env var only | — |
+| Worker transit | **plaintext credential JSON over plain HTTP** (`GET /api/credentials/{alias}?include_data=true`); no mTLS | `worker/src/client/control_plane.rs:376`, `server/src/main.rs` listener |
+| Worker memory | secrets held in `HashMap<String,String>`, **no zeroization** | `worker/src/executor/auth_alias.rs` |
+| External secret providers | **`env` only**; GCP / AWS / Azure / Vault / K8s all return "not implemented" | `tools/src/tools/secrets.rs` |
+| Audit | log/event sanitization exists, but **no credential-access audit table** | `server/src/sanitize.rs` |
+
+**Threat model gaps (why it fails validation):**
+
+1. **Key custody.** An all-zeros default key + an env-var key with no KMS
+   means the encryption key is recoverable by anyone with pod/env access,
+   and identical across every deployment that didn't set it. Effectively
+   "obfuscated, not encrypted."
+2. **Blast radius.** One key encrypts every secret; compromise = full
+   wallet compromise; no rotation to recover.
+3. **In transit + on worker.** Plaintext over HTTP, plaintext in worker
+   RAM, no mTLS — a network or memory observer reads every secret.
+4. **No residency control.** Secrets can be resolved/transited anywhere;
+   no region/cloud boundary enforcement for a distributed fleet.
+5. **Provider lock-in.** Only env; no path to the secret managers real
+   deployments use (GCP SM, AWS SM, Azure KV, Vault, K8s).
+
+## 2. Goals & non-goals
+
+**Goals**
+
+- G1 — No recoverable plaintext at rest: **envelope encryption**, DEK per
+  record, KEK in an external **KMS**; fail-closed if no real key manager
+  is configured (kill the all-zeros default).
+- G2 — Both `noetl.credential` **and** `noetl.keychain` use the same
+  wallet primitives.
+- G3 — Secrets never plaintext in transit or at rest on the worker:
+  **sealed delivery** (per-worker ephemeral key) + **mTLS** transport.
+- G4 — Pluggable **KMS providers** (KEK): GCP KMS, AWS KMS, Azure Key
+  Vault keys, HashiCorp Vault Transit, + a loudly-insecure local dev one.
+- G5 — Pluggable **secret providers** (external references): GCP Secret
+  Manager, AWS Secrets Manager, **Azure Key Vault**, HashiCorp Vault,
+  **Kubernetes Secrets**, env (dev).
+- G6 — A uniform **secret-reference** model (`secret://…`) usable from v10
+  playbooks, with version + residency + field selectors.
+- G7 — **Distributed / multi-cloud / multi-region**: resolve secrets
+  region-locally, honor data-residency, prefer **short-lived dynamic**
+  secrets; never cross a residency boundary in plaintext.
+- G8 — **Key rotation** without downtime (key versioning per record) +
+  an append-only **secret-access audit**.
+- G9 — **All token types**: static/opaque, structured (DSN/basic),
+  OAuth2/OIDC with refresh, cloud workload-identity / STS short-lived,
+  mTLS keypairs, SSH keys, API keys.
+
+**Non-goals (for now)**
+
+- Touching the Python server/keychain (Rust-only deployment is the target).
+- A full HSM/FIPS module integration (KMS gives the managed-key property;
+  HSM-backed KMS keys are a config choice, not new code).
+- Per-field client-side encryption in the browser (gateway/SPA stays as is).
+
+## 3. Core abstractions
+
+### 3.1 Secret reference (`secret://`)
+
+Playbooks reference secrets by **opaque URI**, never inline. The resolver
+parses the URI into `{provider, locator, version?, field?, residency?}`.
+
+```
+secret://wallet/<alias>[@<version>]                  # NoETL-managed wallet (keychain)
+secret://gcp-sm/<project>/<name>[@<version>]         # GCP Secret Manager
+secret://aws-sm/<region>/<name>                      # AWS Secrets Manager
+secret://azure-kv/<vault>/<name>[@<version>]         # Azure Key Vault
+secret://vault/<mount>/<path>#<field>                # HashiCorp Vault (KV / dynamic)
+secret://k8s/<namespace>/<name>#<key>                # Kubernetes Secret
+secret://env/<VAR>                                   # dev only, gated
+```
+
+Back-compat: today's `auth: <alias>` / `credential: <alias>` map to
+`secret://wallet/<alias>`.
+
+### 3.2 SecretMaterial (typed result)
+
+```rust
+enum SecretMaterial {
+    Opaque(SecretString),                       // password / api_key / token
+    Structured(BTreeMap<String, SecretString>), // postgres DSN parts, basic auth
+    OAuth2 { access: SecretString, refresh: Option<SecretString>, expires_at: Option<DateTime> },
+    CloudIdentity { token: SecretString, expires_at: DateTime }, // STS / GCP access token (short-lived)
+    Keypair { cert: Vec<u8>, key: SecretBytes }, // mTLS / SSH
+}
+```
+
+`SecretString` / `SecretBytes` wrap `zeroize::Zeroizing` — overwritten on
+drop, never `Debug`/`Serialize` in the clear.
+
+### 3.3 KeyManager (KEK — wraps/unwraps DEKs)
+
+```rust
+#[async_trait]
+trait KeyManager: Send + Sync {
+    async fn wrap_dek(&self, key_ref: &KekRef, dek: &[u8]) -> Result<WrappedDek>;   // KMS Encrypt
+    async fn unwrap_dek(&self, wrapped: &WrappedDek) -> Result<SecretBytes>;         // KMS Decrypt
+    async fn current_version(&self, key_ref: &KekRef) -> Result<KeyVersion>;
+}
+```
+
+Impls: `GcpKms`, `AwsKms`, `AzureKeyVaultKeys`, `VaultTransit`,
+`LocalDevKms` (file-backed, **prints a loud insecure-mode warning and is
+refused when `NOETL_ENV=production`**).
+
+### 3.4 SecretProvider (external secret managers)
+
+```rust
+#[async_trait]
+trait SecretProvider: Send + Sync {
+    async fn fetch(&self, loc: &SecretLocator) -> Result<SecretMaterial>;
+    fn supports_dynamic(&self) -> bool { false } // Vault dynamic DB creds, STS, etc.
+}
+```
+
+Impls: `GcpSecretManager`, `AwsSecretsManager`, `AzureKeyVault`,
+`HashiCorpVault`, `KubernetesSecrets`, `Env` (dev). Authentication to each
+provider uses **ambient workload identity** where available (GKE WI, AWS
+IRSA, Azure Workload Identity, K8s ServiceAccount token, Vault K8s auth) —
+per `execution-model.md` "already-in-place trust" rule — so no bootstrap
+secret is itself stored in the wallet.
+
+## 4. Envelope encryption
+
+Per-record DEK; KEK in KMS. Stored beside the ciphertext.
+
+```
+write(secret):
+  dek         = random 32 bytes
+  ciphertext  = AES-256-GCM(dek, nonce, plaintext)        # as today
+  wrapped_dek = KMS.wrap_dek(kek_ref, dek)                # KMS Encrypt
+  store { ciphertext, nonce, wrapped_dek, kek_provider, kek_key_id,
+          kek_key_version, enc_alg = "AES-256-GCM", enc_version }
+
+read(record):
+  dek        = KMS.unwrap_dek(record.wrapped_dek)         # KMS Decrypt (region-local)
+  plaintext  = AES-256-GCM_decrypt(dek, record.nonce, record.ciphertext)
+  zeroize(dek)
+```
+
+**Rotation:** rotating the KEK only re-wraps DEKs (cheap, no record
+re-encryption). Rotating a DEK re-encrypts that one record. `enc_version`
++ `kek_key_version` make rotation incremental and auditable. A background
+**re-wrap job** walks records on the old KEK version and re-wraps to the
+new one.
+
+**Migration off the static key:** a one-shot job reads each existing
+record with the legacy static key, generates a DEK, envelope-encrypts,
+writes the new columns. The legacy column is dropped once `enc_version`
+is uniform. The all-zeros default is removed — startup **fails closed**
+if no KMS/key manager is configured (except explicit dev mode).
+
+## 5. Distributed / multi-cloud / multi-region model
+
+The load-bearing part. Worker pools run in different regions/clouds/DCs;
+secrets must resolve **locally** and honor **residency**.
+
+1. **Residency policy on the SecretRef.** Optional `residency=<region|cloud|"in-region">`.
+   The control plane refuses to resolve or transit a secret outside its
+   residency boundary.
+
+2. **Region-local secret brokers.** Resolution is a **system-pool
+   playbook** (`system/secret_resolve`, per `data-access-boundary.md`)
+   running in the worker's own region, with KMS + provider endpoints
+   local to that region. The dispatching server routes the resolve to the
+   broker in the target region (shard/region routing reuses Phase F's
+   shard map). Plaintext DEKs and secrets never leave the region.
+
+3. **KMS topology.** Each region/cloud has its own KMS (GCP KMS
+   us-central1, AWS KMS eu-west-1, Azure KV westeurope…). Two options for
+   a wallet record needed in multiple regions:
+   - **(a) Multi-region KEK** (GCP multi-region keys, AWS multi-Region
+     keys, Vault replicated transit) — one wrapped DEK valid in every
+     region. Simplest; pick where the KMS supports it.
+   - **(b) Per-region wrap** — store N wrapped DEKs, one per region's KEK;
+     re-wrap on region add. Use where the KMS is single-region.
+   The record carries the list of `{region, kek_ref, wrapped_dek}`; the
+   broker picks its own region's entry.
+
+4. **Prefer short-lived dynamic secrets.** Where the provider supports it
+   (Vault dynamic DB creds, cloud STS / workload-identity tokens, GCP IAM
+   access tokens), resolve a **short-TTL** secret **scoped to the
+   execution** at dispatch — auto-expiring, nothing long-lived stored or
+   transited. This is the strongest posture for a distributed fleet.
+
+5. **Sealed delivery to the worker (defense in depth over mTLS).**
+   - Worker generates an **ephemeral X25519 keypair** at startup (rotated
+     periodically); registers the public key via `noetl.runtime`
+     (worker registration).
+   - The broker/server resolves the secret then **seals** it to the
+     worker's ephemeral public key (libsodium sealed box / HPKE).
+   - The worker **unseals** with its ephemeral private key, uses it,
+     **zeroizes**. The sealed blob is useless to a MITM, to the event log,
+     or to a co-tenant — independent of TLS.
+   - Plus **mTLS** (SPIFFE/SPIRE or cert-manager issued certs) for the
+     transport channel.
+
+6. **Region-local, execution-scoped cache.** Reuse the keychain's
+   scope (local/shared/global) + expiry; cached resolved secrets are
+   themselves envelope-encrypted, `execution_id`-scoped, TTL-bounded, and
+   never replicated across a residency boundary.
+
+```
+playbook step: auth: secret://wallet/pg_eu  (residency=eu)
+        │
+        ▼  (control plane routes to EU broker; refuses non-EU)
+  EU secret broker (system pool, EU region)
+        │  KMS.unwrap_dek (EU KMS)  +  AES-GCM decrypt   (plaintext stays in EU)
+        ▼  seal(secret, worker_eu.ephemeral_pubkey)
+  EU worker  ── mTLS ──▶ receives sealed blob ──▶ unseal ──▶ use ──▶ zeroize
+```
+
+## 6. Data model + API changes (Rust-only, new migrations)
+
+- `noetl.credential` + `noetl.keychain`: add `wrapped_dek BYTEA`,
+  `kek_provider TEXT`, `kek_key_id TEXT`, `kek_key_version TEXT`,
+  `enc_alg TEXT`, `enc_version SMALLINT`, `residency TEXT NULL`, and a
+  `wrap_regions JSONB NULL` (per-region wrapped DEKs for option 5b).
+- `noetl.runtime`: add `ephemeral_pubkey BYTEA`, `pubkey_expires_at`.
+- New `noetl.secret_audit` (append-only): `id, ts, principal, alias,
+  provider, region, execution_id, action, outcome`.
+- `POST /api/credentials` / keychain write: envelope-encrypt (gen DEK →
+  KMS.wrap → store).
+- `GET /api/credentials/{alias}?seal_to=<worker_pubkey>&execution_id=…`:
+  returns a **sealed** blob (not plaintext). The legacy plaintext path is
+  retained only behind admin RBAC + audit for break-glass/dev.
+- New internal `POST /api/internal/secrets/resolve` (system-pool/broker,
+  residency-aware) per `data-access-boundary.md`.
+- noetl-tools `secrets` / `secret_manager` tool dispatches to the
+  `SecretProvider` registry and understands `secret://…`.
+
+## 7. Provider matrix
+
+| Provider | KMS (KEK) | Secret manager | Workload-identity auth |
+| :-- | :-: | :-: | :-- |
+| GCP | Cloud KMS | Secret Manager | GKE Workload Identity |
+| AWS | KMS | Secrets Manager | IRSA |
+| Azure | Key Vault keys | **Key Vault secrets (new)** | Azure Workload Identity |
+| HashiCorp Vault | Transit | KV v2 + dynamic | Vault K8s auth |
+| Kubernetes | — (use cloud KMS) | **Secrets (new)** | ServiceAccount token |
+| Local/dev | file (insecure, gated) | env | — |
+
+## 8. Phased plan (each phase = its own sub-issues + PRs, Rust-only)
+
+| Phase | Deliverable | Repos |
+| :-- | :-- | :-- |
+| **0** | This design + threat model + decisions sign-off | ai-meta |
+| **1** | Envelope-encryption core: `KeyManager` trait + `LocalDevKms`; new columns + migration + re-encrypt job; **remove the all-zeros default (fail-closed)** | server |
+| **2** | KMS providers: GcpKms, AwsKms, AzureKeyVaultKeys, VaultTransit (feature-gated) | server |
+| **3** | Secret providers + `secret://` resolver: GCP SM, AWS SM, Azure KV, Vault, K8s | tools |
+| **4** | Sealed worker delivery: ephemeral keypair + registration, server seals, worker unseals + `zeroize` | server, worker |
+| **5** | mTLS transport (SPIFFE / cert-manager): server TLS listener + worker client certs | server, worker, ops |
+| **6** | Residency-aware distributed resolution: region brokers, KMS-per-region, dynamic short-lived secrets | server, ops |
+| **7** | Key rotation job + key versioning + `secret_audit` + token auto-renewal | server |
+
+Phases 1–4 are the security-validation must-haves (managed keys, no
+plaintext to workers). 5–7 harden transit, distribution, and rotation.
+
+## 9. Open decisions (need user input before Phase 1)
+
+1. **Primary cloud / KMS first.** Which KMS does Phase 2 implement first —
+   GCP Cloud KMS, AWS KMS, Azure Key Vault, or Vault Transit? (Drives the
+   reference implementation; others follow the same trait.)
+2. **Multi-region key strategy.** Multi-region KEK (5a) vs per-region wrap
+   (5b) — depends on whether the chosen KMS offers multi-region keys.
+3. **Sealed delivery vs mTLS-only.** Do both (recommended, defense in
+   depth) or start with mTLS-only and add sealing later?
+4. **Residency requirements.** Are there hard data-residency boundaries to
+   enforce now (e.g., EU-only secrets), or is that future-proofing?
+5. **Dynamic vs static secrets.** How aggressively to push short-lived
+   dynamic creds (Vault/STS) vs encrypted-at-rest static creds?
+6. **Break-glass plaintext read.** Keep an admin-RBAC + audited plaintext
+   `include_data=true` path, or remove it entirely (sealed-only)?
+
+## 10. Compliance mapping (why this passes review)
+
+| Requirement (SOC2 / ISO 27001 / PCI-DSS) | Met by |
+| :-- | :-- |
+| Encryption at rest with **managed** keys | Phase 1–2 (KMS-backed envelope) |
+| No hardcoded / static keys | Phase 1 (kill all-zeros default, fail-closed) |
+| Key rotation | Phase 7 (versioned re-wrap) |
+| Encryption in transit | Phase 4–5 (sealed delivery + mTLS) |
+| Least privilege + access logging | Phase 6–7 (`secret_audit`, RBAC) |
+| Data residency | Phase 6 (region brokers + residency policy) |
+| Secret sprawl / external managers | Phase 3 (GCP/AWS/Azure/Vault/K8s) |
+
+## 11. Related
+
+- [`agents/rules/execution-model.md`](https://github.com/noetl/ai-meta/blob/main/agents/rules/execution-model.md)
+  — "Secrets and credentials rule" (keychain by alias; runtime vs
+  business-logic secrets; already-in-place trust).
+- [`agents/rules/data-access-boundary.md`](https://github.com/noetl/ai-meta/blob/main/agents/rules/data-access-boundary.md)
+  — system-pool playbooks for `noetl.*` access; the secret broker is a
+  system playbook.
+- [`agents/rules/observability.md`](https://github.com/noetl/ai-meta/blob/main/agents/rules/observability.md)
+  — every new `/api/internal/*` resolve endpoint ships span + metric +
+  `execution_id`; `secret_audit` is the access trail.
+- Phase F sharding ([Umbrella: Rust Server Port](Umbrella-Rust-Server-Port))
+  — region/shard routing is reused for region-local brokers.
