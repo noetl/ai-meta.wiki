@@ -1,6 +1,6 @@
 # NoETL Ecosystem Dashboard
 
-**Last refreshed:** 2026-06-05 (Claude session — Rust-only regression rig (canonical v10 SQL + http config-shape fixes, noetl-tools v2.18.4; dollar-quote splitter fix in flight, tools#27) + **new umbrella #61: Secrets Wallet (Rust)** design — envelope encryption + KMS/secret-provider plugins + sealed worker delivery + distributed multi-region resolution.  server v2.19.7 + worker v5.11.3 + tools v2.18.4)
+**Last refreshed:** 2026-06-05 (Claude session — **Secrets Wallet (Rust) umbrella #61** design + **Phase 1a shipped**: server **v2.19.8** removes the all-zeros default encryption key + fails closed (server#75, kind-validated).  Also: dollar-quote splitter tools **v2.18.5** (server#27).  server v2.19.8 + worker v5.11.3 + tools v2.18.5)
 **Refresh cadence:** every session that lands meaningful cross-repo work (per `agents/rules/wiki-maintenance.md` Rule 0a)
 
 > **Standing direction (2026-06-04).** Per [memory entry][m-rust-only],
@@ -67,7 +67,7 @@ Quick view of the production repos and their current versions
 
 | Repo | Role | Version | Recent |
 |---|---|---|---|
-| [`noetl/server`][r-server] | Rust control plane | **v2.19.7** | defers task_sequence `_prev`/`_results` refs at command-build (server#73) so nested-pipeline templates render at task_sequence runtime — `iterator_save_test` GREEN.  Prior: credential store TEXT/base64 (v2.19.6, server#71); v10 control-flow end-to-end (v2.19.5, server#69, 6 commits) |
+| [`noetl/server`][r-server] | Rust control plane | **v2.19.8** | **Secrets Wallet Phase 1a** — removes the all-zeros default encryption key + fails closed when no key is configured (server#75, tracks #61).  Prior: defer task_sequence `_prev`/`_results` at command-build (v2.19.7, server#73); credential store TEXT/base64 (v2.19.6, server#71); v10 control-flow end-to-end (v2.19.5, server#69) |
 | [`noetl/worker`][r-worker] | Rust NATS pull worker | **v5.11.3** (+ noetl-tools 2.18.4, worker#51) | adopts noetl-tools 2.18.4 (duckdb `command:` alias + http param/header coercion, worker#51) then 2.18.3 (multi-statement SQL + postgres `command:` alias, worker#50).  Prior: keychain aliases on task_sequence SUB-tasks (worker#48); `credential:`-key alias (v5.11.2, worker#46); array `tool_config` preserve (v5.11.1, worker#44) |
 | [`noetl/tools`][r-tools] | Shared tool registry crate | **v2.18.4** | duckdb `command:` alias + http `params`/`headers`/`form` non-string coercion (tools#26); postgres `command:` alias + multi-statement SQL on postgres + duckdb (tools#24, v2.18.3); postgres real-SQLSTATE errors (tools#21, v2.18.2); TaskSequenceTool (#18); PythonTool result-global capture (#17) |
 | [`noetl/cli`][r-cli] | Rust CLI + local-mode runner | v4.9.0 | Includes `noetl-executor` 0.4.0 crate |
@@ -309,6 +309,11 @@ Recent (2026-06):
 - **2026-06-05** — `noetl/tools` **v2.18.2** — postgres tool surfaces
   the real SQLSTATE + message instead of `db error` (tools#21); worker
   bumped to it (worker#49).
+- **2026-06-05** — `noetl/server` **v2.19.8** — **Secrets Wallet Phase 1a**:
+  remove the all-zeros default encryption key, fail closed (server#75,
+  tracks #61). Kind-validated.
+- **2026-06-05** — `noetl/tools` **v2.18.5** — dollar-quote-aware statement
+  splitter; the 2.18.3 splitter shredded plpgsql `$$ … $$` blocks (tools#27).
 - **2026-06-05** — `noetl/server` **v2.19.7** — defer task_sequence
   `_prev`/`_results` refs at command-build (server#73); nested-pipeline
   templates render at runtime → `iterator_save_test` GREEN.
