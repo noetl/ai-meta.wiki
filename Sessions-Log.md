@@ -14,6 +14,51 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-05 (Keychain-credential path validated on Rust-only)
+
+**Agent:** Claude (continuation of the same multi-day session)
+**Repos touched:** `noetl/server`, `noetl/worker`, `noetl/ai-meta`, `noetl/ai-meta.wiki`; kind cluster (Rust server + Rust worker, Python at 0)
+
+**Headline.** Continuing R5 Tier 4, registered the `pg_k8s` postgres
+credential (from the credentials dir) and probed the DB-backed
+fixtures.  Surfaced + fixed a **3-bug chain** in the keychain-
+credential subsystem, each gating the next; the credential path is
+now proven end-to-end for plain DB steps.
+
+**Fixes shipped:**
+
+| Layer | Fix | Status |
+|---|---|---|
+| `noetl/server` v2.19.6 ([server#71](https://github.com/noetl/server/pull/71), closes [server#70](https://github.com/noetl/server/issues/70)) | Credential store base64-armors the AES-GCM blob for the TEXT `data_encrypted` column.  Was binding `Vec<u8>` (BYTEA) to TEXT → `POST /api/credentials` 500'd, blocking **every** keychain credential. | **Validated** — `pg_k8s` registers + round-trips (host/db/password decrypt correctly). |
+| `noetl/worker` v5.11.2 ([worker#46](https://github.com/noetl/worker/pull/46), closes [worker#45](https://github.com/noetl/worker/issues/45)) | `resolve_auth_alias` read only the `auth:` key; v10 playbooks carry the alias under `credential:`.  Accept both; strip both. | **Validated** — `iterator_save_test`'s `create_table` connects + runs DDL against the real `demo_noetl` DB. |
+
+**Proof the credential path works:** the keychain `postgres`
+credential register → AES-GCM decrypt → `db_host`/`db_port`/… field
+map → postgres connection chain ran a real `CREATE TABLE` against
+`demo_noetl` on the Rust-only kind stack.  (Validated the credential
+values independently: direct `psql` with them returns
+`CONN_OK|demo|demo_noetl`.)
+
+**Filed for a follow-up round:**
+
+- [worker#47](https://github.com/noetl/worker/issues/47) — nested
+  task_sequence credentials don't resolve.  `process_items`'s
+  `save_item` is a postgres task *inside* a pipeline; task_sequence
+  dispatches sub-tasks through noetl-tools (no ControlPlaneClient),
+  bypassing worker-side alias resolution.  Recommended fix: worker
+  pre-resolves nested aliases before dispatching the pipeline.  This
+  is the only remaining blocker for `iterator_save_test` reaching
+  `playbook.completed`.
+- `postgres_test`'s `query_catalog` step has no `credential:` (relies
+  on a default connection not wired in the Rust-only kind cluster) —
+  a fixture-design gap, not a code bug.
+
+**Pointers bumped:** server → `7a845da` (v2.19.6), worker → `4144ea0` (v5.11.2).
+
+**Tracking:** [noetl/ai-meta#54](https://github.com/noetl/ai-meta/issues/54) stays open — R5 remaining: nested-pipeline credentials (worker#47), sharded-N=2 mode, 60-fixture regression rig, production cutover.
+
+---
+
 ## 2026-06-05 (v10 control-flow end-to-end on Rust-only)
 
 **Agent:** Claude (continuation of the same multi-day session)

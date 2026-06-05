@@ -1,6 +1,6 @@
 # NoETL Ecosystem Dashboard
 
-**Last refreshed:** 2026-06-05 (Claude session — v10 control-flow runs end-to-end on Rust-only stack: 4 fixtures reach `playbook.completed`; server v2.19.5 + worker v5.11.1 + tools v2.18.1)
+**Last refreshed:** 2026-06-05 (Claude session — v10 control-flow + keychain-credential path validated on Rust-only: 4 control-flow fixtures reach `playbook.completed`; postgres credential register→decrypt→connect proven; server v2.19.6 + worker v5.11.2 + tools v2.18.1)
 **Refresh cadence:** every session that lands meaningful cross-repo work (per `agents/rules/wiki-maintenance.md` Rule 0a)
 
 > **Standing direction (2026-06-04).** Per [memory entry][m-rust-only],
@@ -32,7 +32,7 @@ session decisions.
 
 | # | Opened | Last update | Umbrella | Status | Wiki page |
 |---|---|---|---|---|---|
-| **[#54][i54]** | 2026-06-04 | **2026-06-05** | **Phase F R5 — regression + e2e validation (Rust-only)** | Tier 1 (cargo unit) ✅; Tier 3 (kind validation rigs) ✅; Tier 4 (e2e playbooks): the full v10 control-flow surface now runs end-to-end on Rust-only — `start_with_action`, `end_with_action`, `loop_test`, `control_flow_workbook` all reach `playbook.completed`; `actions_test` correct-fails (missing `TEST_SECRET` env).  This iteration: 6 server commits (v2.19.5 — catalog INT4 + catalog_id alias + ToolSpec skip-null + orchestrator end-step-with-action + template Chainable-undefined + end-step trigger gate; server#68) + 1 worker commit (v5.11.1 — array `tool_config` preserve for task_sequence; worker#43) + tools v2.18.1 (task_sequence worker-envelope).  Tier 2 (Python pytest) dropped from R5 scope.  Remaining: sharded-N=2 mode + 60-fixture regression rig + production cutover (separate ops decision). | [Umbrella: Rust Server Port](Umbrella-Rust-Server-Port) (R5 follow-ups tracked there) |
+| **[#54][i54]** | 2026-06-04 | **2026-06-05** | **Phase F R5 — regression + e2e validation (Rust-only)** | Tier 1 (cargo unit) ✅; Tier 3 (kind validation rigs) ✅; Tier 4 (e2e playbooks): the full v10 control-flow surface now runs end-to-end on Rust-only — `start_with_action`, `end_with_action`, `loop_test`, `control_flow_workbook` all reach `playbook.completed`; `actions_test` correct-fails (missing `TEST_SECRET` env).  This iteration: 6 server commits (v2.19.5 — catalog INT4 + catalog_id alias + ToolSpec skip-null + orchestrator end-step-with-action + template Chainable-undefined + end-step trigger gate; server#68) + 1 worker commit (v5.11.1 — array `tool_config` preserve for task_sequence; worker#43) + tools v2.18.1 (task_sequence worker-envelope).  Tier 2 (Python pytest) dropped from R5 scope.  **Credential-path widening** (server v2.19.6 + worker v5.11.2): keychain `postgres` credential register→decrypt→alias-resolve→connect proven end-to-end — `iterator_save_test`'s `create_table` runs against the real `demo_noetl` DB.  Fixed: credential store TEXT/base64 (server#71), `credential:`-key alias resolution (worker#46).  Remaining: nested-pipeline credentials (worker#47), sharded-N=2 mode, 60-fixture regression rig, production cutover. | [Umbrella: Rust Server Port](Umbrella-Rust-Server-Port) (R5 follow-ups tracked there) |
 | **[#49][i49]** | 2026-06-02 | **2026-06-04** | **Rust server FastAPI parity port — primary** | v2.19.4 deployed.  Phase A (reads) + Phase B (writes) + Phase C (internal endpoints) + Phase D (orchestrator engine) + Phase E (SSE) + Phase F (sharding) all shipped.  v10 playbook compatibility complete on the Rust path: workload + input alias + pipeline shape + failure termination + workbook resolution + orchestrator template context. | [Umbrella: Rust Server Port](Umbrella-Rust-Server-Port) |
 | [#43][i43] | 2026-06-02 | 2026-06-02 | R-3 Phase C-2: container tool kind callback for K8s Job dispatch | In flight (design) | [Umbrella: Container Tool Callback](Umbrella-Container-Tool-Callback) |
 
@@ -65,8 +65,8 @@ Quick view of the production repos and their current versions
 
 | Repo | Role | Version | Recent |
 |---|---|---|---|
-| [`noetl/server`][r-server] | Rust control plane | **v2.19.5** | v10 control-flow runs end-to-end on Rust-only (server#69, 6 commits): catalog INT4 + catalog_id alias, ToolSpec skip-null serialize, orchestrator end-step-with-action + task_sequence flatten + intra-pass dedup, template Chainable-undefined, end-step trigger gate.  Prior: orchestrator template context + call.done (#67), workbook + pipeline + failure termination (#61, #63, #65) |
-| [`noetl/worker`][r-worker] | Rust NATS pull worker | **v5.11.1** | preserve array `tool_config` for task_sequence (worker#44) so every v10 `tool: [...]` step dispatches; noetl-tools bumped 2.16 → 2.18.1 |
+| [`noetl/server`][r-server] | Rust control plane | **v2.19.6** | credential store base64-armors the AES-GCM blob for the TEXT `data_encrypted` column (server#71) — keychain creds now register + round-trip.  Prior (v2.19.5): v10 control-flow end-to-end (server#69, 6 commits — catalog INT4/alias, ToolSpec skip-null, orchestrator end-step + flatten + dedup, template Chainable, end-step trigger gate) |
+| [`noetl/worker`][r-worker] | Rust NATS pull worker | **v5.11.2** | resolves the keychain alias under the v10 `credential:` key (worker#46) — postgres/http steps connect.  Prior (v5.11.1): preserve array `tool_config` for task_sequence (worker#44); noetl-tools 2.18.1 |
 | [`noetl/tools`][r-tools] | Shared tool registry crate | **v2.18.1** | task_sequence `parse_tasks` accepts the worker-envelope shape (`tool_config` key); TaskSequenceTool (#18); PythonTool result-global capture (#17) |
 | [`noetl/cli`][r-cli] | Rust CLI + local-mode runner | v4.9.0 | Includes `noetl-executor` 0.4.0 crate |
 | [`noetl/gateway`][r-gateway] | Gatekeeper — auth + SSE | **v3.2.0** | Phase F R3b-2 shard-info twin endpoint |
@@ -101,7 +101,7 @@ against the Rust topology by default:
               └────────┬─────────┘
                        │ HTTPS
               ┌────────▼──────────────────────────────┐
-              │  noetl-server-rust  (v2.19.5)         │
+              │  noetl-server-rust  (v2.19.6)         │
               │  catalog · execute · events ·         │
               │  /api/internal · DbPoolMap sharding   │
               │  orchestrator engine · SSE            │
@@ -117,7 +117,7 @@ against the Rust topology by default:
         ▼                             ▼
   ┌──────────────────┐         ┌──────────────────┐
   │ noetl-worker-    │         │ worker-system-   │
-  │ rust v5.11.1     │         │ pool             │
+  │ rust v5.11.2     │         │ pool             │
   │ (shared pool)    │         │ (Rust, runs      │
   │                  │         │  system          │
   │ noetl-tools      │         │  playbooks)      │
@@ -210,6 +210,17 @@ Chronological notes on what each session accomplished — see
 
 **Most recent (top of log):**
 
+- **2026-06-05** — *Keychain-credential path validated on Rust-only*.
+  Continuing R5 Tier 4, registered the `pg_k8s` postgres credential
+  and probed the DB-backed fixtures.  Surfaced + fixed a 3-bug chain
+  in the keychain subsystem: credential store bound AES-GCM `Vec<u8>`
+  to a TEXT column (server#71, v2.19.6); alias resolution read only
+  the `auth:` key not v10's `credential:` (worker#46, v5.11.2).
+  Proven: `iterator_save_test`'s `create_table` connects + runs DDL
+  against the real `demo_noetl` DB.  Third bug — nested-pipeline
+  credentials (task_sequence sub-tasks bypass worker resolution) —
+  filed as worker#47 for a follow-up round.
+  [Session details](Sessions-Log#2026-06-05-keychain-credential-path-validated-on-rust-only)
 - **2026-06-05** — *v10 control-flow runs end-to-end on Rust-only*.
   Phase F R5 Tier 4 re-probe found + fixed 7 more bugs across the
   Rust stack (server v2.19.5 server#69 6 commits, worker v5.11.1
@@ -249,6 +260,11 @@ to GitHub Releases pages.
 
 Recent (2026-06):
 
+- **2026-06-05** — `noetl/server` **v2.19.6** — credential store
+  base64-armors the AES-GCM blob for the TEXT `data_encrypted`
+  column (server#71); keychain creds register + round-trip.
+- **2026-06-05** — `noetl/worker` **v5.11.2** — resolves keychain
+  alias under the v10 `credential:` key (worker#46).
 - **2026-06-05** — `noetl/server` **v2.19.5** — v10 control-flow
   end-to-end (server#69, 6 commits): catalog INT4 + catalog_id
   alias, ToolSpec skip-null, orchestrator end-step-with-action +
