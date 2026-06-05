@@ -1,6 +1,8 @@
 # Umbrella — Secrets Wallet (Rust)
 
-**Status:** Design (Phase 0 — proposal, awaiting sign-off)
+**Status:** Building — **Phases 1 + 2 shipped** (envelope encryption + GCP
+Cloud KMS for the KEK, server v2.21.0 / v2.22.0); **Phase 3a in flight**
+(GCP Secret Manager provider, noetl/tools#29).
 **Tracking issue:** [noetl/ai-meta#61](https://github.com/noetl/ai-meta/issues/61)
 **Scope:** `noetl/server`, `noetl/worker`, `noetl/tools`, `noetl/ops` —
 **Rust only. Do not touch Python (`repos/noetl`).**
@@ -325,17 +327,17 @@ playbook step: auth: secret://wallet/pg_eu  (residency=eu)
 
 ## 8. Phased plan (each phase = its own sub-issues + PRs, Rust-only)
 
-| Phase | Deliverable | Repos |
-| :-- | :-- | :-- |
-| **0** | This design + threat model + decisions sign-off | ai-meta |
-| **1** | Envelope-encryption core: `KeyManager` trait + `LocalDevKms`; new columns + migration + re-encrypt job for **both `noetl.credential` and `noetl.keychain`**; **remove the all-zeros default (fail-closed)** — Phase **1a** (this PR, server#75) ships the fail-closed step first | server |
-| **3a** | Keychain as execution-scoped cache: write resolved secrets/tokens envelope-encrypted with scope + TTL; **sub-playbook inheritance** via the `parent_execution_id` lineage walk (single refresh authority across the execution tree) | server |
-| **2** | KMS providers: GcpKms, AwsKms, AzureKeyVaultKeys, VaultTransit (feature-gated) | server |
-| **3** | Secret providers + `secret://` resolver: GCP SM, AWS SM, Azure KV, Vault, K8s | tools |
-| **4** | Sealed worker delivery: ephemeral keypair + registration, server seals, worker unseals + `zeroize` | server, worker |
-| **5** | mTLS transport (SPIFFE / cert-manager): server TLS listener + worker client certs | server, worker, ops |
-| **6** | Residency-aware distributed resolution: region brokers, KMS-per-region, dynamic short-lived secrets | server, ops |
-| **7** | Key rotation job + key versioning + `secret_audit` + token auto-renewal | server |
+| Phase | Status | Deliverable | Repos |
+| :-- | :-- | :-- | :-- |
+| **0** | ✅ | This design + threat model + decisions sign-off | ai-meta |
+| **1** | ✅ v2.19.8–v2.21.0 | Envelope-encryption core: `KeyManager` trait + `LocalDevKms`; self-describing storage blob (no migration) for **both `noetl.credential` and `noetl.keychain`**; **fail-closed key** (1a, server#75) + envelope core (1b, server#77) + live wiring (1c/1d, server#79) | server |
+| **2** | ✅ v2.22.0 | KMS providers: **GcpKms** (server#81) — Cloud KMS `:encrypt`/`:decrypt` + Workload Identity; runtime `NOETL_KMS_PROVIDER`. AwsKms / AzureKeyVaultKeys / VaultTransit follow behind the same trait | server |
+| **3** | 🔄 3a in flight | Secret providers + resolver: **GCP SM** (3a, noetl/tools#29 — `SecretProvider` trait + `GcpSecretManager`), then AWS SM, Azure KV, Vault, K8s | tools |
+| — | ⏳ | Keychain as execution-scoped cache: resolved secrets/tokens envelope-encrypted with scope + TTL; **sub-playbook inheritance** via the `parent_execution_id` lineage walk (single refresh authority across the execution tree) | server |
+| **4** | ⏳ | Sealed worker delivery: ephemeral keypair + registration, server seals, worker unseals + `zeroize` | server, worker |
+| **5** | ⏳ | mTLS transport (SPIFFE / cert-manager): server TLS listener + worker client certs | server, worker, ops |
+| **6** | ⏳ | Residency-aware distributed resolution: region brokers, KMS-per-region, dynamic short-lived secrets | server, ops |
+| **7** | ⏳ | Key rotation job + key versioning + `secret_audit` + token auto-renewal | server |
 
 Phases 1–4 are the security-validation must-haves (managed keys, no
 plaintext to workers). 5–7 harden transit, distribution, and rotation.
