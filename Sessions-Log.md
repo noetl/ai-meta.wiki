@@ -14,6 +14,58 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-05 (Secrets Wallet Phase 1 — envelope encryption live)
+
+**Agent:** Claude (continuation of the same multi-day session)
+**Repos touched:** `noetl/server`, `noetl/ai-meta`, `noetl/ai-meta.wiki`; kind cluster (Rust-only)
+
+**Headline.** Implemented + shipped **Phase 1 of the Secrets Wallet**
+([noetl/ai-meta#61](https://github.com/noetl/ai-meta/issues/61)) — secrets
+now go from "AES-encrypted under a single static (all-zeros-default) master
+key" to **envelope encryption**: each credential / keychain record is sealed
+with its own per-record DEK, and the DEK is wrapped by the KEK.
+
+- **1a — fail-closed key** ([noetl/server#75](https://github.com/noetl/server/pull/75),
+  v2.19.8): removed the hardcoded all-zeros `DEFAULT_ENCRYPTION_KEY`; the
+  server refuses to start without a configured key (explicit
+  `NOETL_ALLOW_INSECURE_DEFAULT_KEY` dev escape hatch). 5 tests; deployed via
+  `noetl-secret`.
+- **1b — envelope core** ([noetl/server#77](https://github.com/noetl/server/pull/77),
+  v2.20.0): `KeyManager` async trait (KEK boundary) + `WrappedDek` +
+  `LocalDevKms` (wraps DEKs with the master key; GCP/AWS/Azure/Vault KMS land
+  in Phase 2 behind the same trait) + `EnvelopeCipher` (per-record DEK →
+  AES-256-GCM → wrap; DEKs `zeroize`d). 8 tests, library-only.
+- **1c/1d — live wiring** ([noetl/server#79](https://github.com/noetl/server/pull/79),
+  v2.21.0): `CredentialService` + `KeychainService` replace the raw
+  `Encryptor` with `EnvelopeCipher`. Stored form is a self-describing
+  `{"v":1,"alg":"AES-256-GCM","ct":…,"dek":{…}}` JSON blob in the existing
+  column — **no schema migration** (the server has none; the blob is
+  self-describing). **Forward-only**: no legacy master-key path (per user —
+  "legacy is a placeholder for mistakes"); pre-wallet records are rejected
+  and re-registered.
+
+**Validated end-to-end on kind (Rust-only).** Built + deployed each image;
+for 1c/1d performed the one-way cutover: the old master-key `pg_k8s` record
+returned `not a wallet envelope record` (forward-only confirmed), re-registered
+21 dir credentials, confirmed the raw `noetl.credential.data_encrypted` is the
+`{"v":1,…}` envelope blob, `pg_k8s` decrypts, and `iterator_save_test` /
+`json_serialization_save` / `simple_python` run green on the envelope stack.
+
+**Design refinements folded in** (per user): `noetl.keychain` = the
+per-execution cache of resolved secrets / minted tokens with **sub-playbook
+inheritance** (lineage walk via `parent_execution_id`); the storage approach
+shifted columns → self-describing blob (no migration). Flagged a pre-existing
+`playbook::parser::tests::test_parse_invalid_next_reference` failure on server
+main (independent of this work).
+
+**Next.** Phase 2 — implement `KeyManager` with **GCP Cloud KMS** so the KEK
+leaves the process (no stored-format change).
+
+**Pointers.** ai-meta `repos/server` → `70981d0` (v2.21.0).  Tracks
+[noetl/ai-meta#61](https://github.com/noetl/ai-meta/issues/61).
+
+---
+
 ## 2026-06-05 (Secrets Wallet design + dollar-quote splitter fix)
 
 **Agent:** Claude (continuation of the same multi-day session)
