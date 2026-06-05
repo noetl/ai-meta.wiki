@@ -14,6 +14,49 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-04 (Rust-only direction + canonical v10 playbook compat)
+
+**Agent:** Claude (continuation of the same multi-day session)
+**Repos touched:** `noetl/server`, `noetl/ai-meta`, `noetl/ai-meta.wiki`
+
+### Headline
+
+User directive: "ignore any python related tasks. We need working rust implementation."  Captured as a [standing memory entry](https://github.com/noetl/ai-meta/blob/main/memory/inbox/2026/06/20260605-005607-standing-direction-rust-only-focus-ignore-python-tasks.md); Phase F R5 scope narrowed to Rust-only tiers (Tier 2 Python pytest dropped); noetl/noetl#663 (pytest debt triage) deprioritized via comment.  Two more Rust e2e gaps fixed via [noetl/server#59](https://github.com/noetl/server/pull/59) (v2.19.2) → [noetl/ai-meta#56](https://github.com/noetl/ai-meta/issues/56), [noetl/server#58](https://github.com/noetl/server/issues/58).  hello_world e2e now prints `HELLO_WORLD: Hello World` end-to-end on the Rust-only stack.
+
+### What landed
+
+- **Standing direction** — memory inbox entry pinning Rust-only focus.  Future sessions that read the session-start file list will see it before reaching for any Python work.
+- **R5 umbrella scope** — narrowed via comment on [noetl/ai-meta#54](https://github.com/noetl/ai-meta/issues/54).  Completion criteria are now Tier 1 (cargo unit) + Tier 3 (kind validation rigs) + Tier 4 (E2E playbooks on Rust-only stack).  Tier 2 (Python pytest) dropped.
+- **PR [noetl/server#59](https://github.com/noetl/server/pull/59)** (v2.19.2) — two interlocking YAML-decode fixes:
+  1. `ToolSpec.args` accepts `input` as a serde alias.  The v10 playbook YAML's `tool.input:` shape (446 occurrences in e2e fixtures vs. 37 for `args:`) no longer silently drops.  Without this, the worker's `globals().update(args)` got an empty dict.
+  2. `emit_playbook_started_event` merges `playbook.workload` defaults with `request.payload` overrides before recording the event.  Without this, `ExecutionState::handle_event` hydrated `state.workload` from an event carrying only the request payload, and downstream steps' `build_context()` returned `{}` (start step worked because `generate_initial_commands` did its own merge for the start step's command context — divergent merge sites + silent drift).
+
+### Validation
+
+Three-state diagnostic on the hello_world fixture in local kind (Python deployments scaled to 0, Rust server + Rust worker):
+
+- No fix → `NameError: name 'message' is not defined` (input dropped at decode).
+- Input alias only → `HELLO_WORLD: None` (input present but workload empty downstream).
+- **Both fixes → `HELLO_WORLD: Hello World`** ✅.
+
+`cargo test -p noetl-server --lib playbook::types` — 11/11 pass including 2 new ones (`test_tool_spec_accepts_input_alias_for_args`, `test_tool_spec_accepts_args_field_directly`).  `cargo test -p noetl-server --lib handlers::execute` — 2/2 pass.
+
+### Pointers
+
+- noetl/server PR: [#59](https://github.com/noetl/server/pull/59) (v2.19.2)
+- noetl/server sub-issue: [#58](https://github.com/noetl/server/issues/58)
+- ai-meta umbrella: [#56](https://github.com/noetl/ai-meta/issues/56)
+- R5 umbrella update: [comment on #54](https://github.com/noetl/ai-meta/issues/54)
+- Python debt deprioritized: [comment on noetl/noetl#663](https://github.com/noetl/noetl/issues/663)
+- ai-meta pointer bump commit: see latest `chore(sync): bump server to e99041a` in ai-meta `main`.
+
+### Status
+
+- Phase F R5 Tier 4 (E2E playbooks): hello_world ✅ on Rust-only stack.
+- Next R3-era fixtures (control_flow R3a, iterator R3b, parallel R3c) ride on the same fixes — they'll either work or surface the next concrete gap.
+
+---
+
 ## 2026-06-04 (Phase F R5 follow-up) — Rust worker → Rust server event-id wire-shape unblocker
 
 **Agent:** Claude (continuation of the same multi-day session)
