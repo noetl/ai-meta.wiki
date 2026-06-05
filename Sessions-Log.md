@@ -14,6 +14,47 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-05 (v10 control-flow end-to-end on Rust-only)
+
+**Agent:** Claude (continuation of the same multi-day session)
+**Repos touched:** `noetl/server`, `noetl/worker`, `noetl/tools`, `noetl/ai-meta`, `noetl/ai-meta.wiki`; kind cluster (Rust server + Rust worker, Python at 0)
+
+**Headline.** Phase F R5 Tier 4 re-probe drove the v10 control-flow
+fixtures through the Rust-only stack and found + fixed **7 distinct
+bugs** across server, worker, and tools.  Four fixtures now reach
+`playbook.completed`; one correct-fails on a missing test secret.
+
+**Validation (`fixtures/playbooks/...` on kind, Python scaled to 0):**
+
+| Fixture | Result | Surface |
+|---|---|---|
+| `tests/control-flow/start_with_action` | ✅ COMPLETED (19 ev) | conditional next.arcs + `set:` blocks; `process` reads `from_start: true` captured from start |
+| `tests/control-flow/end_with_action` | ✅ COMPLETED (19 ev) | terminal step with its own action ran — `Cleanup performed on temp_session_12345`, `ctx.temp_table` threaded from process_data |
+| `test/loop` (loop_test) | ✅ COMPLETED (41 ev) | `loop:` iterator fan-out (R3b) |
+| `fixtures/playbooks/control_flow_workbook` | ✅ COMPLETED (37 ev) | workbook resolution → conditional hot-path → parallel `hot_task_a`/`hot_task_b` → terminal |
+| `test/actions` (actions_test) | ⚠️ correct-FAIL | `test_secrets` needs `TEST_SECRET` env (not provisioned); failure-termination fired cleanly |
+
+**Fixes — [noetl/server#69](https://github.com/noetl/server/pull/69) (v2.19.5, 6 commits; closes [server#68](https://github.com/noetl/server/issues/68)):**
+
+1. **catalog INT4** — `get_next_version` SQL: `smallint + integer-literal` promotes to INT4 in Postgres; sqlx rejected the `i16` decode and `POST /api/catalog/register` 500'd.  Cast the whole expression back to `::smallint`.
+2. **catalog catalog_id** — `insert_catalog_entry` `RETURNING id` → `RETURNING catalog_id` (no `id` column; same alias-vs-column drift as the v2.1.5 list fix).
+3. **ToolSpec skip-null** — Option fields serialized absent values as JSON `null`; the worker handed `"args": null` to PythonConfig whose `#[serde(default)]` HashMap can't decode null (`invalid type: null, expected a map`).  `skip_serializing_if = "Option::is_none"` on all ToolSpec optionals.
+4. **orchestrator end-step + flatten + dedup** — `end` step with a `tool:` block now dispatches its action (was treated as a pure sentinel and silently skipped); `flatten_task_sequence_data` merges task_sequence's label-keyed result so `{{ start.data.x }}` resolves alongside `{{ start.label.data.x }}`; intra-pass `dispatched_in_pass` guard stops two parallel arcs converging on `end` from double-queueing.
+5. **template Chainable** — minijinja default `Lenient` fails attribute access of an undefined parent, so `{{ ctx.x | default(step.y) }}` threw before `default()` ran.  `UndefinedBehavior::Chainable` returns undefined for the missing chain and lets the fallback through — matches the Python reference's permissive Jinja2.  Plus a unit test pinning the real e2e flatten payload.
+6. **end-step trigger gate** — the `step != "end"` guard (from the #58-era sentinel model) kept end's `command.completed` from re-triggering the orchestrator, so the playbook stalled at `command.completed[end]` with no terminal event.  Dropped the exclusion in both single + batch ingest paths; `check_completion` now emits `playbook.completed`.
+
+**Fixes — [noetl/worker#44](https://github.com/noetl/worker/pull/44) (v5.11.1; closes [worker#43](https://github.com/noetl/worker/issues/43)):**
+
+7. **array tool_config preserve** — the dispatch path replaced any non-object `tool_config` with `{}`, silently dropping the pipeline array the server sends for every v10 `tool: [...]` step (routed as `task_sequence`).  Wrap arrays under a `tool_config` key so noetl-tools v2.18.1's `parse_tasks` receives its worker-envelope shape.
+
+**Supporting:** `noetl/tools` v2.18.1 (`parse_tasks` accepts `tool_config` key — shipped earlier in the chain); ai-meta@38287b7 rust-analyzer workspace setup + `agents/rules/rust-analyzer.md` (six Rust submodules wired into one `linkedProjects`, format-on-save, clippy on-save, extension recommendation).
+
+**Pointers bumped:** server → `52043a8` (v2.19.5), worker → `912678a` (v5.11.1), tools → `ff5b6e6` (v2.18.1).
+
+**Tracking:** [noetl/ai-meta#54](https://github.com/noetl/ai-meta/issues/54) stays open — R5 is a 4-tier umbrella; this lands the v10 control-flow slice of Tier 4.  Remaining: sharded-N=2 mode, the 60-fixture regression rig, and the production cutover (separate ops decision).
+
+---
+
 ## 2026-06-04 (Rust-only e2e complete — orchestrator template + noetl-tools chain + legacy cleanup)
 
 **Agent:** Claude (continuation of the same multi-day session)

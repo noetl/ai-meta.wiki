@@ -1,6 +1,6 @@
 # NoETL Ecosystem Dashboard
 
-**Last refreshed:** 2026-06-04 (Claude session — Rust-only e2e complete: control_flow_workbook runs end-to-end on the Rust stack; legacy Python deployments retired from kind)
+**Last refreshed:** 2026-06-05 (Claude session — v10 control-flow runs end-to-end on Rust-only stack: 4 fixtures reach `playbook.completed`; server v2.19.5 + worker v5.11.1 + tools v2.18.1)
 **Refresh cadence:** every session that lands meaningful cross-repo work (per `agents/rules/wiki-maintenance.md` Rule 0a)
 
 > **Standing direction (2026-06-04).** Per [memory entry][m-rust-only],
@@ -32,7 +32,7 @@ session decisions.
 
 | # | Opened | Last update | Umbrella | Status | Wiki page |
 |---|---|---|---|---|---|
-| **[#54][i54]** | 2026-06-04 | **2026-06-04** | **Phase F R5 — regression + e2e validation (Rust-only)** | Tier 1 (cargo unit) ✅; Tier 3 (kind validation rigs) ✅; Tier 4 (e2e playbooks): 7 fixtures clean end-to-end on Rust-only stack — hello_world, r3a, r3b, r3c, test/loop, test/simple_loop, **control_flow_workbook**.  Six interlocking server-side gaps (#55–#60) + two noetl-tools fixes (#15, #16) + worker dep bump shipped this iteration.  Tier 2 (Python pytest) dropped from R5 scope.  Production cutover (R5 closeout) remains a separate ops decision. | [Umbrella: Rust Server Port](Umbrella-Rust-Server-Port) (R5 follow-ups tracked there) |
+| **[#54][i54]** | 2026-06-04 | **2026-06-05** | **Phase F R5 — regression + e2e validation (Rust-only)** | Tier 1 (cargo unit) ✅; Tier 3 (kind validation rigs) ✅; Tier 4 (e2e playbooks): the full v10 control-flow surface now runs end-to-end on Rust-only — `start_with_action`, `end_with_action`, `loop_test`, `control_flow_workbook` all reach `playbook.completed`; `actions_test` correct-fails (missing `TEST_SECRET` env).  This iteration: 6 server commits (v2.19.5 — catalog INT4 + catalog_id alias + ToolSpec skip-null + orchestrator end-step-with-action + template Chainable-undefined + end-step trigger gate; server#68) + 1 worker commit (v5.11.1 — array `tool_config` preserve for task_sequence; worker#43) + tools v2.18.1 (task_sequence worker-envelope).  Tier 2 (Python pytest) dropped from R5 scope.  Remaining: sharded-N=2 mode + 60-fixture regression rig + production cutover (separate ops decision). | [Umbrella: Rust Server Port](Umbrella-Rust-Server-Port) (R5 follow-ups tracked there) |
 | **[#49][i49]** | 2026-06-02 | **2026-06-04** | **Rust server FastAPI parity port — primary** | v2.19.4 deployed.  Phase A (reads) + Phase B (writes) + Phase C (internal endpoints) + Phase D (orchestrator engine) + Phase E (SSE) + Phase F (sharding) all shipped.  v10 playbook compatibility complete on the Rust path: workload + input alias + pipeline shape + failure termination + workbook resolution + orchestrator template context. | [Umbrella: Rust Server Port](Umbrella-Rust-Server-Port) |
 | [#43][i43] | 2026-06-02 | 2026-06-02 | R-3 Phase C-2: container tool kind callback for K8s Job dispatch | In flight (design) | [Umbrella: Container Tool Callback](Umbrella-Container-Tool-Callback) |
 
@@ -65,9 +65,9 @@ Quick view of the production repos and their current versions
 
 | Repo | Role | Version | Recent |
 |---|---|---|---|
-| [`noetl/server`][r-server] | Rust control plane | **v2.19.4** | v10 playbook compatibility complete; orchestrator template context + call.done capture (#67); workbook resolution + pipeline shape + failure termination (#61, #63, #65); EE-5 lax decode + workload + input alias (#57, #59) |
-| [`noetl/worker`][r-worker] | Rust NATS pull worker | **v5.11.0** | noetl-tools bumped 2.16 → 2.18 (#42) — picks up PythonTool result capture + TaskSequenceTool |
-| [`noetl/tools`][r-tools] | Shared tool registry crate | **v2.18.0** | TaskSequenceTool (#18); PythonTool result-global capture via sentinel marker (#17) |
+| [`noetl/server`][r-server] | Rust control plane | **v2.19.5** | v10 control-flow runs end-to-end on Rust-only (server#69, 6 commits): catalog INT4 + catalog_id alias, ToolSpec skip-null serialize, orchestrator end-step-with-action + task_sequence flatten + intra-pass dedup, template Chainable-undefined, end-step trigger gate.  Prior: orchestrator template context + call.done (#67), workbook + pipeline + failure termination (#61, #63, #65) |
+| [`noetl/worker`][r-worker] | Rust NATS pull worker | **v5.11.1** | preserve array `tool_config` for task_sequence (worker#44) so every v10 `tool: [...]` step dispatches; noetl-tools bumped 2.16 → 2.18.1 |
+| [`noetl/tools`][r-tools] | Shared tool registry crate | **v2.18.1** | task_sequence `parse_tasks` accepts the worker-envelope shape (`tool_config` key); TaskSequenceTool (#18); PythonTool result-global capture (#17) |
 | [`noetl/cli`][r-cli] | Rust CLI + local-mode runner | v4.9.0 | Includes `noetl-executor` 0.4.0 crate |
 | [`noetl/gateway`][r-gateway] | Gatekeeper — auth + SSE | **v3.2.0** | Phase F R3b-2 shard-info twin endpoint |
 | [`noetl/noetl`][r-noetl] | Python control plane (legacy; retained for back-compat) | v4.12.1 | Deprioritized per [Rust-only direction][m-rust-only]; pytest debt at [noetl/noetl#663](https://github.com/noetl/noetl/issues/663) parked |
@@ -101,7 +101,7 @@ against the Rust topology by default:
               └────────┬─────────┘
                        │ HTTPS
               ┌────────▼──────────────────────────────┐
-              │  noetl-server-rust  (v2.19.4)         │
+              │  noetl-server-rust  (v2.19.5)         │
               │  catalog · execute · events ·         │
               │  /api/internal · DbPoolMap sharding   │
               │  orchestrator engine · SSE            │
@@ -117,11 +117,11 @@ against the Rust topology by default:
         ▼                             ▼
   ┌──────────────────┐         ┌──────────────────┐
   │ noetl-worker-    │         │ worker-system-   │
-  │ rust v5.11.0     │         │ pool             │
+  │ rust v5.11.1     │         │ pool             │
   │ (shared pool)    │         │ (Rust, runs      │
   │                  │         │  system          │
   │ noetl-tools      │         │  playbooks)      │
-  │ v2.18.0:         │         │                  │
+  │ v2.18.1:         │         │                  │
   │ python · shell · │         │ Consumer:        │
   │ http · postgres  │         │  ..._pool_system │
   │ duckdb · rhai ·  │         │ Filter:          │
@@ -210,6 +210,18 @@ Chronological notes on what each session accomplished — see
 
 **Most recent (top of log):**
 
+- **2026-06-05** — *v10 control-flow runs end-to-end on Rust-only*.
+  Phase F R5 Tier 4 re-probe found + fixed 7 more bugs across the
+  Rust stack (server v2.19.5 server#69 6 commits, worker v5.11.1
+  worker#44, tools v2.18.1).  Four v10 fixtures now reach
+  `playbook.completed` — `start_with_action`, `end_with_action`,
+  `loop_test`, `control_flow_workbook`; `actions_test` correct-fails
+  on a missing `TEST_SECRET` env.  Root-cause chain: catalog SQL
+  type drift → ToolSpec null-serialization → worker array-config
+  drop → orchestrator end-step skip + task_sequence label-wrap →
+  minijinja `Lenient`-vs-`Chainable` undefined → end-step trigger
+  gate.  Also: rust-analyzer workspace setup + rule (ai-meta@38287b7).
+  [Session details](Sessions-Log#2026-06-05-v10-control-flow-end-to-end-on-rust-only)
 - **2026-06-04 (late evening)** — *Rust-only e2e complete + legacy cleanup*.
   Six interlocking server gaps closed in one iteration (#55–#60)
   + two noetl-tools fixes (#15, #16); worker dep bump; kind cluster
@@ -237,6 +249,15 @@ to GitHub Releases pages.
 
 Recent (2026-06):
 
+- **2026-06-05** — `noetl/server` **v2.19.5** — v10 control-flow
+  end-to-end (server#69, 6 commits): catalog INT4 + catalog_id
+  alias, ToolSpec skip-null, orchestrator end-step-with-action +
+  task_sequence flatten + intra-pass dedup, template Chainable-
+  undefined, end-step trigger gate.
+- **2026-06-05** — `noetl/worker` **v5.11.1** — preserve array
+  `tool_config` for task_sequence (worker#44).
+- **2026-06-05** — `noetl/tools` **v2.18.1** — task_sequence
+  `parse_tasks` accepts worker-envelope shape.
 - **2026-06-04** — `noetl/server` **v2.19.4** — orchestrator
   template context: step data at top level + call.done capture.
 - **2026-06-04** — `noetl/tools` **v2.18.0** — TaskSequenceTool.
