@@ -14,6 +14,82 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-04 (Rust-only e2e complete — orchestrator template + noetl-tools chain + legacy cleanup)
+
+**Agent:** Claude (continuation of the same multi-day session)
+**Repos touched:** `noetl/server`, `noetl/tools`, `noetl/worker`, `noetl/ai-meta`, `noetl/ai-meta.wiki`; kind cluster cleanup
+
+### Headline
+
+**`control_flow_workbook` runs FULLY end-to-end on the Rust-only stack** 🎉 — first NoETL playbook to exercise the complete control-flow surface (workbook → python with result capture → conditional next.arcs → parallel branches → terminal) without touching Python.  Five fixes shipped across three repos in one iteration; legacy Python deployments wiped from the kind cluster.
+
+### What landed
+
+| # | Fix | PR | Closes |
+| :-- | :-- | :-- | :-- |
+| 1 | PythonTool result-global capture | [noetl/tools#17](https://github.com/noetl/tools/pull/17) (v2.17.1) | [noetl/tools#16](https://github.com/noetl/tools/issues/16) |
+| 2 | TaskSequenceTool runtime | [noetl/tools#18](https://github.com/noetl/tools/pull/18) (v2.18.0) | [noetl/tools#15](https://github.com/noetl/tools/issues/15) |
+| 3 | Worker bumps noetl-tools 2.16 → 2.18 | [noetl/worker#42](https://github.com/noetl/worker/pull/42) | (chore) |
+| 4 | Orchestrator template context (expose step data at top level + capture call.done) | [noetl/server#67](https://github.com/noetl/server/pull/67) (v2.19.4) | [noetl/ai-meta#60](https://github.com/noetl/ai-meta/issues/60), [noetl/server#66](https://github.com/noetl/server/issues/66) |
+| 5 | Kind cluster legacy cleanup | (kubectl) | — |
+
+### Why these fixes were interlocking
+
+After noetl/server v2.19.3 (workbook resolution + failure termination + pipeline shape) and the noetl-tools 2.17.1/2.18.0 fixes landed, `control_flow_workbook`'s `eval_flag` step ran the resolved python action successfully and assigned `result = {is_hot: True, message: 'hot'}` — but the orchestrator generated 0 commands on its `command.completed`.  Two interlocking server-side gaps:
+
+1. **`build_context` only exposed step results under `steps.<name>`**, not at the top level.  v10 YAML omits the `steps.` prefix: `{{ eval_flag.is_hot == true }}` resolved to undefined.
+2. **`apply_event` overwrote `step.result` with `command.completed`'s bare `{status, command_id}` envelope.**  The rich `{is_hot, message}` payload from `call.done` was silently dropped — no arm handled it.
+
+Even fixing #1 alone would have left `step.result` empty; even fixing #2 alone would have left the template lookup undefined.  Both required.
+
+### Validation
+
+Local kind on the Rust-only stack (Python deployments + statefulset + services + configmaps + SAs all deleted):
+
+```
+noetl exec tests/fixtures/playbooks/control_flow_workbook
+→ playbook_started
+→ start (python)
+→ eval_flag (workbook→python; is_hot=true captured)
+→ hot_path (next.arc when="{{ eval_flag.is_hot == true }}" matched)
+→ parallel hot_task_a + hot_task_b
+→ playbook.completed ✅
+```
+
+Same fixture stalled at `command.completed | eval_flag` before this iteration.
+
+### Kind cluster legacy cleanup
+
+User directive: "yes delete all legacy stuff."  Removed:
+
+- Deployments: `noetl-server` (Python), `noetl-worker` (Python), `noetl-outbox-publisher` (Python).
+- StatefulSet: `noetl-projector` (Python).
+- Services: `noetl`, `noetl-ext` (Python frontend ClusterIP + NodePort), `noetl-projector`, `noetl-worker-metrics`.
+- ServiceAccount: `noetl-worker` (used by deleted Python worker).
+- ConfigMaps: `noetl-outbox-publisher-config`, `noetl-projector-config`, `noetl-server-config`, `noetl-worker-config`.
+
+Patched `noetl-worker-system-pool` to point at `noetl-server-rust` (was still referencing the legacy `noetl` service URL) before deleting the legacy service.
+
+Cluster is now **Rust-only**: `noetl-server-rust`, `noetl-worker-rust`, `noetl-worker-system-pool` deployments + `noetl-server-rust` + two metrics services + the `noetl-worker-system-pool` SA.
+
+### Pointers
+
+- noetl/tools PRs: [#17](https://github.com/noetl/tools/pull/17), [#18](https://github.com/noetl/tools/pull/18) — both merged; published to crates.io as v2.17.1 + v2.18.0 via the workflow.
+- noetl/worker PR: [#42](https://github.com/noetl/worker/pull/42) — merged.
+- noetl/server PR: [#67](https://github.com/noetl/server/pull/67) — merged; tagged v2.19.4.
+- ai-meta umbrella for the orchestrator-template gap: [noetl/ai-meta#60](https://github.com/noetl/ai-meta/issues/60) — CLOSED, board Done.
+- noetl-tools follow-up issues: [noetl/tools#15](https://github.com/noetl/tools/issues/15), [noetl/tools#16](https://github.com/noetl/tools/issues/16) — both CLOSED.
+- R5 umbrella update: [comment on #54](https://github.com/noetl/ai-meta/issues/54).
+- ai-meta pointer bump commit: see latest `chore(sync): bump server to 0ae0a0d` in ai-meta `main`.
+
+### Status
+
+- Phase F R5 Tier 4 (E2E playbooks): 7 playbook patterns clean end-to-end (hello_world, r3a, r3b, r3c, test/loop, test/simple_loop, control_flow_workbook).  The richer fixtures (iterator_save_test, postgres_test, http_test) still need external-service credentials in the kind keychain to run — separate kind-env config, not Rust gaps.
+- Kind cluster is legacy-Python-free.  Future regression tests run against the Rust-only topology by default.
+- Per the standing Rust-only direction, Python tiers stay deprioritized.
+
+---
+
 ## 2026-06-04 (Rust-only e2e expansion — pipeline + failure + workbook)
 
 **Agent:** Claude (continuation of the same multi-day session)
