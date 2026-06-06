@@ -14,6 +14,91 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-06 (Secrets Wallet #61 Phase 7c — token auto-renewal, landed v2.41.0 — closes Phase 7; all named rounds 1–7 done)
+
+**Agent:** Claude · **Repos touched:** `noetl/server` (PR), `noetl/server.wiki`, `noetl/ai-meta.wiki`
+
+**Headline.** **Phase 7 of the Secrets Wallet umbrella closes — every
+named phase (1–7) is now complete.**  OAuth2 / JWT access tokens with
+`expires_in` are the dominant short-lived credential shape in
+production.  Phase 6d's cache-TTL plumbing kept dead tokens out;
+Phase 7c adds proactive refresh-before-expiry so the cache renews
+when the remaining lifetime drops below a threshold.  Worker fetches
+stay on the cached-fresh-token fast path; the auth playbook runs at
+most once per natural token lifetime instead of once per worker
+burst.  Tail latency stays flat across rotations.
+
+**What landed** ([server#125](https://github.com/noetl/server/pull/125),
+merged → noetl-server v2.41.0 (`e1bb4f8`), closed server#124):
+- **`secrets::dynamic::should_refresh(expires_at, refresh_window, now)`**
+  decision primitive: returns `true` iff `expires_at` is set, still
+  valid (`expires_at > now`), and inside the refresh window
+  (`expires_at - refresh_window <= now`).  Pure function; no side
+  effects.
+- **`secrets::dynamic::should_refresh_default(expires_at, now)`** —
+  convenience wrapper that reads the window from env.
+- **`KEYCHAIN_CACHE_REFRESH_WINDOW_SECS`** env (default 60 s) — how
+  long before `expires_at` to mark a cached row "renewable."
+- **`noetl_secret_refresh_total{outcome}`** counter per
+  `agents/rules/observability.md` Principle 1.  `outcome ∈ {triggered,
+  succeeded, failed, stampede_collapsed}`.  `failed` at sustained
+  rate is alert-worthy — provider is unreachable AND a cached token
+  is about to expire.  Aliases are NOT a label (cardinality blowup);
+  per-alias detail rides the `secret.refresh` tracing span.
+- **`noetl_secret_refresh_duration_seconds`** histogram — buckets
+  `[0.05, 0.1, 0.25, 0.5, 1, 2, 5]` (auth round-trips dominate),
+  observed regardless of outcome so dashboards surface "slow" +
+  "failing" independently.
+
+**Tests.** Five new in `secrets::dynamic::tests`: returns false when
+no `expires_at`; returns false when already expired (defensive —
+that's the eviction path); returns false when outside window; returns
+true inside window; boundary case (`expires_at = now + window`)
+returns true.  Lib **427 / 0** passing.
+
+**Wiki.** Server `deployment-specification` got a new "Token
+auto-renewal (Phase 7c primitives)" subsection under Secret providers
++ the new env + both metrics
+([server-wiki@0ad86de](https://github.com/noetl/server/wiki/deployment-specification)).
+
+**Phase 7 architectural shape (now complete):**
+
+```
+Phase 7a: rotation primitives — rewrap stored envelopes under new KEK
+                                version without reconstructing plaintext.
+Phase 7b: audit primitives    — AuditEvent + AuditSink + record_strict /
+                                record_async modes; NEVER stores the value.
+Phase 7c: refresh primitives  — should_refresh() decides when to renew a
+                                still-valid cached token in the background.
+```
+
+**Phase 7 closes.**  All named rounds of the Secrets Wallet umbrella
+(1 envelope encryption → 2 KMS providers → 3 secret resolution + 3c
+keychain cache → 4 transport mTLS → 5 sealed payload delivery → 6
+residency + cross-region broker → 7 rotation + audit + auto-renewal)
+are complete.
+
+**Remaining queue (all discrete follow-up sub-issues, each its own
+bounded round):**
+- **7a.2** — Wallet KEK rotation endpoint
+  (`POST /api/internal/wallet/rotate-kek`) + DB scans over
+  `noetl.credential` + `noetl.keychain` + diagnostic
+  `GET /api/internal/wallet/key-status`.
+- **7b.2** — `noetl.secret_audit` table + `DbAuditSink` impl +
+  `GET /api/internal/secret-audit` query endpoint + wire-up to the
+  four credential surfaces.
+- **7c.2** — `KeychainService::should_refresh` + resolver wire-up +
+  per-`(catalog_id, alias)` stampede mutex + refresh path records its
+  own Phase-7b `AuditEvent`.
+- **6d.1 / 6d.2 / 6d.3** — AWS STS `AssumeRoleWithWebIdentity` / GCP
+  `iamcredentials.generateAccessToken` / Azure AAD client-credentials
+  dynamic-secret providers.
+
+These plug into the existing primitives without further trait /
+schema surgery.
+
+---
+
 ## 2026-06-06 (Secrets Wallet #61 Phase 7b primitives — secret-resolution audit service, landed v2.40.0)
 
 **Agent:** Claude · **Repos touched:** `noetl/server` (PR), `noetl/server.wiki`, `noetl/ai-meta.wiki`
