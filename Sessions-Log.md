@@ -14,16 +14,16 @@ pick up where the last one ended.
 
 ---
 
-## 2026-06-06 (Secrets Wallet #61 Phase 5c — worker integration, PR open)
+## 2026-06-06 (Secrets Wallet #61 Phase 5c — worker integration, landed v5.13.0)
 
 **Agent:** Claude · **Repos touched:** `noetl/worker` (PR), `noetl/worker.wiki`, `noetl/ai-meta.wiki`
 
 **Headline.** Closes out Phase 5 (sealed payload delivery).  Server-side 5a
-primitives (server#107, v2.32.0) + Phase-5b endpoint (server#109) are in
-place; 5c is the worker integration that uses them.
+primitives (server#107, v2.32.0) + Phase-5b endpoint (server#109, v2.33.0) +
+worker-side 5c integration (this round) are now fully merged.
 
 **What landed** ([worker#58](https://github.com/noetl/worker/pull/58),
-closes worker#57):
+merged → noetl-worker v5.13.0 (`310ebd8`), closed worker#57):
 - **Long-lived X25519 `StaticSecret` generated once at startup** in
   `ControlPlaneClient::new`, wrapped in `Arc` so dispatch clones
   (`with_server_url`) share the same recipient identity for the worker's
@@ -54,10 +54,16 @@ version, short-eph-pub, wrong recipient); constants drift guard against the
 server.  Lib **125/0**; clippy lib-clean.
 
 **Cross-repo kind-val.** Server image with Phase 5b + worker image with this
-branch, env `NOETL_SEALED_CREDENTIALS=true` on the worker — a `hello_world`
-playbook resolves a credential and completes successfully; server's
-`noetl_credentials_sealed_total{status="ok"}` increments per fetch.  (The
-worker image build is ~15-20 minutes; results follow in the PR thread.)
+branch, env `NOETL_SEALED_CREDENTIALS=true` on the worker — the worker
+registered with its X25519 pubkey exposed in the runtime JSON
+(`worker_public_key="+t4X7VOiTxTR3xV12dSYNKAziXpnrVn5+k+xNpTFyBE="`);
+`GET /api/credentials/phase5b-test-bearer/sealed?worker_id=<pod>` returned
+a valid `SealedEnvelope` (alg=`x25519-hkdf-sha256-chacha20-poly1305`,
+v=1, 32-byte eph_pub, 228-byte ciphertext) addressed to that worker;
+server's `noetl_credentials_sealed_total{status="ok"}` counter ticked to 1.
+Worker image SHA in cluster matches the freshly-built `:5c` tag
+(sha256:2fc2e0d3...); `WORKER_ID` env injected via downward API from
+`metadata.name`; `NOETL_SEALED_CREDENTIALS=true` set on the deployment.
 
 **Dep footprint.** `x25519-dalek` 2 (`static_secrets`), `chacha20poly1305`
 0.10, `hkdf` 0.12, `sha2` 0.10, `base64` 0.22, `zeroize` 1.7, `rand_core`
