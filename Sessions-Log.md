@@ -40,9 +40,11 @@ lib suite **307/0**. Kind-validated: a playbook with an invalid `{{ ctx.* }}`
 code body now reaches **FAILED** (was RUNNING-forever); `template_access`
 (fixture fixed), `hello_world`, `test_transient`, `loop_test` all **COMPLETED**.
 
-**In flight (awaiting merge — no pointer bump yet).**
-- noetl/server#95 — the orchestrator-strand fix (`Closes server#94`, `Refs #54`).
-- noetl/e2e#28 — drop the invalid `{{ ctx.* }}` from the fixture comment (`Refs #54`).
+**Landed → v2.27.2.**
+- noetl/server#95 → **v2.27.2** (`5808486`) — the orchestrator-strand fix (closed server#94).  Server wiki: [event-envelope](https://github.com/noetl/server/wiki/event-envelope) (terminal-events-on-evaluate-failure section).
+- noetl/e2e#28 (`f3a49b2`) — drop the invalid `{{ ctx.* }}` from the fixture comment.
+
+**Pointers.** `repos/server` → `5808486` (v2.27.2); `repos/e2e` → `f3a49b2`.
 
 **Deferred findings filed (ai-task, board 3, Todo):** #62 (server
 `/api/executions` list status query is O(all events), 7–8 s; also causes
