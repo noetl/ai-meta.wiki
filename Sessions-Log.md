@@ -14,7 +14,7 @@ pick up where the last one ended.
 
 ---
 
-## 2026-06-06 (Secrets Wallet #61 Phase 4b — worker control-plane mTLS client, PR open + kind-validated)
+## 2026-06-06 (Secrets Wallet #61 Phase 4b — worker control-plane mTLS client, landed v5.12.0)
 
 **Agent:** Claude · **Repos touched:** `noetl/worker` (PR), `noetl/worker.wiki`, `noetl/ai-meta.wiki`
 
@@ -31,8 +31,9 @@ once at startup, shared across `with_server_url` dispatch clones.
 `NOETL_TLS_CLIENT_CERT`+`NOETL_TLS_CLIENT_KEY` present a client cert;
 `NOETL_TLS_CA` trusts a private-CA server. Fail-fast on a partial/bad config.
 5 unit tests; lib **117/0**; clippy/rustfmt clean. PR
-[worker#56](https://github.com/noetl/worker/pull/56) (closes worker#55;
-`Refs noetl/ai-meta#61`) — **open, awaiting merge**.
+[worker#56](https://github.com/noetl/worker/pull/56) (closed worker#55;
+`Refs noetl/ai-meta#61`) — **merged → noetl-worker v5.12.0** (`ccc043b`);
+ai-meta `repos/worker` pointer bumped in the same change set.
 
 **Validation (cross-repo kind mTLS).** Server re-put into Phase-4a mTLS mode
 (+ `https` public URL) + this worker built + deployed with a `clientAuth` cert
