@@ -28,9 +28,18 @@ so `root_scripts/test_script_loading` FAILED in the #54 sweep with
 `gcs` / `http`) error clearly ("not yet supported") instead of a confusing
 missing-field decode. 5 unit tests, tools lib 233/0.
 
-**Round 2 (#63 stays open):** the `file`/`gcs`/`http` script *loaders* (a
-script-fetching subsystem) + worker adoption of the noetl-tools release +
-kind-validating `test_script_loading` end-to-end.
+**Round 2 done (worker adoption, kind-validated).** noetl/worker#54 bumps the
+worker to noetl-tools 2.19.3 (Cargo.lock-only); rebuilt + rolled on kind and
+re-ran `root_scripts/test_script_loading` → **playbook.completed** (`start`
+inline-`script.source.code` → call.done → `end` asserts `status=='success'` →
+playbook.completed; was FAILED `missing field code`). #63 closes on the worker
+pointer bump. The external `file`/`gcs`/`http` script *loaders* (a distinct
+script-fetching subsystem) are split out to **#65**.
+
+(Aside: surfaced a pre-existing smell — `noetl.runtime` carries dozens of stale
+`ready` worker entries the offline-sweep never marked offline; the first
+validation run was claimed by a terminating old-image pod mid-rollout. Not
+blocking; worth a cleanup pass.)
 
 ---
 
