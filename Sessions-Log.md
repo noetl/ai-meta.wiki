@@ -14,6 +14,52 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-06 (Secrets Wallet #61 Phase 5a — sealed payload crypto primitives, PR open)
+
+**Agent:** Claude · **Repos touched:** `noetl/server` (PR), `noetl/ai-meta.wiki`
+
+**Headline.** Starts **Phase 5 (sealed payload delivery)** — defense-in-depth
+crypto on top of the now-merged Phase-4 mTLS transport.  mTLS encrypts the
+*wire*; sealing encrypts the *credential payload* to a key only the recipient
+worker holds.  Cleartext never enters the response body; an operator with
+`kubectl exec` on the server pod sees only ciphertext.
+
+**5a is lib-only** — primitives + tests, no schema or API change.  5b adds the
+runtime-registry worker pubkey + sealing endpoint; 5c integrates the worker
+side (ephemeral keypair at startup + unseal + `zeroize`-after-use).
+
+**What landed** ([server#107](https://github.com/noetl/server/pull/107),
+closes server#106):
+- `src/crypto/sealed.rs` — standard ephemeral-static **sealed box** shape:
+  fresh ephemeral X25519 keypair per call → ECDH shared secret →
+  **HKDF-SHA256** derives a 32-byte AEAD key + 12-byte nonce via a
+  domain-separated info string → **ChaCha20-Poly1305** encrypts with AAD =
+  `<alg>|v=<v>` so a future algorithm change rejects forged-as-old envelopes.
+- Wire shape `{ alg, v, eph_pub (b64), ciphertext (b64) }`.  **Nonce is
+  derived, not transmitted** — one ephemeral key per call gives a fresh
+  shared secret + derived nonce, so AEAD nonce reuse is structurally
+  impossible across calls.
+- `SEAL_ALG = "x25519-hkdf-sha256-chacha20-poly1305"`, `SEAL_V = 1`.
+
+**Tests.**  12 unit tests: round-trip (short + realistic credential JSON);
+wire constants + ciphertext length math; distinct eph keys across calls
+(nonce-reuse guard); tamper rejection on ciphertext / eph_pub / wrong
+recipient; alg-mismatch + version-mismatch + short-eph-pub + invalid-base64
+rejection; JSON wire round-trip.  Lib **369/0**; clippy lib-clean.
+
+**Dep footprint.** `x25519-dalek` 2 (`static_secrets`), `chacha20poly1305`
+0.10, `hkdf` 0.12, `rand_core` 0.6 — all small RustCrypto crates, no SDK
+trees.
+
+**Next.** 5b: extend the runtime-registry register payload with optional
+`worker_public_key`; add a sealing variant on the credential-fetch endpoint
+(returns `SealedEnvelope` instead of plaintext when the worker registered a
+pubkey).  Then 5c: worker generates an ephemeral X25519 keypair at startup,
+sends pubkey at registration, unseals responses, `zeroize`s the cleartext
+immediately after the caller's tool dispatch returns.
+
+---
+
 ## 2026-06-06 (Secrets Wallet #61 Phase 4d — Helm chart values-gated mTLS for GKE, merged ops@0fc0dc8)
 
 **Agent:** Claude · **Repos touched:** `noetl/ops` (PR), `noetl/ops.wiki`, `noetl/ai-meta.wiki`
