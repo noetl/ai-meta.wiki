@@ -62,7 +62,7 @@ keychain alias, executed it, and `GET /api/credentials/duffel?include_data=true&
 returned the live value. Server log: `keychain.resolve provider="k8s"` →
 `secrets::k8s secret.fetch namespace=noetl secret=duffel-creds key="token"`.
 
-**In flight (awaiting merge).** noetl/server#97 (`feat:` → v2.28.0). Server wiki
+**Landed → noetl-server v2.28.0** (`f24b8ca`; closed server#96). Server wiki
 `deployment-specification` gained a "Secret providers" section (`NOETL_K8S_*`
 env + the GCP-SM vars that were never documented + the server-SA RBAC
 requirement). **Ops follow-up:** bind a `secrets: [get, list]` Role to the

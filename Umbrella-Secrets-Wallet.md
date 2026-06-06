@@ -8,8 +8,8 @@ secret resolution via the `auth:`/keychain path (the standalone leak-prone
 (v2.26.0, server#89)** — `auth: "{{ alias }}"` against a `provider: gcp`
 keychain entry resolves from GCP Secret Manager on a credential miss,
 end-to-end kind-validated. **Phase 3c keychain caching** done (v2.27.0,
-server#91). **Providers 3.x started — Kubernetes Secrets** (server#97, in
-flight, closes server#96): a `provider: k8s` keychain alias resolves from an
+server#91). **Providers 3.x — Kubernetes Secrets landed** (v2.28.0,
+server#97, closed server#96): a `provider: k8s` keychain alias resolves from an
 in-cluster Secret via the API server + ServiceAccount token + cluster CA —
 the first backend kind-validated end-to-end with a **real value** (GCP needs
 GKE's metadata server). Reference shape `[<namespace>/]<secret>/<key>`; config
