@@ -14,6 +14,65 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-06 (Secrets Wallet #61 Phase 7a — KEK rotation primitives, landed v2.39.0)
+
+**Agent:** Claude · **Repos touched:** `noetl/server` (PR), `noetl/server.wiki`, `noetl/ai-meta.wiki`
+
+**Headline.** Starts Phase 7 of the Secrets Wallet umbrella — rotation,
+audit, and auto-renewal.  Phase 6 closed with full residency coverage;
+Phase 7 hardens the wallet for the operational lifecycle.  This round
+ships the **rotation primitives** so the actual rotation endpoint +
+table scans (7a.2) can land cleanly.
+
+**What landed** ([server#121](https://github.com/noetl/server/pull/121),
+merged → noetl-server v2.39.0 (`3510170`), closed server#120):
+- **`KeyManager::current_key_version()`** trait accessor with a safe
+  default (`"unknown"`).  `LocalDevKms` reports its own version string
+  (defaults `"v1"`; test constructor accepts an explicit label).
+- **`EnvelopeCipher::rewrap_storage_string(raw)`** primitive:
+  - Parses `raw` as a stored envelope.
+  - If `wrapped.key_version == current_key_version()` → returns
+    `RewrapOutcome::Skipped { key_version }` (no KMS call).
+  - Else: unwraps DEK under historical KEK version → re-wraps under
+    current → `RewrapOutcome::Rewrapped { old_key_version,
+    new_key_version, new_storage_string }`.
+  - **Plaintext payload is NEVER reconstructed.**  Pure DEK re-wrap —
+    AES-GCM ciphertext bytes stay byte-identical; only the `dek` field
+    of the stored envelope changes.
+- **`noetl_wallet_rotate_total{table, status}`** counter per
+  observability.md Principle 1.  `table ∈ {credential, keychain}`;
+  `status ∈ {skipped, rewrapped, failed_unwrap, failed_wrap,
+  parse_error}`.  `failed_unwrap` is alert-worthy — it means the KMS
+  deleted the historical key version and the rotation can't complete
+  without operator intervention.
+
+**Tests.** Four new in `crypto::envelope::tests`: rewrap skips records
+already on current version (no KMS call); rewrap emits new envelope
+under current version when older (new storage string carries `kv:"v2"`
+and decrypts to the original plaintext); rewrap rejects non-envelope
+storage value (forward-only contract preserved); `LocalDevKms` reports
+its key version (drift guard).  Lib **414 / 0** passing.
+
+**Wiki.** Server `deployment-specification` got a new "Wallet KEK
+rotation primitives (Phase 7a)" subsection + the new metric + the
+planned 7a.2 operator workflow
+([server-wiki@36f3cfa](https://github.com/noetl/server/wiki/deployment-specification)).
+
+**Lib-only.**  No schema migration.  Backward compatible — existing
+records resolve unchanged; only an explicit rotation pass touches
+them.
+
+**Next.** Phase 7a.2 — the rotation endpoint
+(`POST /api/internal/wallet/rotate-kek`) + DB scans over
+`noetl.credential` + `noetl.keychain` + diagnostic
+`GET /api/internal/wallet/key-status` reporting per-version row
+counts.  Phase 7b — `secret_audit` append-only table with one row per
+resolution attempt (alongside in this session).  Phase 7c — token
+auto-renewal (OAuth2/JWT refresh-before-expiry inside the Phase-3c
+cache).
+
+---
+
 ## 2026-06-06 (Secrets Wallet #61 Phase 6e — cross-region broker, landed v2.38.0 — closes Phase 6)
 
 **Agent:** Claude · **Repos touched:** `noetl/server` (PR), `noetl/server.wiki`, `noetl/ai-meta.wiki`
