@@ -14,6 +14,83 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-06 (Secrets Wallet #61 Phase 6d primitives — dynamic-secret support + cache honors issuer TTL, landed v2.37.0)
+
+**Agent:** Claude · **Repos touched:** `noetl/server` (PR), `noetl/server.wiki`, `noetl/ai-meta.wiki`
+
+**Headline.** Phase 6 round 4.  Some providers return secrets the issuer
+expires on a clock — AWS STS bearer tokens (15 min – 12 h), AAD access
+tokens (1 h), GCP `iamcredentials.generateAccessToken` (1 h default),
+OAuth2 access tokens with `expires_in`.  The Phase-3c keychain cache
+used a fixed 600 s TTL; caching a token past `expires_at` means the
+next worker fetch gets a 401 and the playbook step fails.
+
+This round ships the **primitives + cache plumbing** so the concrete
+cloud-specific dynamic providers can land as separate clean rounds
+(6d.1 / 6d.2 / 6d.3).
+
+**What landed** ([server#117](https://github.com/noetl/server/pull/117),
+merged → noetl-server v2.37.0 (`eda5cb3`), closed server#116):
+- **`SecretValue.expires_at: Option<DateTime<Utc>>`** — issuer-reported
+  expiry.  Existing providers (GCP SM / AWS SM / Azure KV / Vault /
+  K8s) pass `None` since they return long-lived secrets.
+- **`src/secrets/dynamic.rs`** — `cache_decision(expires_at,
+  default_ttl, safety_margin, now)` returns `CacheFor(secs)` for
+  normal-case secrets, or `SkipCacheAlreadyExpired` when the
+  deadline is already past or inside the safety margin.  Honours
+  `min(default_ttl, expires_at - now - safety_margin)`, floored at
+  `MIN_EFFECTIVE_TTL_SECS = 5`.
+- **`KEYCHAIN_CACHE_DYNAMIC_SAFETY_MARGIN_SECS`** env (default 60 s) —
+  buffer for clock skew + wall-clock between cache write and next
+  worker fetch.
+- **`resolve_keychain_entry_with_meta`** — companion to the existing
+  `resolve_keychain_entry` that also returns the bundle's
+  `expires_at`.  For a `map`-shaped keychain entry that bundles
+  several secrets, the bundle TTL is the **earliest** of any
+  contributing secret's expiry (caching past the soonest expiry would
+  mean the next worker fetch gets a 401 from whichever member
+  already expired).
+- **`CredentialService::resolve_via_provider`** consumes the helper —
+  the cache-write site honours the issuer-reported TTL instead of
+  using `KEYCHAIN_CACHE_TTL_SECS` unconditionally.  On
+  `SkipCacheAlreadyExpired` the resolver logs a WARN, bumps the
+  cache-skip counter, and returns the freshly-resolved value
+  without writing the cache.
+- **`noetl_secret_dynamic_ttl_seconds`** — histogram of
+  issuer-reported TTL at resolution time.  Buckets `[60, 300, 900,
+  3600, 14400, 43200]` (1 min / 5 min / 15 min / 1 h / 4 h / 12 h).
+  Tells operators whether the fleet is hot-pathing through
+  short-lived creds.
+- **`noetl_secret_cache_skip_total{reason="already_expired"}`** —
+  counter; alert-worthy at sustained rate.
+
+**Tests.** Seven new in `secrets::dynamic::tests`: no expires_at uses
+default TTL; expires_at far future capped at default TTL; expires_at
+near future uses `expires_at - margin`; expires_at already past skips
+cache; expires_at inside safety margin skips cache; very-small
+remaining clamped to `MIN_EFFECTIVE_TTL_SECS = 5`; zero safety margin
+treats expires_at as a hard deadline.  Lib **398 / 0** passing.
+
+**Backward compatibility.**  The public `resolve_keychain_entry`
+signature is unchanged.  Existing providers pass `expires_at: None` so
+their cache behavior is identical (`CacheFor(600 s)`).  Workers that
+don't opt into dynamic-secret backends keep the long-lived path; the
+new metrics record zero traffic until 6d.1+ ships a dynamic provider.
+
+**Wiki.** Server `deployment-specification` got a new "Dynamic
+short-lived secrets (Phase 6d primitives)" subsection under Secret
+providers + the new env + both metrics
+([server-wiki@0d545ac](https://github.com/noetl/server/wiki/deployment-specification)).
+
+**Lib-only.**  No schema migration.
+
+**Next.** Phase 6e — cross-region broker: the natural follow-up to a
+`strict`-blocked resolution.  When a server in region A is denied a
+credential whose home is B, route through a broker in B that re-seals
+to the requesting worker via the Phase-5 sealing primitives.
+
+---
+
 ## 2026-06-06 (Secrets Wallet #61 Phase 6c — residency-policy gate, landed v2.36.0)
 
 **Agent:** Claude · **Repos touched:** `noetl/server` (PR), `noetl/server.wiki`, `noetl/ai-meta.wiki`
