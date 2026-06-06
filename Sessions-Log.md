@@ -14,6 +14,65 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-06 (Secrets Wallet #61 Phase 5b — wire format + sealing endpoint, PR open + kind-validated)
+
+**Agent:** Claude · **Repos touched:** `noetl/server` (PR), `noetl/server.wiki`, `noetl/ai-meta.wiki`
+
+**Headline.** Wires the Phase-5a sealed-payload primitives (v2.32.0,
+server#107) into the request path.  Defense-in-depth on top of the now-merged
+Phase-4 mTLS transport: cleartext never enters the response body.
+
+**What landed** ([server#109](https://github.com/noetl/server/pull/109),
+closes server#108):
+- `src/services/runtime.rs` — `RuntimeService::get_worker_public_key(name)`
+  reads the X25519 pubkey workers opt into by including
+  `{"worker_public_key":"<b64>"}` in their register payload's `runtime`
+  JSON blob.  **No schema migration** — the `noetl.runtime.runtime` column
+  already accepts arbitrary metadata.
+- `src/handlers/credentials.rs` — new `GET
+  /api/credentials/{identifier}/sealed?worker_id=<name>` endpoint.  Looks up
+  the pubkey, fetches the credential with `include_data=true`, serialises the
+  standard `CredentialResponse` JSON, seals it with the Phase-5a primitives,
+  returns a `SealedEnvelope`.  400 BadRequest when the worker_pool row exists
+  but didn't register a pubkey (clear "did not register a sealing pubkey"
+  message).
+- `src/metrics.rs` — `noetl_credentials_sealed_total{status}` counter (status
+  ∈ {`ok`, `no_pubkey`, `worker_not_found`, `seal_error`, `credential_error`})
+  + `credential.seal` tracing span carrying `worker_id`, `identifier`,
+  `execution_id`.  Per observability.md Principles 1 + 4.
+
+**Kind validation (end-to-end).**  Built + loaded the v2.32.0+5b image:
+1. POST `/api/worker/pool/register` with a Python-generated X25519 pubkey.
+2. POST `/api/credentials` upserting `phase5b-test-bearer`.
+3. GET `/api/credentials/.../sealed?worker_id=phase5b-test-pool` →
+   `SealedEnvelope` with the expected `alg`/`v`/`eph_pub`/`ciphertext`.
+4. Opened with the matching secret using `cryptography` + HKDF +
+   ChaCha20-Poly1305 → **recovered the exact bearer token + scope
+   round-trip**.
+5. Negative case (worker without pubkey) → **400** with the documented
+   message.
+6. `/metrics` shows `noetl_credentials_sealed_total{status="ok"} 1` +
+   `{status="no_pubkey"} 1`.
+
+**Tests.** Lib **371/0**; clippy lib-clean.
+
+Server wiki deployment-specification updated (Sealed credential delivery
+section): wire format, error shape, observability surface
+([server-wiki@01fd14b](https://github.com/noetl/server/wiki/deployment-specification)).
+
+**Operational finding.**  Container image cache trap — `podman build`
+silently reused the cached compiled binary from a killed prior build,
+producing an image that looked fresh but ran the previous code.  Caught by
+greping the binary for the new symbol (`get_sealed`) + checking the
+runtime-logged version against `Cargo.toml`.  Use a unique tag + `ctr images
+rm` before re-import when iterating rapidly.
+
+**Next.** Phase 5c: worker generates an ephemeral X25519 keypair at startup,
+sends pubkey on register, calls the `/sealed` endpoint, unseals, `zeroize`s
+the cleartext after the caller's tool dispatch returns.
+
+---
+
 ## 2026-06-06 (Secrets Wallet #61 Phase 5a — sealed payload crypto primitives, landed v2.32.0)
 
 **Agent:** Claude · **Repos touched:** `noetl/server` (PR), `noetl/ai-meta.wiki`
