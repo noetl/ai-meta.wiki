@@ -14,6 +14,66 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-06 (Secrets Wallet #61 Phase 6b — ProviderRegistry + per-(provider, region) metrics, landed v2.35.0)
+
+**Agent:** Claude · **Repos touched:** `noetl/server` (PR), `noetl/server.wiki`, `noetl/ai-meta.wiki`
+
+**Headline.** Phase 6 round 2.  Phase 6a (server#111) plumbed region
+through the resolver; on every keychain-cache miss the resolver still
+called `build_secret_provider(...)` which rebuilds the provider from env
+— re-reading `AWS_ACCESS_KEY_ID`, rebuilding the `reqwest::Client` (TLS
+bundle reparse), reparsing IMDS / token state.  This round memoises
+that work behind a `(provider_id, region)`-keyed cache.
+
+**What landed** ([server#113](https://github.com/noetl/server/pull/113),
+merged → noetl-server v2.35.0 (`e036f3b`), closed server#112):
+- **`src/secrets/registry.rs`** — `ProviderRegistry` keyed by
+  `(provider_id, region)`, `RwLock`-protected, double-checked locking
+  on the build path so concurrent `get_or_build` for the same key only
+  builds once.  Optional TTL via `NOETL_SECRET_PROVIDER_TTL_SECONDS`
+  env (default 0 = process lifetime — useful as an operator escape
+  hatch before Phase 6d's dynamic-secret refresh path lands; short-lived
+  AWS STS / Azure IMDS creds expire faster than the registry's
+  process-lifetime default).
+- **`secrets::get_provider(provider_id, region)`** — public entry point
+  for callers (the resolver + future direct API endpoints).
+- **`noetl_secret_provider_build_total{provider, region, status}`**
+  counter; `status` is `cache_hit` / `ok` / `error`.  Together with the
+  Phase 6a `noetl_secret_resolve_total` this answers two operator
+  questions: "is the cache effective?" (`cache_hit / (ok + cache_hit)`
+  ratio) and "is a region's provider down?" (`error` rate per region).
+- **`noetl_secret_resolve_duration_seconds{provider, region}`**
+  histogram of resolve wall-clock latency.  Resolver records around
+  fetch.  Buckets `[5 ms, 10 ms, 25 ms, 50 ms, 100 ms, 250 ms, 500 ms,
+  1 s, 2 s, 5 s]` — spans the range where cloud secret managers + Vault
+  clusters actually live.  Observed regardless of outcome so a
+  dashboard surfaces "slow" + "failing" independently.
+
+**Tests.** Seven new in `secrets::registry::tests`: cache hit returns
+same `Arc`; different region / provider → different `Arc`s; TTL
+doesn't expire freshly-built entries; TTL=0 treated as no-TTL;
+concurrent `get_or_build` returns same `Arc` with no duplicate
+insertions under contention (double-checked locking proven correct);
+missing entry attempts build and records `error` on the counter
+without caching the failure.  Lib **383 / 0** passing.
+
+**Wiki.** Server `deployment-specification` got the new
+`NOETL_SECRET_PROVIDER_TTL_SECONDS` env, a `Provider registry caching
+(Phase 6b)` subsection under Secret providers, and the two new
+metrics
+([server-wiki@e65e578](https://github.com/noetl/server/wiki/deployment-specification)).
+
+**Lib-only.**  No schema / API change.
+
+**Next.** Phase 6c — residency enforcement: `residency:
+strict|advisory|none` field on `KeychainDef`.  Strict means
+fail-closed when the server's home region (`NOETL_SERVER_REGION`) ≠
+the entry's `region`, with a clear `ResidencyViolation` error +
+counter.  Per-credential override list (allowed-from regions) for
+multi-region deployments where some regions are read-only replicas.
+
+---
+
 ## 2026-06-06 (Secrets Wallet #61 Phase 6a — region tag on keychain entries, landed v2.34.0)
 
 **Agent:** Claude · **Repos touched:** `noetl/server` (PR), `noetl/server.wiki`, `noetl/ai-meta.wiki`
