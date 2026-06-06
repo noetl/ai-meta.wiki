@@ -14,6 +14,29 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-05 (Secrets Wallet Phase 3b R2 — keychain secret-source model)
+
+**Agent:** Claude (continuation of the same multi-day session)
+**Repos touched:** `noetl/server`, `noetl/ai-meta`, `noetl/ai-meta.wiki`
+
+**Headline.** noetl/server#85 → **v2.24.0** models a keychain entry's
+secret-source. Survey payoff: the playbook `keychain:` block is **already
+persisted** (it rides in the catalog's raw YAML `content`), so R2 is *modeling*,
+not new storage. `KeychainDef` gains typed `provider` / `auth` / `map` (lifted
+out of the unused `extra` flatten — `map` is the "auth object as a map"
+multi-secret shape), plus `Playbook::find_keychain(alias)`. 3 unit tests;
+unwired (closes server#84).
+
+**Next — R3 (the integration round):** thread execution/playbook context into
+credential resolution (today's `GET /api/credentials/{id}` carries none); on a
+keychain miss with `provider: gcp` → load the playbook from the catalog →
+`find_keychain` → render the `map` paths → fetch via the R1 `GcpSecretManager`
+→ cache envelope-encrypted (Phase 1) → return masked. Kind-validate end-to-end.
+
+**Pointer.** `repos/server` → `bac9dd8` (v2.24.0).
+
+---
+
 ## 2026-06-05 (Secrets Wallet Phase 3b R1 — server-side GCP Secret Manager client)
 
 **Agent:** Claude (continuation of the same multi-day session)
