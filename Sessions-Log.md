@@ -14,6 +14,42 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-05 (Secrets Wallet #61 — Kubernetes Secrets provider, kind-validated)
+
+**Agent:** Claude (continuation of the same multi-day session)
+**Repos touched:** `noetl/server`, `noetl/server.wiki`, `noetl/ai-meta.wiki`
+
+**Headline.** First of the Secrets Wallet **providers 3.x** set:
+`K8sSecretProvider` behind the existing `secrets::SecretProvider` trait
+(noetl/server#97, closes server#96; tracks #61). The keychain resolver can now
+source a `provider: k8s` (or `kubernetes`) credential alias from an **in-cluster
+Secret** — it reads the Secret object from the API server with the pod's
+ServiceAccount bearer token, trusting the projected cluster CA. No cloud
+credentials, no external network; the only dependency is the API server, which
+makes it **the one secret backend fully kind-validatable end-to-end** (GCP's
+resolution can only be log-traced on kind — it needs GKE's metadata server).
+
+**Shape.** Reference `[<namespace>/]<secret>/<key>` (bare `<secret>` ⇒ a
+single-key Secret). Config from `NOETL_K8S_*` env with in-cluster defaults at
+the projected ServiceAccount paths; the token is re-read per fetch so
+projected-token rotation is honored. Wired into `build_secret_provider`.
+
+**Validation.** 11 unit tests on the pure helpers (ref parse / URL / value
+extract); lib suite **318/0**. Kind-validated end-to-end: created a real
+`duffel-creds` Secret + a `noetl-server-secrets-reader` Role/RoleBinding (the
+default SA can't read Secrets), registered a playbook with a `provider: k8s`
+keychain alias, executed it, and `GET /api/credentials/duffel?include_data=true&execution_id=<eid>`
+returned the live value. Server log: `keychain.resolve provider="k8s"` →
+`secrets::k8s secret.fetch namespace=noetl secret=duffel-creds key="token"`.
+
+**In flight (awaiting merge).** noetl/server#97 (`feat:` → v2.28.0). Server wiki
+`deployment-specification` gained a "Secret providers" section (`NOETL_K8S_*`
+env + the GCP-SM vars that were never documented + the server-SA RBAC
+requirement). **Ops follow-up:** bind a `secrets: [get, list]` Role to the
+server ServiceAccount in the noetl/ops manifests.
+
+---
+
 ## 2026-06-05 (e2e regression sweep #54 — orchestrator-strand bug found + fixed)
 
 **Agent:** Claude (continuation of the same multi-day session)
