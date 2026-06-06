@@ -32,9 +32,10 @@ missing-field decode. 5 unit tests, tools lib 233/0.
 worker to noetl-tools 2.19.3 (Cargo.lock-only); rebuilt + rolled on kind and
 re-ran `root_scripts/test_script_loading` → **playbook.completed** (`start`
 inline-`script.source.code` → call.done → `end` asserts `status=='success'` →
-playbook.completed; was FAILED `missing field code`). #63 closes on the worker
-pointer bump. The external `file`/`gcs`/`http` script *loaders* (a distinct
-script-fetching subsystem) are split out to **#65**.
+playbook.completed; was FAILED `missing field code`). **worker#54 merged
+(`012f051`, worker stays v5.11.3 — chore(deps) non-releasing); #63 closed.**
+The external `file`/`gcs`/`http` script *loaders* (a distinct script-fetching
+subsystem) are split out to **#65**.
 
 (Aside: surfaced a pre-existing smell — `noetl.runtime` carries dozens of stale
 `ready` worker entries the offline-sweep never marked offline; the first
