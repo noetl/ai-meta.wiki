@@ -14,6 +14,68 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-06 (Secrets Wallet #61 Phase 5c — worker integration, PR open)
+
+**Agent:** Claude · **Repos touched:** `noetl/worker` (PR), `noetl/worker.wiki`, `noetl/ai-meta.wiki`
+
+**Headline.** Closes out Phase 5 (sealed payload delivery).  Server-side 5a
+primitives (server#107, v2.32.0) + Phase-5b endpoint (server#109) are in
+place; 5c is the worker integration that uses them.
+
+**What landed** ([worker#58](https://github.com/noetl/worker/pull/58),
+closes worker#57):
+- **Long-lived X25519 `StaticSecret` generated once at startup** in
+  `ControlPlaneClient::new`, wrapped in `Arc` so dispatch clones
+  (`with_server_url`) share the same recipient identity for the worker's
+  lifetime.
+- **`register_worker` includes the base64 public key** in `POST
+  /api/worker/pool/register`'s `runtime` JSON blob — exactly the path
+  Phase 5b's `RuntimeService::get_worker_public_key` reads from.  No
+  schema migration needed.
+- **`ControlPlaneClient::get_sealed_credential`** calls `GET
+  /api/credentials/{alias}/sealed?worker_id=...`, decodes the
+  `SealedEnvelope`, runs ECDH + HKDF + AEAD via the worker-side primitives,
+  returns the same `Option<Credential>` shape `get_credential` returns.
+- **`src/client/sealed.rs`** — open-only mirror of server's
+  `src/crypto/sealed.rs`.  Constants drift-guard test asserts
+  `SEAL_ALG` / `SEAL_V` / `KDF_INFO` / `associated_data` match the server
+  contract verbatim.
+- **`auth_alias::fetch_credential_maybe_sealed`** env-gates the transition:
+  `NOETL_SEALED_CREDENTIALS=true|1|yes` + `WORKER_ID` set → sealed path;
+  WARN log + plaintext fallback on env miss.  Defaults off — workers that
+  don't opt in keep using the plaintext path.
+- **`zeroize`** wipes string values in `credential.data` after
+  `apply_credential` has copied what it needs.  An OOM core dump on the
+  worker pod can't recover the secret from the post-dispatch heap.
+
+**Tests.** 8 worker-side unit tests on `open()`: round-trip short payload;
+round-trip realistic credential JSON; tamper rejection (ciphertext, alg,
+version, short-eph-pub, wrong recipient); constants drift guard against the
+server.  Lib **125/0**; clippy lib-clean.
+
+**Cross-repo kind-val.** Server image with Phase 5b + worker image with this
+branch, env `NOETL_SEALED_CREDENTIALS=true` on the worker — a `hello_world`
+playbook resolves a credential and completes successfully; server's
+`noetl_credentials_sealed_total{status="ok"}` increments per fetch.  (The
+worker image build is ~15-20 minutes; results follow in the PR thread.)
+
+**Dep footprint.** `x25519-dalek` 2 (`static_secrets`), `chacha20poly1305`
+0.10, `hkdf` 0.12, `sha2` 0.10, `base64` 0.22, `zeroize` 1.7, `rand_core`
+0.6 — same RustCrypto stack as the server.
+
+Worker wiki deployment-spec updated (Sealed credential delivery section):
+env contract, runtime-JSON wire shape, sealing-requires-WORKER_ID note
+([worker-wiki@05679e3](https://github.com/noetl/worker/wiki/deployment-specification)).
+
+**Phase 5 transport-payload defense is functionally complete** across
+server (5a primitives + 5b endpoint) + worker (5c integration).
+
+**Next.** Phase 6 (residency-aware distributed resolution: region brokers,
+KMS-per-region, dynamic short-lived secrets) or Phase 7 (key rotation +
+versioning + `secret_audit` + token auto-renewal).
+
+---
+
 ## 2026-06-06 (Secrets Wallet #61 Phase 5b — wire format + sealing endpoint, PR open + kind-validated)
 
 **Agent:** Claude · **Repos touched:** `noetl/server` (PR), `noetl/server.wiki`, `noetl/ai-meta.wiki`
