@@ -14,7 +14,7 @@ pick up where the last one ended.
 
 ---
 
-## 2026-06-06 (Secrets Wallet #61 Phase 4d — Helm chart values-gated mTLS for GKE, PR open + kind-validated)
+## 2026-06-06 (Secrets Wallet #61 Phase 4d — Helm chart values-gated mTLS for GKE, merged ops@0fc0dc8)
 
 **Agent:** Claude · **Repos touched:** `noetl/ops` (PR), `noetl/ops.wiki`, `noetl/ai-meta.wiki`
 
@@ -23,7 +23,7 @@ pick up where the last one ended.
 `automation/helm/noetl/`. Off by default; an operator opts in with
 `--set tls.enabled=true`.
 
-**What landed** ([ops#165](https://github.com/noetl/ops/pull/165), closes ops#164):
+**What landed** ([ops#165](https://github.com/noetl/ops/pull/165), merged ops@0fc0dc8, closed ops#164):
 - `values.yaml` — new `tls:` block: `enabled`, `mtls.enabled`,
   `certManager.{enabled,issuerRef,bootstrap}`, per-leaf
   `certManager.{server,worker}` knobs.  `issuerRef` points at the cert-manager
