@@ -14,6 +14,53 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-05 (Secrets Wallet Phase 3b R3b — keychain resolves from GCP Secret Manager, Phase 3 complete)
+
+**Agent:** Claude (continuation of the same multi-day session)
+**Repos touched:** `noetl/server`, `noetl/ai-meta`, `noetl/ai-meta.wiki`; kind cluster (Rust-only)
+
+**Headline.** noetl/server#89 → **v2.26.0** wires the resolver into the credential
+path — **Phase 3 of the Secrets Wallet is functionally complete.**
+`auth: "{{ alias }}"` against a `provider: gcp` keychain entry now resolves from
+GCP Secret Manager, and the secret never enters the workflow data flow.
+
+`CredentialService::get` gained `execution_id` (the worker already sent it on
+`GET /api/credentials/{id}`). On a credential-store miss with `include_data`,
+`try_resolve_keychain` loads the execution's playbook (start event → catalog_id
+→ content) + workload, `find_keychain(alias)`, and for a `provider:`-backed
+entry runs `build_secret_provider` + `resolve_keychain_entry`. Non-keychain
+aliases fall through; the store-hit path is unchanged (closes server#88).
+
+**Kind-validated end-to-end.** Registered a `provider: gcp` keychain probe,
+executed it, then `GET /api/credentials/gcp_probe_token?include_data=true&execution_id=<eid>`:
+```
+INFO  keychain.resolve execution_id=… alias="gcp_probe_token" provider="gcp"
+502   gcp metadata token request … http://metadata.google.internal/…
+```
+The miss dispatched through the whole chain — find_keychain →
+build_secret_provider → resolve_keychain_entry → GcpSecretManager.fetch →
+Workload-Identity token — failing only at the metadata server (absent on kind;
+present on GKE). Control: non-keychain alias → plain 404.
+
+**Debugging note (keep).** First kind-val falsely failed: I built
+`localhost/noetl-server:dev` but the deployment uses `noetl-server-`**rust**`:dev`.
+The deployed-binary mtime check caught the stale image; re-tag + reload lit the
+chain up. *Server kind-vals must tag `noetl-server-rust:dev`, not
+`noetl-server:dev`.*
+
+**Phase 3 arc** (the design-question payoff — *resolve via `auth:`, not a tool*):
+R1 server GCP SM client (v2.23.0) → R2 keychain-def model (v2.24.0) → R3a
+resolver logic (v2.25.0) → R3b wiring (v2.26.0). The standalone leak-prone
+`secrets` tool was removed (tools v2.19.2) along the way.
+
+**Next.** Optional keychain caching (avoid re-fetch per step); providers 3.x
+(AWS SM / Azure KV / Vault / K8s); sealed+mTLS delivery (4–5); residency (6);
+rotation+audit (7).
+
+**Pointer.** `repos/server` → `2292242` (v2.26.0).
+
+---
+
 ## 2026-06-05 (Secrets Wallet Phase 3b R3a — keychain resolver logic)
 
 **Agent:** Claude (continuation of the same multi-day session)

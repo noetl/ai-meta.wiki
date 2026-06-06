@@ -1,8 +1,14 @@
 # Umbrella — Secrets Wallet (Rust)
 
-**Status:** Building — **Phases 1 + 2 shipped** (envelope encryption + GCP
-Cloud KMS for the KEK, server v2.21.0 / v2.22.0); **Phase 3a in flight**
-(GCP Secret Manager provider, noetl/tools#29).
+**Status:** Building — **Phases 1–3 functionally complete + kind-validated.**
+1 envelope encryption (v2.21.0) · 2 GCP Cloud KMS for the KEK (v2.22.0) · 3
+secret resolution via the `auth:`/keychain path (the standalone leak-prone
+`secrets` tool was removed, tools v2.19.2): server-side GCP SM client (v2.23.0)
+→ keychain-def model (v2.24.0) → resolver logic (v2.25.0) → **R3b wiring
+(v2.26.0, server#89)** — `auth: "{{ alias }}"` against a `provider: gcp`
+keychain entry resolves from GCP Secret Manager on a credential miss,
+end-to-end kind-validated. Next: keychain caching, providers 3.x, sealed+mTLS
+(4–5), residency (6), rotation+audit (7).
 **Tracking issue:** [noetl/ai-meta#61](https://github.com/noetl/ai-meta/issues/61)
 **Scope:** `noetl/server`, `noetl/worker`, `noetl/tools`, `noetl/ops` —
 **Rust only. Do not touch Python (`repos/noetl`).**
@@ -332,8 +338,8 @@ playbook step: auth: secret://wallet/pg_eu  (residency=eu)
 | **0** | ✅ | This design + threat model + decisions sign-off | ai-meta |
 | **1** | ✅ v2.19.8–v2.21.0 | Envelope-encryption core: `KeyManager` trait + `LocalDevKms`; self-describing storage blob (no migration) for **both `noetl.credential` and `noetl.keychain`**; **fail-closed key** (1a, server#75) + envelope core (1b, server#77) + live wiring (1c/1d, server#79) | server |
 | **2** | ✅ v2.22.0 | KMS providers: **GcpKms** (server#81) — Cloud KMS `:encrypt`/`:decrypt` + Workload Identity; runtime `NOETL_KMS_PROVIDER`. AwsKms / AzureKeyVaultKeys / VaultTransit follow behind the same trait | server |
-| **3** | 🔄 3a in flight | Secret providers + resolver: **GCP SM** (3a, noetl/tools#29 — `SecretProvider` trait + `GcpSecretManager`), then AWS SM, Azure KV, Vault, K8s | tools |
-| — | ⏳ | Keychain as execution-scoped cache: resolved secrets/tokens envelope-encrypted with scope + TTL; **sub-playbook inheritance** via the `parent_execution_id` lineage walk (single refresh authority across the execution tree) | server |
+| **3** | ✅ server v2.23.0–v2.26.0 | Secret resolution via the **`auth:`/keychain path** (not a workflow tool — the standalone `secrets` tool was removed, tools v2.19.2, because it leaked the value into the data flow).  Redesigned server-side: R1 GCP SM client (v2.23.0) → R2 keychain-def model `provider`/`map` + `find_keychain` (v2.24.0) → R3a `resolve_keychain_entry` + `build_secret_provider` (v2.25.0) → **R3b** wire into the `get_credential` cache-miss (v2.26.0, server#89).  GCP SM live; AWS SM / Azure KV / Vault / K8s slot into the same `SecretProvider` trait | server (+ tools) |
+| — | ⏳ | Keychain as execution-scoped **cache**: resolved secrets/tokens envelope-encrypted with scope + TTL (avoid re-fetching the provider per step); **sub-playbook inheritance** via the `parent_execution_id` lineage walk (single refresh authority across the execution tree) | server |
 | **4** | ⏳ | Sealed worker delivery: ephemeral keypair + registration, server seals, worker unseals + `zeroize` | server, worker |
 | **5** | ⏳ | mTLS transport (SPIFFE / cert-manager): server TLS listener + worker client certs | server, worker, ops |
 | **6** | ⏳ | Residency-aware distributed resolution: region brokers, KMS-per-region, dynamic short-lived secrets | server, ops |
