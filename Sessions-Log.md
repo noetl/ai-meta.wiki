@@ -76,7 +76,7 @@ versioning + `secret_audit` + token auto-renewal).
 
 ---
 
-## 2026-06-06 (Secrets Wallet #61 Phase 5b — wire format + sealing endpoint, PR open + kind-validated)
+## 2026-06-06 (Secrets Wallet #61 Phase 5b — wire format + sealing endpoint, landed v2.33.0)
 
 **Agent:** Claude · **Repos touched:** `noetl/server` (PR), `noetl/server.wiki`, `noetl/ai-meta.wiki`
 
@@ -85,7 +85,7 @@ server#107) into the request path.  Defense-in-depth on top of the now-merged
 Phase-4 mTLS transport: cleartext never enters the response body.
 
 **What landed** ([server#109](https://github.com/noetl/server/pull/109),
-closes server#108):
+merged → noetl-server v2.33.0 (`e9f8099`), closed server#108):
 - `src/services/runtime.rs` — `RuntimeService::get_worker_public_key(name)`
   reads the X25519 pubkey workers opt into by including
   `{"worker_public_key":"<b64>"}` in their register payload's `runtime`
