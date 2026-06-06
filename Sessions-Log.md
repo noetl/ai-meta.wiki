@@ -14,6 +14,62 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-06 (Secrets Wallet #61 Phase 6a — region tag on keychain entries, landed v2.34.0)
+
+**Agent:** Claude · **Repos touched:** `noetl/server` (PR), `noetl/server.wiki`, `noetl/ai-meta.wiki`
+
+**Headline.** Starts Phase 6 (residency-aware distributed resolution).  A
+credential tagged `eu-central-1` should never round-trip through
+`us-east-1` even when the requesting server pod happens to run there.
+This round establishes the routing primitives — the next rounds (registry
+caching, residency enforcement, dynamic secrets, cross-region broker)
+build on top.
+
+**What landed** ([server#111](https://github.com/noetl/server/pull/111),
+merged → noetl-server v2.34.0 (`8b31d34`), closed server#110):
+- **`KeychainDef.region: Option<String>`** — optional field on each
+  keychain entry (`region: us-east-1`).  No schema migration — lives in
+  the existing keychain JSON blob via the `extra` flattened map.
+- **`SecretRef.region: Option<String>`** — provider-agnostic; AWS uses
+  it as the regional endpoint host with explicit precedence:
+  `<region>:` ref prefix > `SecretRef.region` (Phase 6a) > legacy
+  `SecretRef.project` overload > `default_region` (`AWS_REGION` env).
+- **`secrets::server_region()`** — reads `NOETL_SERVER_REGION` once at
+  startup (`OnceLock`); used as the resolver's fallback when an entry
+  doesn't declare its own region.
+- **`resolver::effective_region(&KeychainDef)`** — entry's own region
+  wins, otherwise `server_region()`, otherwise empty (legacy).
+- **`noetl_secret_resolve_total{provider, region, status}`** counter,
+  bumped on every keychain-entry resolution per
+  `agents/rules/observability.md` Principle 1.  `status` is `ok` /
+  `provider_fetch_error` / `template_error`.  Region label is
+  bounded-cardinality (low tens of regions in practice); `execution_id`
+  stays on the matching span per Principle 4.
+
+**Tests.** Five new in `secrets::resolver::tests`: region propagates
+into SecretRef for both `map` and `map`-less shapes; `effective_region`
+prefers the entry's own field over env; literal `""` is treated as
+unset; metric label cardinality bounded.  Lib **376 / 0** passing.
+
+**Lib-only — backward compatible.**  Entries without `region:`
+resolve exactly as before; the new metric records `region="-"` for the
+legacy path.  Azure / Vault / GCP already pick region from their own
+ref shape today (vault short name, per-region cluster URL,
+region-bound project); plumbing `SecretRef.region` into those
+providers as an override slots in cleanly on follow-up rounds.
+
+**Wiki.** Server `deployment-specification` got a new "Region routing
+(Phase 6a)" subsection under Secret providers + the
+`NOETL_SERVER_REGION` env
+([server-wiki@3794d0a](https://github.com/noetl/server/wiki/deployment-specification)).
+
+**Next.** Phase 6b — `ProviderRegistry` cache of
+`(provider_id, region) → Arc<dyn SecretProvider>` so the resolver
+doesn't rebuild from env on every miss; per-(provider, region) health
+metric + latency histogram.
+
+---
+
 ## 2026-06-06 (Secrets Wallet #61 Phase 5c — worker integration, landed v5.13.0)
 
 **Agent:** Claude · **Repos touched:** `noetl/worker` (PR), `noetl/worker.wiki`, `noetl/ai-meta.wiki`
