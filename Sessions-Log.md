@@ -14,6 +14,57 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-06 (Secrets Wallet #61 providers 3.x — AWS SM + Azure KV providers, PR open)
+
+**Agent:** Claude · **Repos touched:** `noetl/server` (PR), `noetl/server.wiki`, `noetl/ai-meta.wiki`
+
+**Headline.** Fourth + fifth backends behind the `SecretProvider` trait
+([server#105](https://github.com/noetl/server/pull/105), closes server#104),
+joining GCP (Phase 3) + K8s (v2.28.0, server#97) + Vault (v2.29.0, server#101).
+
+**What landed.**
+- `src/secrets/aws.rs` — **AWS Secrets Manager** (`provider: aws` / `aws_sm`).
+  JSON-over-POST against `secretsmanager.<region>.amazonaws.com/`
+  (`secretsmanager.GetSecretValue`).  **Hand-rolled AWS Signature Version 4**
+  signing using `hmac` + `sha2` + `hex` — no `aws-sdk` dep tree.  The
+  `derive_signing_key` chain is verified by a unit test against AWS's
+  **published reference vector** (20150830 / us-east-1 / iam) — final HMAC
+  key bytes match exactly.  Ref shape `[<region>:]<secret-id>[#<json-key>]`
+  (a bare secret-id returns the entire `SecretString`; `#<json-key>` picks a
+  key out of a JSON-encoded secret — AWS's recommended multi-field
+  convention).  Creds from env: `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`
+  / `AWS_SESSION_TOKEN` (the IRSA path).  Direct STS
+  `AssumeRoleWithWebIdentity` is a follow-up.
+- `src/secrets/azure.rs` — **Azure Key Vault** (`provider: azure` /
+  `azure_kv`).  REST `GET
+  https://<vault>.vault.azure.net/secrets/<name>[/<version>]?api-version=7.4`
+  authenticated by an OAuth2 bearer token from the **Azure IMDS endpoint**
+  (Managed Identity on AKS / VMs) at
+  `http://169.254.169.254/metadata/identity/oauth2/token`.  Token cached
+  with TTL; `AZURE_KEYVAULT_TOKEN` overrides for tests.  Ref shape
+  `[<vault>/]<secret-name>[#<version>]`; sovereign clouds via
+  `NOETL_AZURE_KEYVAULT_DNS_SUFFIX`.  AAD client-credentials flow is a
+  follow-up.
+
+**Tests.** 14 AWS + 7 Azure = **21 new unit tests** (ref parsing across all
+shapes; JSON-key extraction; SigV4 internals including the AWS reference
+vector; static-token short-circuit).  Lib suite **357/0**; clippy
+lib-clean.
+
+**Kind probe.** Server starts cleanly with AWS+Azure env vars set, factory
+doesn't crash.  Cloud-only backends — like GCP, full end-to-end resolution
+kind-validates at the unit-test layer (you need real AWS / real Azure).
+
+**Dep footprint.**  `sha2` + `hmac` + `hex` (all already transitive; pinned
+direct so the AWS provider compiles standalone).  No SDK trees.  Server wiki
+deployment-spec documents both env tables + the ref-shape conventions
+([server-wiki@bc8ca63](https://github.com/noetl/server/wiki/deployment-specification)).
+
+**Next.** Helm/GKE mTLS-default flip (`automation/helm/noetl` values-gated);
+then Phase 5 (payload sealing).
+
+---
+
 ## 2026-06-06 (Secrets Wallet #61 Phase 4c — cert-manager mTLS overlay for the Rust stack, merged ops@37d4d6c)
 
 **Agent:** Claude · **Repos touched:** `noetl/ops` (PR), `noetl/ops.wiki`, `noetl/ai-meta.wiki`
