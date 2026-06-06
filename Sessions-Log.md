@@ -14,6 +14,76 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-06 (Secrets Wallet #61 Phase 6c — residency-policy gate, landed v2.36.0)
+
+**Agent:** Claude · **Repos touched:** `noetl/server` (PR), `noetl/server.wiki`, `noetl/ai-meta.wiki`
+
+**Headline.** Phase 6 round 3 — the policy gate in front of the routing
+primitives + provider registry.  A credential tagged
+`region: eu-central-1` exists for a reason — usually GDPR-class
+data-residency obligations or contractual constraints.  Phases 6a/b
+ensured the *fetch* routes to the EU endpoint; the *cleartext* still
+landed in this server's memory if the server ran elsewhere.  This round
+adds the fail-closed gate that prevents the crossing.
+
+**What landed** ([server#115](https://github.com/noetl/server/pull/115),
+merged → noetl-server v2.36.0 (`0c20a92`), closed server#114):
+- **`KeychainDef.residency: Residency`** — new enum, default `None`:
+  `Advisory` checks + records violations + lets resolution through;
+  `Strict` fail-closes the resolver before any provider call so the
+  cleartext never enters this server's memory.  `None` is back-compat.
+- **`KeychainDef.allowed_regions: Vec<String>`** — per-credential
+  allowlist of regions other than the entry's home that may resolve it.
+  Empty by default.  Defensive: an empty string in the list never matches
+  an empty server region (a misconfigured allowlist can't silently
+  disable the gate).
+- **`src/secrets/residency.rs`** — `evaluate(&KeychainDef, &str)`
+  returns `ResidencyDecision` (`Allow(label)` / `AllowWithViolationLogged` /
+  `Deny(AppError)`); `to_result` maps Allow/Advisory ⇒ `Ok`,
+  Strict-deny ⇒ propagates the error.  Resolver runs the gate at the
+  top of `resolve_keychain_entry` — strict-mode denial does NOT call
+  `secrets::get_provider`, does NOT trigger a `ProviderRegistry` build,
+  does NOT increment the 6b duration histogram.
+- **`AppError::ResidencyViolation { credential, entry_region,
+  server_region }`** — new variant.  Renders as HTTP 403 with a clear
+  "credential X is region-locked to Y; this server is in Z" message
+  that **never** includes the value.
+- **`noetl_secret_residency_check_total{policy, decision}`** — counter,
+  per observability.md Principle 1.  `policy ∈ {none, advisory, strict}`;
+  `decision ∈ {allowed_no_policy, allowed_same_region,
+  allowed_in_allowlist, violation_allowed, violation_blocked}`.
+  `strict + violation_blocked` is the alert-worthy combination —
+  it's the gate refusing a resolution that would have crossed a
+  residency boundary.  `advisory + violation_allowed` is the
+  migration-window signal for finding existing cross-region flows.
+
+**Tests.** Eight new in `secrets::residency::tests`: none policy
+allows everything; strict same-region allows; strict mismatch denies
+with `ResidencyViolation`; strict allowlist hit allows; advisory
+mismatch allows + records the violation; empty entry_region
+short-circuits to `allowed_no_policy` under any policy; empty string in
+allowlist does NOT falsely match empty server region; `to_result`
+propagates `Deny`.  Lib **391 / 0** passing.
+
+**Wiki.** Server `deployment-specification` got a new "Residency policy
+(Phase 6c)" subsection under Secret providers + the new metric labels
+table
+([server-wiki@18a80c8](https://github.com/noetl/server/wiki/deployment-specification)).
+
+**Lib-only.**  No schema migration (`residency` + `allowed_regions`
+ride the existing keychain JSON blob via the flattened `extra` map).
+Backward compatible.
+
+**Next.** Phase 6d — dynamic short-lived secrets: STS
+`AssumeRoleWithWebIdentity` (AWS, replacing the static IRSA env triple),
+AAD client-credentials (Azure, beyond IMDS), GCP
+`iamcredentials.generateAccessToken` (workload-identity impersonation).
+New `Credential.expires_at` field honored by the Phase-3c keychain
+cache so it refreshes before the token expires instead of failing on
+the next worker fetch.
+
+---
+
 ## 2026-06-06 (Secrets Wallet #61 Phase 6b — ProviderRegistry + per-(provider, region) metrics, landed v2.35.0)
 
 **Agent:** Claude · **Repos touched:** `noetl/server` (PR), `noetl/server.wiki`, `noetl/ai-meta.wiki`
