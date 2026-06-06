@@ -14,6 +14,33 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-05 (Secrets Wallet #61 — HashiCorp Vault provider, kind-validated)
+
+**Agent:** Claude · **Repos touched:** `noetl/server`, `noetl/server.wiki`, `noetl/ai-meta.wiki`
+
+**Headline.** Second provider in the Secrets Wallet **providers 3.x** set:
+`VaultSecretProvider` behind the `secrets::SecretProvider` trait (noetl/server#101,
+closes server#100; tracks #61). A `provider: vault` keychain alias resolves from a
+Vault **KV v2** secret — `GET <addr>/v1/<mount>/data/<path>` with `X-Vault-Token`.
+Reference shape `[<mount>/]<path>#<key>` (bare ⇒ single-key); `metadata.version`
+carried. Config from `VAULT_*` / `NOETL_VAULT_*` env. Like Kubernetes Secrets,
+Vault runs in-cluster, so this is the **second backend fully kind-validatable
+end-to-end** (after K8s).
+
+**Validation.** 12 unit tests on the pure helpers; lib **330/0**. Kind-validated
+end-to-end: deployed a dev-mode Vault, `vault kv put secret/duffel token=…`,
+registered a `provider: vault` keychain alias, executed, and
+`GET /api/credentials/duffel_vault?…` returned the live value (server log:
+`keychain.resolve provider="vault"` → `secrets::vault secret.fetch mount=secret
+path=duffel key="token"`).
+
+**In flight (awaiting merge).** server#101 (`feat:` → v2.29.0). Server wiki
+`deployment-specification` gained the `VAULT_*` env catalogue + the note that
+production should prefer the Vault Kubernetes auth method over a static
+`VAULT_TOKEN`. Next providers-3.x: AWS SM / Azure KV (external, unit-only).
+
+---
+
 ## 2026-06-05 (#62 — /api/executions list query candidate-first rewrite)
 
 **Agent:** Claude · **Repos touched:** `noetl/server`, `noetl/ai-meta.wiki`

@@ -14,8 +14,12 @@ in-cluster Secret via the API server + ServiceAccount token + cluster CA —
 the first backend kind-validated end-to-end with a **real value** (GCP needs
 GKE's metadata server). Reference shape `[<namespace>/]<secret>/<key>`; config
 from `NOETL_K8S_*` env; requires `secrets: [get, list]` RBAC on the server SA
-(ops follow-up). Next: AWS SM / Azure KV / Vault providers, sealed+mTLS
-(4–5), residency (6), rotation+audit (7).
+(ops follow-up). **HashiCorp Vault provider in flight** (server#101, closes
+server#100): a `provider: vault` keychain alias resolves from a Vault KV v2
+secret (`X-Vault-Token`; ref `[<mount>/]<path>#<key>`), kind-validated
+end-to-end against an in-cluster Vault — the second backend validatable on
+kind. Next: AWS SM / Azure KV providers, sealed+mTLS (4–5), residency (6),
+rotation+audit (7).
 **Tracking issue:** [noetl/ai-meta#61](https://github.com/noetl/ai-meta/issues/61)
 **Scope:** `noetl/server`, `noetl/worker`, `noetl/tools`, `noetl/ops` —
 **Rust only. Do not touch Python (`repos/noetl`).**
