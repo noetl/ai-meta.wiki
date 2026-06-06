@@ -14,7 +14,7 @@ pick up where the last one ended.
 
 ---
 
-## 2026-06-06 (Secrets Wallet #61 Phase 4a — server TLS/mTLS listener, PR open + kind-validated)
+## 2026-06-06 (Secrets Wallet #61 Phase 4a — server TLS/mTLS listener, landed v2.30.0)
 
 **Agent:** Claude · **Repos touched:** `noetl/server` (PR), `noetl/server.wiki`, `noetl/ai-meta.wiki`
 
@@ -30,9 +30,9 @@ provider the rest of the stack already uses (no aws-lc-rs clash) via
 **What landed.** New `src/tls.rs` (env→mode resolver + rustls `ServerConfig`
 builder, `WebPkiClientVerifier` for mTLS) + `main.rs` serve branch + 5 unit
 tests; lib suite **335/0**, clippy/rustfmt clean. PR
-[server#103](https://github.com/noetl/server/pull/103) (closes server#102;
-`Refs noetl/ai-meta#61`) — **open, awaiting merge** (not merged here per the
-no-self-merge rule; pointer bump + release follow on merge).
+[server#103](https://github.com/noetl/server/pull/103) (closed server#102;
+`Refs noetl/ai-meta#61`) — **merged → noetl-server v2.30.0** (`ddea2a4`);
+ai-meta `repos/server` pointer bumped in the same change set.
 
 **Validation (kind).** CA + server cert (SAN `localhost` / svc DNS /
 `127.0.0.1`) + a `clientAuth` cert, mounted via a Secret with the three

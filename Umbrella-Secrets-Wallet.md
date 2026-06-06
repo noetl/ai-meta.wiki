@@ -18,9 +18,9 @@ from `NOETL_K8S_*` env; requires `secrets: [get, list]` RBAC on the server SA
 closed server#100): a `provider: vault` keychain alias resolves from a Vault
 KV v2 secret (`X-Vault-Token`; ref `[<mount>/]<path>#<key>`), kind-validated
 end-to-end against an in-cluster Vault — the second backend validatable on
-kind. **Phase 4a (transport mTLS) — server opt-in TLS/mTLS listener: PR open +
-kind-validated** ([server#103](https://github.com/noetl/server/pull/103),
-closes server#102): `NOETL_TLS_CERT`+`NOETL_TLS_KEY` ⇒ HTTPS,
+kind. **Phase 4a (transport mTLS) — server opt-in TLS/mTLS listener: landed
+v2.30.0** ([server#103](https://github.com/noetl/server/pull/103),
+closed server#102): `NOETL_TLS_CERT`+`NOETL_TLS_KEY` ⇒ HTTPS,
 `+NOETL_TLS_CLIENT_CA` ⇒ mTLS (`ring` rustls provider, `axum-server
 bind_rustls`); curl with a client cert → 200, without → TLS-rejected, plain
 HTTP → refused. (Phases 4/5 reordered: transport mTLS first, payload sealing
@@ -358,7 +358,7 @@ playbook step: auth: secret://wallet/pg_eu  (residency=eu)
 | **3** | ✅ server v2.23.0–v2.26.0 | Secret resolution via the **`auth:`/keychain path** (not a workflow tool — the standalone `secrets` tool was removed, tools v2.19.2, because it leaked the value into the data flow).  Redesigned server-side: R1 GCP SM client (v2.23.0) → R2 keychain-def model `provider`/`map` + `find_keychain` (v2.24.0) → R3a `resolve_keychain_entry` + `build_secret_provider` (v2.25.0) → **R3b** wire into the `get_credential` cache-miss (v2.26.0, server#89).  GCP SM live; AWS SM / Azure KV / Vault / K8s slot into the same `SecretProvider` trait | server (+ tools) |
 | **3c** | ✅ server v2.27.0 | Keychain as execution-scoped **cache**: resolved secrets/tokens envelope-encrypted with scope + TTL (avoid re-fetching the provider per step) + keychain storage-layer repair (server#91).  Sub-playbook `parent_execution_id` inheritance is a later follow-up | server |
 | **3.x** | 🚧 providers | GCP SM (✅ Phase 3) · **Kubernetes Secrets ✅** (v2.28.0, server#97) · **HashiCorp Vault ✅** (v2.29.0, server#101) · AWS SM ⏳ · Azure KV ⏳ — all behind the one `SecretProvider` trait | server |
-| **4** | 🚧 transport security (TLS / mTLS) | **4a ✅ kind-validated, PR open** — server **opt-in** TLS/mTLS listener ([server#103](https://github.com/noetl/server/pull/103), closes server#102): `NOETL_TLS_CERT`+`NOETL_TLS_KEY` ⇒ HTTPS, `+NOETL_TLS_CLIENT_CA` ⇒ mTLS; `ring` rustls provider + `axum-server bind_rustls` + graceful shutdown; `tcpSocket` probes (mTLS breaks httpGet). **4b ⏳** worker `ControlPlaneClient` mTLS client. **4c ⏳** ops cert provisioning (cert-manager / SPIFFE) + cross-repo mTLS kind-val | server, worker, ops |
+| **4** | 🚧 transport security (TLS / mTLS) | **4a ✅ landed v2.30.0** — server **opt-in** TLS/mTLS listener ([server#103](https://github.com/noetl/server/pull/103), closed server#102): `NOETL_TLS_CERT`+`NOETL_TLS_KEY` ⇒ HTTPS, `+NOETL_TLS_CLIENT_CA` ⇒ mTLS; `ring` rustls provider + `axum-server bind_rustls` + graceful shutdown; `tcpSocket` probes (mTLS breaks httpGet). **4b ⏳** worker `ControlPlaneClient` mTLS client. **4c ⏳** ops cert provisioning (cert-manager / SPIFFE) + cross-repo mTLS kind-val | server, worker, ops |
 | **5** | ⏳ | Sealed payload delivery: ephemeral worker keypair + registration, server seals the resolved secret to the worker's key, worker unseals + `zeroize` (defense-in-depth on top of 4's mTLS) | server, worker |
 | **6** | ⏳ | Residency-aware distributed resolution: region brokers, KMS-per-region, dynamic short-lived secrets | server, ops |
 | **7** | ⏳ | Key rotation job + key versioning + `secret_audit` + token auto-renewal | server |
