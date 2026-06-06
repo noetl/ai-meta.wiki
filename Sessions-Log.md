@@ -14,6 +14,32 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-05 (Secrets Wallet Phase 3b R3a — keychain resolver logic)
+
+**Agent:** Claude (continuation of the same multi-day session)
+**Repos touched:** `noetl/server`, `noetl/ai-meta`, `noetl/ai-meta.wiki`
+
+**Headline.** noetl/server#87 → **v2.25.0** adds the pure resolution algorithm.
+`resolve_keychain_entry(kc, workload, provider)` renders each `map` secret-path
+template against the execution workload (server `TemplateRenderer`), fetches via
+the provider, and assembles `{ key: secret_value }` (the "auth object as a map"
+shape) — or a single value for a `map`-less entry. Plus `build_secret_provider`
+(gcp → `GcpSecretManager`; mirrors `crypto::build_key_manager`). 4 async unit
+tests vs a fake provider; unwired (closes server#86).
+
+Survey bonus: the worker **already sends `execution_id`** on
+`GET /api/credentials/{id}` (it's in `GetCredentialQuery`, audit-only today) —
+so R3b is **server-only**, no worker change.
+
+**Next — R3b (the cache-miss hook + first end-to-end kind-val):** on a
+credential-store miss, load the execution's playbook (events → catalog_id →
+content) + workload → `find_keychain(alias)` → `build_secret_provider` +
+`resolve_keychain_entry` → cache envelope-encrypted (Phase 1) → return masked.
+
+**Pointer.** `repos/server` → `4a9f1fc` (v2.25.0).
+
+---
+
 ## 2026-06-05 (Secrets Wallet Phase 3b R2 — keychain secret-source model)
 
 **Agent:** Claude (continuation of the same multi-day session)
