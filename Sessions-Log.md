@@ -14,6 +14,63 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-06 (Secrets Wallet #61 Phase 4d — Helm chart values-gated mTLS for GKE, PR open + kind-validated)
+
+**Agent:** Claude · **Repos touched:** `noetl/ops` (PR), `noetl/ops.wiki`, `noetl/ai-meta.wiki`
+
+**Headline.** Exposes the Phase-4 mTLS shape (kind reference: ops#163,
+`ci/manifests/noetl/tls/`) through the production Helm chart at
+`automation/helm/noetl/`. Off by default; an operator opts in with
+`--set tls.enabled=true`.
+
+**What landed** ([ops#165](https://github.com/noetl/ops/pull/165), closes ops#164):
+- `values.yaml` — new `tls:` block: `enabled`, `mtls.enabled`,
+  `certManager.{enabled,issuerRef,bootstrap}`, per-leaf
+  `certManager.{server,worker}` knobs.  `issuerRef` points at the cert-manager
+  Issuer that signs the leaves — on kind use the in-cluster `noetl-ca-issuer`;
+  on GKE point this at a `ClusterIssuer` backed by **GCP Certificate Authority
+  Service** or **SPIRE/SPIFFE**.
+- `templates/tls-certificates.yaml` (new) — conditional cert-manager
+  resources: leaf Certificates always when `tls.enabled +
+  certManager.enabled`; CA Issuer + CA Certificate + CA Issuer when
+  `certManager.bootstrap.enabled` (non-prod).  Mirrors the kind reference.
+- `templates/server-deployment.yaml` — under `tls.enabled`: mounts
+  `noetl-server-tls`, sets `NOETL_TLS_CERT/KEY` (`+ CLIENT_CA` when `mtls`),
+  https `NOETL_PUBLIC_SERVER_URL`; probes → `tcpSocket` under mTLS or
+  `httpGet HTTPS` under server-only TLS.
+- `templates/worker-pool-deployment.yaml` — under `tls.enabled`: mounts
+  `noetl-worker-tls`, sets `NOETL_TLS_CLIENT_CERT/KEY` + `NOETL_TLS_CA`,
+  overrides `NOETL_SERVER_URL` to https (inline env wins over the configmap),
+  rewrites `wait-for-api` init to curl with the client cert.
+
+**Validation.**
+- `helm template` off-mode → `server-deployment` + `worker-pool-deployment`
+  render **byte-identical to main**; no Certificate / Issuer / `NOETL_TLS_*` /
+  `https://…` emitted.  Existing deployments unaffected.
+- `helm template --set tls.enabled=true --set
+  tls.certManager.bootstrap.enabled=true` → 2 Issuers + 3 Certificates with
+  correct SANs (server) / EKUs (worker clientAuth); volumes + 3 server env +
+  3 worker env + https URL override + mTLS init curl all present.
+- **Kind end-to-end:** applied chart-rendered cert-manager template to a
+  fresh `helm-tls-test` ns (cert-manager v1.16.2 from 4c).  All three
+  Certificates went **Ready**; cert-manager materialised `noetl-server-tls`
+  + `noetl-worker-tls` Secrets with the expected `ca.crt` / `tls.crt` /
+  `tls.key` keys.
+
+**Scope.**  Env contract is the Rust noetl-server (v2.30.0+) / noetl-worker
+(v5.12.0+); under a Python image these env vars are no-ops.  Helm-managed
+cutover to the Rust binaries is a separate concern.
+
+ops wiki [mtls-rust-stack](https://github.com/noetl/ops/wiki/mtls-rust-stack)
+extended with the Helm runbook + values excerpt
+([noetl-ops-wiki@b2069ad](https://github.com/noetl/ops/wiki/mtls-rust-stack)).
+
+**Next.** Phase 5 (sealed payload delivery): ephemeral worker keypair +
+registration, server seals the resolved secret to the worker's key, worker
+unseals + `zeroize` — defense-in-depth on top of Phase-4 mTLS.
+
+---
+
 ## 2026-06-06 (Secrets Wallet #61 providers 3.x — AWS SM + Azure KV providers, landed v2.31.0)
 
 **Agent:** Claude · **Repos touched:** `noetl/server` (PR), `noetl/server.wiki`, `noetl/ai-meta.wiki`
