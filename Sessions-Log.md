@@ -14,6 +14,26 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-05 (#63 round 1 — python tool accepts nested script.source.code)
+
+**Agent:** Claude · **Repos touched:** `noetl/tools`, `noetl/ai-meta.wiki`
+
+**Headline.** noetl/tools#33 (closes tools#32; tracks #63). Canonical v10
+fixtures express Python source via a richer `script:` block
+(`script: { uri, source: { type, code } }`), not only the flat `code:` field —
+so `root_scripts/test_script_loading` FAILED in the #54 sweep with
+`Invalid python config: missing field code`. `PythonConfig.code` is now optional;
+`resolve_code()` accepts the flat `code:` OR the nested `script.source.code`
+(inline) shape (flat wins when both present). External sources (`type: file` /
+`gcs` / `http`) error clearly ("not yet supported") instead of a confusing
+missing-field decode. 5 unit tests, tools lib 233/0.
+
+**Round 2 (#63 stays open):** the `file`/`gcs`/`http` script *loaders* (a
+script-fetching subsystem) + worker adoption of the noetl-tools release +
+kind-validating `test_script_loading` end-to-end.
+
+---
+
 ## 2026-06-05 (Secrets Wallet #61 — Kubernetes Secrets provider, kind-validated)
 
 **Agent:** Claude (continuation of the same multi-day session)
