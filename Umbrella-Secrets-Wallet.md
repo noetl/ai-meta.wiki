@@ -14,9 +14,9 @@ in-cluster Secret via the API server + ServiceAccount token + cluster CA —
 the first backend kind-validated end-to-end with a **real value** (GCP needs
 GKE's metadata server). Reference shape `[<namespace>/]<secret>/<key>`; config
 from `NOETL_K8S_*` env; requires `secrets: [get, list]` RBAC on the server SA
-(ops follow-up). **HashiCorp Vault provider in flight** (server#101, closes
-server#100): a `provider: vault` keychain alias resolves from a Vault KV v2
-secret (`X-Vault-Token`; ref `[<mount>/]<path>#<key>`), kind-validated
+(ops follow-up). **HashiCorp Vault provider landed** (v2.29.0, server#101;
+closed server#100): a `provider: vault` keychain alias resolves from a Vault
+KV v2 secret (`X-Vault-Token`; ref `[<mount>/]<path>#<key>`), kind-validated
 end-to-end against an in-cluster Vault — the second backend validatable on
 kind. Next: AWS SM / Azure KV providers, sealed+mTLS (4–5), residency (6),
 rotation+audit (7).

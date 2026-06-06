@@ -34,7 +34,7 @@ registered a `provider: vault` keychain alias, executed, and
 `keychain.resolve provider="vault"` → `secrets::vault secret.fetch mount=secret
 path=duffel key="token"`).
 
-**In flight (awaiting merge).** server#101 (`feat:` → v2.29.0). Server wiki
+**Landed → noetl-server v2.29.0** (`86b2be2`; closed server#100). Server wiki
 `deployment-specification` gained the `VAULT_*` env catalogue + the note that
 production should prefer the Vault Kubernetes auth method over a static
 `VAULT_TOKEN`. Next providers-3.x: AWS SM / Azure KV (external, unit-only).
