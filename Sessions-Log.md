@@ -14,6 +14,31 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-05 (Secrets Wallet Phase 3b R1 — server-side GCP Secret Manager client)
+
+**Agent:** Claude (continuation of the same multi-day session)
+**Repos touched:** `noetl/server`, `noetl/ai-meta`, `noetl/ai-meta.wiki`
+
+**Headline.** The secret-resolution engine moves onto the server. noetl/server#83
+→ **v2.23.0** adds `secrets::GcpSecretManager` + the `SecretProvider` trait —
+Secret Manager REST `:access` + ambient GKE Workload-Identity token (shares the
+metadata-token pattern with the existing `crypto::GcpKms`). 8 unit tests; unwired
+this round (`feat:` cuts the minor), so no kind validation — the live GCP fetch
+gets exercised when the R3 resolver hook calls it (closes server#82).
+
+Caught + reverted the repo's known pre-existing rustfmt drift (main.rs:81,
+db/pool.rs:457, +17 files) that a newer local rustfmt wanted to reformat — the
+PR is just the new `secrets/` module + one `lib.rs` line.
+
+**Next — Phase 3b R2/R3:** R2 persist the playbook `keychain:` defs (the
+orchestrator sets `keychain: None` today) → R3 the resolver hook
+(get_credential/keychain miss + `provider: gcp` → fetch → envelope-cache →
+masked), kind-validated.
+
+**Pointer.** `repos/server` → `a6db9b2` (v2.23.0).
+
+---
+
 ## 2026-06-05 (Secrets Wallet Phase 3 redesign — resolution moves server-side)
 
 **Agent:** Claude (continuation of the same multi-day session)
