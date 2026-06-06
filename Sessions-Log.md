@@ -14,7 +14,7 @@ pick up where the last one ended.
 
 ---
 
-## 2026-06-06 (Secrets Wallet #61 Phase 5a — sealed payload crypto primitives, PR open)
+## 2026-06-06 (Secrets Wallet #61 Phase 5a — sealed payload crypto primitives, landed v2.32.0)
 
 **Agent:** Claude · **Repos touched:** `noetl/server` (PR), `noetl/ai-meta.wiki`
 
@@ -29,7 +29,7 @@ runtime-registry worker pubkey + sealing endpoint; 5c integrates the worker
 side (ephemeral keypair at startup + unseal + `zeroize`-after-use).
 
 **What landed** ([server#107](https://github.com/noetl/server/pull/107),
-closes server#106):
+merged → noetl-server v2.32.0 (`41afbfd`), closed server#106):
 - `src/crypto/sealed.rs` — standard ephemeral-static **sealed box** shape:
   fresh ephemeral X25519 keypair per call → ECDH shared secret →
   **HKDF-SHA256** derives a 32-byte AEAD key + 12-byte nonce via a
