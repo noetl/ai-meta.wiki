@@ -39,8 +39,7 @@ COMPLETED 41 / FAILED 6 / RUNNING 3, was all-RUNNING); `status=COMPLETED` /
 `=FAILED` filters return correct rows in <0.12 s (were 0 rows / 9 s). EXPLAIN:
 bitmap index scan over ~208 start events instead of the 3.2M-row seq scan.
 
-**In flight (awaiting merge).** server#99 (`perf:` → patch). Closes #62 on the
-pointer bump.
+**Landed → noetl-server v2.28.1** (`327857b`; closed server#98). #62 closed.
 
 ---
 
