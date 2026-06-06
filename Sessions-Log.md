@@ -14,6 +14,36 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-05 (#62 — /api/executions list query candidate-first rewrite)
+
+**Agent:** Claude · **Repos touched:** `noetl/server`, `noetl/ai-meta.wiki`
+
+**Headline.** noetl/server#99 (closes server#98; tracks #62). The
+`/api/executions` list query `GROUP BY`'d the **entire** `noetl.event` table
+(3.2M rows on kind) to find the N most-recent executions — a parallel seq scan,
+**6.5 s**, scaling with event volume. Rewritten **candidate-first**: stage
+`recent` picks the N most-recent executions from their per-execution start
+event (`event_type IN ('playbook.initialized','playbook_started')`, indexed),
+then stage `stats` aggregates over only those candidates' events. The start
+event is the execution's first event, so `MIN(created_at)` is unchanged → the
+execution list + ordering are identical.
+
+**Also fixed the list-vs-detail status drift** (#62's secondary): the old
+`MAX(CASE … ELSE 'RUNNING')` is a string MAX and `'RUNNING'` sorts after the
+terminal states, so any execution with non-terminal events reported RUNNING
+even after completing. Replaced with a `bool_or` terminal-state priority.
+
+**Kind-validated** (3.2M events / 2805 execs): no-filter list **6.5 s → 0.015 s**
+(~430×), identical list + order; statuses corrected (50 most-recent:
+COMPLETED 41 / FAILED 6 / RUNNING 3, was all-RUNNING); `status=COMPLETED` /
+`=FAILED` filters return correct rows in <0.12 s (were 0 rows / 9 s). EXPLAIN:
+bitmap index scan over ~208 start events instead of the 3.2M-row seq scan.
+
+**In flight (awaiting merge).** server#99 (`perf:` → patch). Closes #62 on the
+pointer bump.
+
+---
+
 ## 2026-06-05 (#63 round 1 — python tool accepts nested script.source.code)
 
 **Agent:** Claude · **Repos touched:** `noetl/tools`, `noetl/ai-meta.wiki`
