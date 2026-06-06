@@ -14,7 +14,7 @@ pick up where the last one ended.
 
 ---
 
-## 2026-06-06 (Secrets Wallet #61 providers 3.x — AWS SM + Azure KV providers, PR open)
+## 2026-06-06 (Secrets Wallet #61 providers 3.x — AWS SM + Azure KV providers, landed v2.31.0)
 
 **Agent:** Claude · **Repos touched:** `noetl/server` (PR), `noetl/server.wiki`, `noetl/ai-meta.wiki`
 
@@ -50,6 +50,9 @@ joining GCP (Phase 3) + K8s (v2.28.0, server#97) + Vault (v2.29.0, server#101).
 shapes; JSON-key extraction; SigV4 internals including the AWS reference
 vector; static-token short-circuit).  Lib suite **357/0**; clippy
 lib-clean.
+
+**Merged → noetl-server v2.31.0** (`f8a1174`); sub-issue server#104 closed;
+ai-meta `repos/server` pointer bumped in the same change set.
 
 **Kind probe.** Server starts cleanly with AWS+Azure env vars set, factory
 doesn't crash.  Cloud-only backends — like GCP, full end-to-end resolution
