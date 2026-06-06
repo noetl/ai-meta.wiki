@@ -14,6 +14,42 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-05 (Secrets Wallet Phase 3 redesign — resolution moves server-side)
+
+**Agent:** Claude (continuation of the same multi-day session)
+**Repos touched:** `noetl/tools`, `noetl/e2e`, `noetl/ops`, `noetl/travel`, `noetl/ai-meta`, `noetl/tools.wiki`, `noetl/ai-meta.wiki`
+
+**Headline.** A design question — *"do we need a `secret` tool kind when secrets
+should be referenced via `auth:`?"* — drove a Phase 3 pivot. Grounded by survey:
+`auth: "{{ alias }}"` already resolves through the keychain/credential path
+(worker `executor/auth_alias.rs` → `get_credential`), and the standalone
+`secrets` tool returned the secret as **step output** — leaking the raw value
+into the data flow / cache / event log, against the response-redaction
+contract. So the tool is the wrong layer.
+
+**What landed.**
+- **Standardize first** (one formal name): `secret_manager` alias dropped →
+  single `secrets` kind (tools **v2.19.1**, tools#30); 15 deviating keychain
+  entries migrated to `kind: secrets` across e2e#26 / ops#161 / travel#58.
+- **Then remove the tool entirely** (tools **v2.19.2**, tools#31): deleted
+  `SecretsTool` + the orphaned `secrets/` provider module; e2e#27 removed
+  actions_test's `test_secrets` step. Zero functional regression — no real
+  playbook resolved secrets through the tool. 228 lib tests pass.
+
+**Survey finding (the gap to close in 3b).** The orchestrator sets
+`keychain: None` everywhere — the playbook `keychain:` defs (`provider: gcp`,
+`map`) are dropped; `services/keychain.rs` is a pure cache. So secret-manager
+resolution isn't a hook on existing plumbing; the plumbing must be built.
+
+**Next — Phase 3b (server-side keychain resolver):** R1 port the GCP SM client
+into noetl-server (next to GcpKms) → R2 persist the keychain defs → R3 resolver
+hook (miss → fetch → envelope-cache → masked), kind-validated.
+
+**Pointers.** `repos/tools` → `c9240c8` (v2.19.2), `repos/e2e` → `d8acc00`,
+`repos/noetl-tools-wiki` → `8ce4856` (secrets-tool page removed).
+
+---
+
 ## 2026-06-05 (Secrets Wallet Phase 3a — GCP Secret Manager provider)
 
 **Agent:** Claude (continuation of the same multi-day session)
