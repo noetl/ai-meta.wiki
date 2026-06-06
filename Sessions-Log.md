@@ -14,6 +14,46 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-06 (Secrets Wallet #61 Phase 4a — server TLS/mTLS listener, PR open + kind-validated)
+
+**Agent:** Claude · **Repos touched:** `noetl/server` (PR), `noetl/server.wiki`, `noetl/ai-meta.wiki`
+
+**Headline.** Started **Phase 4 (transport security)** of the Secrets Wallet —
+the worker↔server credential channel (`GET /api/credentials/<alias>`) was plain
+HTTP, so a resolved secret travelled plaintext on the wire. **Phase 4a** adds an
+**opt-in** TLS/mTLS listener to the control plane: plain HTTP unchanged by
+default; `NOETL_TLS_CERT`+`NOETL_TLS_KEY` ⇒ HTTPS; `+NOETL_TLS_CLIENT_CA` ⇒
+**mTLS** (client cert required + verified). Built on the **`ring`** rustls
+provider the rest of the stack already uses (no aws-lc-rs clash) via
+`axum-server bind_rustls` with graceful shutdown.
+
+**What landed.** New `src/tls.rs` (env→mode resolver + rustls `ServerConfig`
+builder, `WebPkiClientVerifier` for mTLS) + `main.rs` serve branch + 5 unit
+tests; lib suite **335/0**, clippy/rustfmt clean. PR
+[server#103](https://github.com/noetl/server/pull/103) (closes server#102;
+`Refs noetl/ai-meta#61`) — **open, awaiting merge** (not merged here per the
+no-self-merge rule; pointer bump + release follow on merge).
+
+**Validation (kind).** CA + server cert (SAN `localhost` / svc DNS /
+`127.0.0.1`) + a `clientAuth` cert, mounted via a Secret with the three
+`NOETL_TLS_*` env: log `Server listening (TLS) tls=true mtls=true`; `curl
+--cacert + --cert/--key …/api/health` → **200 `{status:ok}`**; without a client
+cert → **TLS-rejected** (`http=000`); plain `http://` → **refused**.
+
+**Operational finding.** mTLS breaks HTTP(S) K8s health probes (probes can't
+present a client cert) — the validation switched the deployment probes to
+`tcpSocket`. Documented on the server deployment-specification wiki (TCP probe
+or a separate non-mTLS health port) +
+[server.wiki@02b7093](https://github.com/noetl/server/wiki/deployment-specification).
+
+**Phases 4/5 reordered:** transport mTLS is now Phase 4 (4a server / 4b worker /
+4c ops), payload sealing Phase 5 (defense-in-depth on top of mTLS).
+
+**Next.** 4b worker `ControlPlaneClient` mTLS client → 4c ops cert provisioning
++ cross-repo mTLS kind-val; AWS SM / Azure KV providers; sealed payload (5).
+
+---
+
 ## 2026-06-05 (Secrets Wallet #61 — HashiCorp Vault provider, kind-validated)
 
 **Agent:** Claude · **Repos touched:** `noetl/server`, `noetl/server.wiki`, `noetl/ai-meta.wiki`
