@@ -14,6 +14,114 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-06 (Secrets Wallet #61 Phase 6e — cross-region broker, landed v2.38.0 — closes Phase 6)
+
+**Agent:** Claude · **Repos touched:** `noetl/server` (PR), `noetl/server.wiki`, `noetl/ai-meta.wiki`
+
+**Headline.** **Phase 6 of the Secrets Wallet umbrella closes.**  Phase 6c's
+residency gate is fail-closed: a server in `us-east-1` denied a
+credential whose home is `eu-central-1` returns HTTP 403 — the workflow
+step fails.  That's correct for hard-isolation use cases.  The more
+common operational shape is "the credential should be resolved IN the
+EU and the cleartext should never leave EU memory, but the worker that
+needs it happens to run in US."  Phase 6e wires this pattern up by
+chaining residency-denied resolutions through a **broker server in the
+credential's home region** that re-seals the result to the requesting
+worker via the Phase-5 sealing primitives.  Cleartext stays in the home
+region; only the sealed envelope crosses the wire; only the addressed
+worker can open it.
+
+**What landed** ([server#119](https://github.com/noetl/server/pull/119),
+merged → noetl-server v2.38.0 (`2803f05`), closed server#118):
+- **`src/secrets/broker.rs`** —
+  - `BrokerRegistry` — `region → broker_url` map from
+    `NOETL_SECRET_BROKER_REGISTRY` env (JSON object).  Empty by
+    default; deployments without a broker keep the pre-6e fail-closed
+    behaviour.
+  - `BrokerClient` — forwards a sealed-credential request to a peer.
+    Maps every failure mode to `AppError::CrossRegionUnreachable`.
+  - `CrossRegionResolveRequest` wire-shape struct.
+- **`src/handlers/cross_region.rs`** —
+  `POST /api/internal/cross-region/resolve` peer-server endpoint:
+  validates `expected_entry_region == server_region()` (defensive
+  against misconfigured peer registries — a stale registry can't
+  silently coerce a server into serving credentials for the wrong
+  region; returns 403 on mismatch), resolves locally, seals via
+  Phase-5a primitives to the requesting worker's pubkey, returns the
+  `SealedEnvelope`.
+- **`KeychainDef.no_broker_fallback: bool`** — per-credential opt-out
+  for credentials whose policy says "this data physically cannot leave
+  its home region, full stop."
+- **`AppError::CrossRegionUnreachable { broker_url, cause }`** — new
+  variant → HTTP 502.  Distinguishes "policy says no" (403 from
+  `ResidencyViolation`) from "policy says yes via broker, but broker is
+  down" (transient).
+- **`get_sealed` handler** — on `AppError::ResidencyViolation`, look up
+  the entry's region in the `BrokerRegistry`; when configured, forward
+  to the broker via `BrokerClient`; return the broker's envelope
+  directly.  Otherwise propagate the violation per Phase-6c semantics.
+- **`noetl_secret_broker_call_total{broker_region, outcome}`**
+  counter — outcomes: `ok` / `unreachable` / `denied_by_broker` /
+  `wrong_region` / `bad_pubkey` / `resolve_error` / `serialize_error` /
+  `seal_error`.  `wrong_region` is the alert-worthy combination — it
+  means a peer's broker registry is out of date.
+- **`noetl_secret_broker_call_duration_seconds{broker_region}`**
+  histogram — buckets `[0.05, 0.1, 0.25, 0.5, 1, 2, 5]` s, observed
+  regardless of outcome.
+- **`NOETL_SECRET_BROKER_TIMEOUT_SECS`** env (default 10 s).
+
+**Tests.** Ten new across `secrets::broker::tests` and
+`handlers::cross_region::tests`: BrokerRegistry default empty;
+`from_map` lookup; `from_env` parses JSON; empty / invalid JSON treated
+as empty; empty-string values filtered; BrokerClient builds; trailing-
+slash URL handling; `decode_pubkey` round-trips X25519 / rejects wrong
+length / non-base64; `CrossRegionResolveRequest` round-trips JSON
+(wire-shape drift guard between requesting server and broker).
+Existing `secrets::residency::tests` constructor updated for the new
+`no_broker_fallback` field.  Lib **410 / 0** passing.
+
+**Phase 6 architectural shape:**
+
+```
+Worker A (us-east-1) → Server-US: GET /api/credentials/eu_token/sealed
+  Server-US: residency check → Deny (entry_region=eu-central-1)
+  Server-US: BrokerRegistry["eu-central-1"] → https://broker-eu.example.com
+  Server-US → POST broker-eu /api/internal/cross-region/resolve
+  Broker-EU: resolve locally, seal to Worker A's pubkey
+  Broker-EU → Server-US: SealedEnvelope
+  Server-US → Worker A: SealedEnvelope  (cleartext never left EU)
+```
+
+**After Phase 6** — both residency shapes operational:
+- **Hard isolation** — `residency: strict` + no broker → fail-closed HTTP 403.
+- **Soft federation** — `residency: strict` + broker registered →
+  transparent cross-region routing via the broker.  Cleartext stays
+  in the home region; the asking worker receives only the sealed
+  envelope it can open.
+
+That covers the original umbrella goal G7 in full.
+
+**Wiki.** Server `deployment-specification` got a new "Cross-region
+broker (Phase 6e)" subsection under Secret providers + the new envs +
+endpoint + both metrics
+([server-wiki@51c1dfd](https://github.com/noetl/server/wiki/deployment-specification)).
+
+**Lib-only.**  No schema migration.  Broker registry is opt-in via
+env; deployments without a broker keep pre-6e fail-closed behaviour.
+
+**Next.** **Phase 6 closes.**  The queue is:
+- **Phase 6 follow-ups** (each its own sub-issue under #61): **6d.1**
+  AWS STS `AssumeRoleWithWebIdentity` · **6d.2** GCP
+  `iamcredentials.generateAccessToken` · **6d.3** Azure AAD
+  client-credentials.  These plug into the Phase-6d primitives that
+  already shipped.
+- **Phase 7** — KEK rotation (per-record `kek_version` + online
+  re-encrypt job) + `secret_audit` append-only table + token
+  auto-renewal (OAuth2/JWT refresh-before-expiry inside the Phase-3c
+  cache).
+
+---
+
 ## 2026-06-06 (Secrets Wallet #61 Phase 6d primitives — dynamic-secret support + cache honors issuer TTL, landed v2.37.0)
 
 **Agent:** Claude · **Repos touched:** `noetl/server` (PR), `noetl/server.wiki`, `noetl/ai-meta.wiki`
