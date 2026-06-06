@@ -14,6 +14,47 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-06 (Secrets Wallet #61 Phase 4c — cert-manager mTLS overlay for the Rust stack, PR open + kind-validated)
+
+**Agent:** Claude · **Repos touched:** `noetl/ops` (PR), `noetl/ops.wiki`, `noetl/ai-meta.wiki`
+
+**Headline.** Closes out Phase 4 transport mTLS by provisioning the certs
+**declaratively, in-cluster via cert-manager** — no manual `openssl` /
+`kubectl create secret`, nothing secret in git. Phase 4a (server#103, v2.30.0)
++ Phase 4b (worker#56, v5.12.0) were validated with hand-rolled certs; 4c makes
+it committed + cert-manager-issued.
+
+**What landed.** `ci/manifests/noetl/tls/` ([ops#163](https://github.com/noetl/ops/pull/163),
+closes ops#162):
+- `certificates.yaml` — self-signed Issuer → CA `Certificate` → CA Issuer →
+  `noetl-server-tls` (serverAuth, SAN = service DNS + localhost) +
+  `noetl-worker-tls` (clientAuth). cert-manager materializes the two Secrets.
+- `server-rust-mtls-patch.yaml` / `worker-rust-mtls-patch.yaml` — strategic-merge
+  patches: mount the cert Secrets, set the `NOETL_TLS_*` env + `https` URLs.
+- `README.md` — enable / verify / revert runbook.
+
+Fixes the two Phase-4 findings: server `httpGet` probes → `tcpSocket` (a certless
+K8s probe can't pass an mTLS handshake); worker `wait-for-api` init → mTLS curl
+(plain HTTP can't complete against an mTLS server → pod stuck in `Init`).
+
+**Validation (declarative, kind).** cert-manager v1.16.2 installed →
+`kubectl apply -f certificates.yaml` (certs Ready, Secrets issued) → patch the
+two deployments — **all certs cert-manager-issued, zero manual cert gen**:
+server `Server listening (TLS) tls=true mtls=true`; worker `TLS enabled
+mtls=true ca=true` → `Worker registered`; init container's mTLS curl passed; a
+`fixtures/playbooks/hello_world` execution → **COMPLETED** end-to-end over full
+mTLS. Cluster reverted to plain HTTP afterwards (cert-manager left installed).
+
+**Phase 4 (transport mTLS) is now functionally complete** across server +
+worker + ops. ops wiki: new [mTLS (Rust stack)](https://github.com/noetl/ops/wiki/mtls-rust-stack)
+page.
+
+**Next.** Helm/GKE mTLS-default flip (`automation/helm/noetl` values-gated) +
+cert-manager GCP/SPIFFE issuer for prod; then AWS SM / Azure KV providers; then
+Phase 5 (payload sealing).
+
+---
+
 ## 2026-06-06 (Secrets Wallet #61 Phase 4b — worker control-plane mTLS client, landed v5.12.0)
 
 **Agent:** Claude · **Repos touched:** `noetl/worker` (PR), `noetl/worker.wiki`, `noetl/ai-meta.wiki`
