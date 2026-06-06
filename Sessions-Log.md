@@ -14,6 +14,47 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-06 (Secrets Wallet #61 Phase 4b — worker control-plane mTLS client, PR open + kind-validated)
+
+**Agent:** Claude · **Repos touched:** `noetl/worker` (PR), `noetl/worker.wiki`, `noetl/ai-meta.wiki`
+
+**Headline.** The worker half of Phase 4 transport mTLS. The worker's
+`ControlPlaneClient` was a plain reqwest client, so its credential fetch
+(`GET /api/credentials/<alias>`), command claims, and event posts all spoke
+plain HTTP. **Phase 4b** makes it present a client certificate to the Phase-4a
+server's mTLS listener.
+
+**What landed.** New `src/client/tls.rs` (env resolver + a reqwest builder over
+the rustls-tls backend the worker already uses: `Identity::from_pem` +
+`Certificate::from_pem_bundle`); `ControlPlaneClient::new` builds through it
+once at startup, shared across `with_server_url` dispatch clones.
+`NOETL_TLS_CLIENT_CERT`+`NOETL_TLS_CLIENT_KEY` present a client cert;
+`NOETL_TLS_CA` trusts a private-CA server. Fail-fast on a partial/bad config.
+5 unit tests; lib **117/0**; clippy/rustfmt clean. PR
+[worker#56](https://github.com/noetl/worker/pull/56) (closes worker#55;
+`Refs noetl/ai-meta#61`) — **open, awaiting merge**.
+
+**Validation (cross-repo kind mTLS).** Server re-put into Phase-4a mTLS mode
+(+ `https` public URL) + this worker built + deployed with a `clientAuth` cert
+mounted via a Secret + `NOETL_TLS_CLIENT_{CERT,KEY}` + `NOETL_TLS_CA` +
+`NOETL_SERVER_URL=https://…`: worker log `client::tls: TLS enabled mtls=true
+ca=true` → `Worker registered pool_name=worker-rust-pool`; **0 heartbeat
+failures**; a `fixtures/playbooks/hello_world` execution → **COMPLETED**
+end-to-end (command claim + lifecycle events all over mTLS) with the rust
+worker as the sole worker. Cluster reverted to plain HTTP afterwards.
+
+**Operational finding (→ Phase 4c).** The `wait-for-api` init container curls
+`/api/health` over plain HTTP — against an mTLS server it never completes and
+blocks the pod in `Init`. Needs the client cert (mTLS curl) or a non-mTLS
+health path. Same class as the 4a `httpGet`-probe finding. Documented on the
+worker deployment-spec wiki ([worker.wiki@0caa246](https://github.com/noetl/worker/wiki/deployment-specification)).
+
+**Next.** 4c — ops cert provisioning (cert-manager / SPIFFE) + the init-container
+fix + making cross-repo mTLS the deployed default; then AWS SM / Azure KV
+providers; sealed payload (5).
+
+---
+
 ## 2026-06-06 (Secrets Wallet #61 Phase 4a — server TLS/mTLS listener, landed v2.30.0)
 
 **Agent:** Claude · **Repos touched:** `noetl/server` (PR), `noetl/server.wiki`, `noetl/ai-meta.wiki`
