@@ -14,6 +14,77 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-06 (Secrets Wallet #61 Phase 7b primitives — secret-resolution audit service, landed v2.40.0)
+
+**Agent:** Claude · **Repos touched:** `noetl/server` (PR), `noetl/server.wiki`, `noetl/ai-meta.wiki`
+
+**Headline.** Phase 7 round 2.  Today the wallet has no durable record
+of "who accessed credential X at time Y, on which execution, with
+what outcome."  The tracing-span surface evaporates with log
+retention; compliance regimes (SOC 2, ISO 27001, FedRAMP, PCI-DSS)
+require a queryable audit trail with retention measured in years.
+This round ships the **in-process service primitives**; the actual
+`noetl.secret_audit` table + query endpoint + handler integration
+lands in 7b.2.
+
+**What landed** ([server#123](https://github.com/noetl/server/pull/123),
+merged → noetl-server v2.40.0 (`eb1840f`), closed server#122):
+- **`services::secret_audit::AuditEvent`** struct — `audit_id`
+  (application-side snowflake) + `occurred_at` + `credential` +
+  bounded `operation` + bounded `outcome` + `worker_id` /
+  `execution_id` / `server_region` / `broker_region` / `kek_version`
+  / `notes`.  **NEVER contains the secret value.**
+- **`Operation` + `Outcome`** bounded enums with `as_str()` —
+  drift guard against the strings used in the
+  `noetl_secret_audit_writes_total{operation, outcome, ...}`
+  metric labels.
+- **`AuditSink`** trait + **`NoopAuditSink`** default impl
+  (audit-disabled deployments + the audit-disabled test path).
+- **`SecretAuditService`** wrapper with three calls:
+  - `record_async` — fire-and-forget; spawns a tokio task; never
+    blocks the resolver.  Failed writes log + drop +
+    `noetl_secret_audit_writes_total{status="dropped_async"}`.
+  - `record_strict` — awaits the result.  Used when compliance
+    requires the audit row exist before the value releases.  Failed
+    writes propagate the error to the handler.
+  - `record` — branches by `strict`.  Typical handler call.
+- **`NOETL_SECRET_AUDIT_REQUIRED`** env (default false; `1`/`true`/
+  `TRUE`/`yes`/`YES` enable strict mode).
+- **`noetl_secret_audit_writes_total{operation, outcome, status}`**
+  counter — `status ∈ {written, dropped_async, failed_strict}`.
+  `failed_strict` is alert-worthy — wallet refused to release a
+  credential because the audit couldn't be recorded.
+
+**Tests.** Eight new in `services::secret_audit::tests`: builder
+fills `audit_id` + `occurred_at`; `Operation` + `Outcome` `as_str`
+round-trip (drift guard); noop sink always succeeds; `record_strict`
+blocks on sink failure (mock sink with `fail=true`); `record_strict`
+persists on success (mock sink records the event); `record`
+dispatches async when not strict; noop service records without
+blocking; `from_env` respects truthy values.  Lib **422 / 0**
+passing.
+
+**Wiki.** Server `deployment-specification` got a new "Secret-
+resolution audit service (Phase 7b primitives)" subsection with the
+`AuditEvent` wire shape + the new env + metric
+([server-wiki@d50ec40](https://github.com/noetl/server/wiki/deployment-specification)).
+
+**Lib-only.**  No schema migration.  Backward compatible — existing
+deployments get `NoopAuditSink` + non-strict mode; no behavior
+change until 7b.2 wires the production sink + the DB table.
+
+**Next.** **Phase 7c — token auto-renewal.**  OAuth2 / JWT access
+tokens with `expires_in` are the dominant short-lived credential
+shape.  Phase-3c cache currently evicts when `expires_at` is past;
+on the next worker fetch, the resolver re-runs the auth playbook
+(slow path).  7c adds a refresh-before-expiry hook so the cache
+proactively renews when the remaining lifetime drops below a
+threshold — the worker's next fetch hits the cached fresh token
+instead of paying the auth round-trip.  Plus Phase 7a.2 + 7b.2 still
+queued (rotation endpoint + audit table + endpoint).
+
+---
+
 ## 2026-06-06 (Secrets Wallet #61 Phase 7a — KEK rotation primitives, landed v2.39.0)
 
 **Agent:** Claude · **Repos touched:** `noetl/server` (PR), `noetl/server.wiki`, `noetl/ai-meta.wiki`
