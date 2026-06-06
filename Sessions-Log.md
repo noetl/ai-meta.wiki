@@ -14,6 +14,44 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-05 (e2e regression sweep #54 — orchestrator-strand bug found + fixed)
+
+**Agent:** Claude (continuation of the same multi-day session)
+**Repos touched:** `noetl/server`, `noetl/e2e`, `noetl/ai-meta`, `noetl/ai-meta.wiki`
+
+**Headline.** Ran the #54 e2e regression sweep on the Rust-only kind stack
+(server **v2.27.1**, rebuilt from `main` so the sweep tests the actual merged
+state incl. the NextSpec parser fix). Swept the Tier-1 self-contained fixture
+set: **16 PASS, 3 correct-FAIL** (`should_error_tool_is_required` negative
+test, `v10_canonical_example` fake URL, `spike/*` experimental). Found a real
+**orchestrator-strand bug**: `vars_test/test_vars_template_access` hung in
+`RUNNING` forever after `set_variables`. Root cause — `trigger_orchestrator`
+caught a deterministic `evaluate()` error (an invalid `{{ ctx.* }}` Jinja
+expression in a downstream step's `code` body, rendered by
+`engine::commands::build_tool_command` during evaluate) in a **WARN-only arm**
+and emitted **no terminal event**, so `/api/executions/{id}` never resolved.
+Same stall class as #58 (`command.failed`).
+
+**Fix.** `trigger_orchestrator` now emits a terminal `playbook.failed` event
+(status FAILED, error surfaced, parented on the trigger) when evaluate returns
+`Err`; transient/infra errors before evaluate stay WARN-only / retryable. Unit
+test locks the precondition (invalid template body → `evaluate` returns `Err`);
+lib suite **307/0**. Kind-validated: a playbook with an invalid `{{ ctx.* }}`
+code body now reaches **FAILED** (was RUNNING-forever); `template_access`
+(fixture fixed), `hello_world`, `test_transient`, `loop_test` all **COMPLETED**.
+
+**In flight (awaiting merge — no pointer bump yet).**
+- noetl/server#95 — the orchestrator-strand fix (`Closes server#94`, `Refs #54`).
+- noetl/e2e#28 — drop the invalid `{{ ctx.* }}` from the fixture comment (`Refs #54`).
+
+**Deferred findings filed (ai-task, board 3, Todo):** #62 (server
+`/api/executions` list status query is O(all events), 7–8 s; also causes
+list-vs-detail status drift), #63 (noetl-tools python tool rejects nested
+`script.source.code` shape, ~18 fixtures), #64 (noetl-tools `artifact` tool
+kind missing). #54 flipped to **In progress** on board 3.
+
+---
+
 ## 2026-06-05 (Parser fix — NextSpec untagged-order; server main fully green)
 
 **Agent:** Claude (continuation of the same multi-day session)
