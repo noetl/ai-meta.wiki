@@ -14,6 +14,27 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-05 (Parser fix — NextSpec untagged-order; server main fully green)
+
+**Agent:** Claude (continuation of the same multi-day session)
+**Repos touched:** `noetl/server`, `noetl/ai-meta`, `noetl/ai-meta.wiki`
+
+**Headline.** noetl/server#93 → **v2.27.1** fixes the long-standing
+`test_parse_invalid_next_reference` failure — and it was a real bug, not a flaky
+test. `NextSpec` is `#[serde(untagged)]` with the struct `Router` declared
+first; serde deserializes a YAML sequence into a struct positionally, so the
+list form `next: [{step: x}]` was eaten by `Router` (`spec` from element 0,
+`arcs` → `[]`), **silently dropping every target** — which also made
+`validate_next_refs` miss unknown-step references. Reordered so the
+sequence-shaped variants (`Targets`/`List`/`Single`) precede the struct
+`Router`. Full lib suite **306/0** (was 305/1) — **server main is fully green
+for the first time this session**; the canonical `{ spec, arcs }` map form is
+unaffected (closes server#92).
+
+**Pointer.** `repos/server` → `e0abd6e` (v2.27.1).
+
+---
+
 ## 2026-06-05 (Secrets Wallet Phase 3c — keychain cache + keychain storage fix; standardization debt cleared)
 
 **Agent:** Claude (continuation of the same multi-day session)
