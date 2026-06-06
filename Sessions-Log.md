@@ -14,7 +14,7 @@ pick up where the last one ended.
 
 ---
 
-## 2026-06-06 (Secrets Wallet #61 Phase 4c — cert-manager mTLS overlay for the Rust stack, PR open + kind-validated)
+## 2026-06-06 (Secrets Wallet #61 Phase 4c — cert-manager mTLS overlay for the Rust stack, merged ops@37d4d6c)
 
 **Agent:** Claude · **Repos touched:** `noetl/ops` (PR), `noetl/ops.wiki`, `noetl/ai-meta.wiki`
 
@@ -25,7 +25,7 @@ pick up where the last one ended.
 it committed + cert-manager-issued.
 
 **What landed.** `ci/manifests/noetl/tls/` ([ops#163](https://github.com/noetl/ops/pull/163),
-closes ops#162):
+merged ops@37d4d6c, closed ops#162):
 - `certificates.yaml` — self-signed Issuer → CA `Certificate` → CA Issuer →
   `noetl-server-tls` (serverAuth, SAN = service DNS + localhost) +
   `noetl-worker-tls` (clientAuth). cert-manager materializes the two Secrets.
