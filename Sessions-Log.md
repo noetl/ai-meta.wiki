@@ -14,6 +14,50 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-05 (Secrets Wallet Phase 3c — keychain cache + keychain storage fix; standardization debt cleared)
+
+**Agent:** Claude (continuation of the same multi-day session)
+**Repos touched:** `noetl/server`, `noetl/ops`, `noetl/travel`, `noetl/ai-meta`, `noetl/ai-meta.wiki`; kind cluster (Rust-only)
+
+**Headline.** noetl/server#91 → **v2.27.0** adds an execution-scoped, envelope-
+encrypted, TTL'd **cache** for resolved keychain secrets, so an `auth:
+"{{ alias }}"` lookup isn't re-fetched from the secret manager on every step.
+`CredentialService` composes `KeychainService`; cache read before the provider
+fetch (best-effort — degrades to a fresh resolution, never fails the lookup) +
+write after (600s TTL, execution-scoped). Closes server#90.
+
+**Keychain storage fix (the cache surfaced a pre-existing bug).** The
+`KeychainService` queries never matched `noetl.keychain` — they used
+`id`/`data`/`updated_at` but the table has `cache_key` (PK, no `id`),
+`data_encrypted` (TEXT), no `updated_at`, and NOT-NULL `credential_type` /
+`cache_type` (CHECK `secret|token`). The cache being the first hot-path caller
+made it 500. Aligned model + queries + service to store the envelope JSON string
+in `data_encrypted` (same form as `noetl.credential`). **This also repairs the
+`/api/keychain` endpoints, broken since inception.**
+
+**Kind-validated end-to-end.** keychain SET → 200; GET round-trips
+(`{status:found, data:{api_key:...}}`); credential GET returns the **cached**
+value with **no GCP call**; control (different execution_id) misses
+(execution-scoped). Regression check: empty cache → the gcp alias still resolves
+(best-effort read degrades).
+
+**Debugging-log note (keep).** The keychain schema mismatch surfaced one
+constraint at a time across 4 server rebuilds (id/data/updated_at → NOT-NULL
+credential_type/cache_type → cache_type CHECK enum) because kind is the first
+real exercise of the keychain write path. **Future keychain work: check the
+table's CHECK constraints + NOT-NULL columns up front (`\d+ noetl.keychain`).**
+Also re-confirmed the R3b lesson: server kind-vals must tag
+`noetl-server-`**rust**`:dev`, not `noetl-server:dev`.
+
+**Standardization debt cleared.** The keychain-kind rename PRs merged + pointers
+bumped: ops#161 (4 keychain entries) + travel#58 (2 entries) → `kind: secrets`
+(the harmless `extra` field; behavior no-op).
+
+**Pointers.** `repos/server` → `994e51f` (v2.27.0); `repos/ops` → `120f8b0`;
+`repos/travel` → `0367056`.
+
+---
+
 ## 2026-06-05 (Secrets Wallet Phase 3b R3b — keychain resolves from GCP Secret Manager, Phase 3 complete)
 
 **Agent:** Claude (continuation of the same multi-day session)
