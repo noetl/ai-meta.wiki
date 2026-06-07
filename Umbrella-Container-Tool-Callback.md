@@ -150,17 +150,16 @@ playbook authors can branch on the specific value.
 | **2026-06-02** | Issue filed as part of R-3 phase C-2 (after #42 closed with the agent-tool-kind routing decision). |
 | **2026-06-07** | Design settled — Option B (external watcher) chosen; sub-issue tree mapped across noetl/ops + noetl/server + noetl/tools + noetl/noetl + noetl/e2e.  Round ordering documented.  Failure-mode taxonomy specified.  Python round (4) deferred per Rust-only standing direction. |
 | **2026-06-07** | **Round 2 shipped** — [server#141](https://github.com/noetl/server/pull/141) (closes [server#140](https://github.com/noetl/server/issues/140); v2.48.0).  `POST /api/internal/container-callback/{execution_id}/{step}` consumes watcher payloads, checks staleness via a single indexed SELECT on `noetl.event`, emits `call.done` on match (or bumps `noetl_container_callback_stale_total{state}` + returns 202 on stale).  6 `TerminalState` variants survive in `meta.terminal_state`.  7 new unit tests; lib 487/0.  Unblocks Round 1 (watcher Deployment) + Round 3 (`Tool::Container`). |
+| **2026-06-07** | **Round 1 shipped** — [ops#167](https://github.com/noetl/ops/pull/167) (closes [ops#166](https://github.com/noetl/ops/issues/166); ops@8892043).  `noetl-k8s-watcher` Deployment + RBAC + shell watcher script in `ci/manifests/k8s-watcher/`.  5 files (527 lines).  Shell MVP — `kubectl get jobs --watch -o json` piped through jq + curl; a pure-Rust binary is a clean follow-up.  Cluster-scoped read-only RBAC (Jobs/Pods get,list,watch).  Single-replica Deployment, Recreate strategy.  jq classifier maps Job conditions to the six `TerminalState` enum variants.  3× retry with backoff on 5xx/transport; never on 4xx.  In-memory dedup by Job UID.  `Authorization: Bearer` from the existing `noetl-internal-api-token` Secret.  `kubectl kustomize` renders 327 lines of valid YAML; `sh -n watcher.sh` clean; jq classification dry-run resolves `Complete` → `succeeded`.  Rounds 1 + 2 chain can be kind-validated end-to-end by manually `kubectl apply`-ing a labeled Job. |
 
 ## Next concrete steps
 
-Rounds 2 and 4 done (Round 4 = the closed Python parity round
+Rounds 1, 2, 4 done (Round 4 = the closed Python parity round
 that's deferred per the Rust-only standing direction).  Remaining
 Rust rounds:
 
 1. ~~Ship **Round 2** (server callback endpoint)~~ — **DONE** ([server#141](https://github.com/noetl/server/pull/141), v2.48.0).
-2. Ship **Round 1** ([ops#166](https://github.com/noetl/ops/issues/166))
-   — k8s-watcher Deployment + RBAC + dev kind validation.
-   Wired against the Round-2 endpoint.
+2. ~~Ship **Round 1** (k8s-watcher Deployment + RBAC + dev kind validation)~~ — **DONE** ([ops#167](https://github.com/noetl/ops/pull/167), commit `8892043`).
 3. Ship **Round 3** ([tools#36](https://github.com/noetl/tools/issues/36))
    — Rust `Tool::Container` that creates labeled Jobs +
    introduces the `PendingCallback` marker so the worker

@@ -14,6 +14,114 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-07 (noetl/ai-meta#43 Round 1 — noetl-k8s-watcher Deployment landed ops@8892043)
+
+**Agent:** Claude · **Repos touched:** `noetl/ops` (PR), `noetl/ai-meta.wiki`
+
+**Headline.** Second concrete round of the Container Tool Callback
+umbrella ships: the external K8s Job watcher that closes the loop
+between Round 3's labeled-Job dispatch and Round 2's server
+callback endpoint.  With Round 1 + Round 2 in place, the watcher
+side can be kind-validated end-to-end against the live endpoint
+by manually `kubectl apply`-ing a labeled Job — Round 3
+(`Tool::Container`) can land independently.
+
+### What landed
+
+- **Round 1 of [noetl/ai-meta#43](https://github.com/noetl/ai-meta/issues/43)**
+  ([ops#167](https://github.com/noetl/ops/pull/167), closed
+  [ops#166](https://github.com/noetl/ops/issues/166); commit
+  `8892043`).
+  - **`ci/manifests/k8s-watcher/`** new directory with 5 files
+    (527 lines):
+    - **`README.md`** — full design + kind-val recipe +
+      contract spec.
+    - **`rbac.yaml`** — ServiceAccount + ClusterRole
+      (Jobs/Pods `get,list,watch` — **read-only**, cluster-scoped
+      because K8s watch streams filter by namespace at server
+      side) + ClusterRoleBinding.
+    - **`configmap.yaml`** — two ConfigMaps; one for env
+      (`NOETL_SERVER_URL`, `NOETL_K8S_WATCH_NAMESPACE`,
+      `NOETL_K8S_WATCH_LABEL_SELECTOR`), one for the
+      147-line `watcher.sh` body.  Shipping the script in a
+      ConfigMap lets us iterate the contract without rebuilding
+      an image; when the watcher graduates to a Rust binary
+      (follow-up), only the env config stays.
+    - **`deployment.yaml`** — single-replica Deployment,
+      Recreate strategy (server's Round-2 endpoint is
+      idempotent so a brief rollout race is harmless),
+      `bitnami/kubectl:1.30.3` image + jq/curl installed via
+      package manager at startup, initContainer waits for
+      noetl-server's `/api/health`,
+      `NOETL_INTERNAL_API_TOKEN` mounted from the existing
+      `noetl-internal-api-token` Secret.
+    - **`kustomization.yaml`** — `kubectl apply -k` entry
+      point.
+  - **MVP shape**: shell wrapper around `kubectl get jobs
+    --watch -o json` piped through jq + curl.  Per the
+    sub-issue, shell is acceptable for round 1 — the contract
+    (POST body, label selector, terminal-state mapping) is
+    what unblocks the umbrella.  A pure-Rust binary is a
+    clean follow-up once the contract proves itself.
+  - **Contract**:
+    - Watches Jobs in `NOETL_K8S_WATCH_NAMESPACE` carrying
+      the `NOETL_K8S_WATCH_LABEL_SELECTOR` label (default
+      `noetl.execution-id`).
+    - Jobs without both `noetl.execution-id` +
+      `noetl.step-name` labels are ignored.
+    - On terminal-state transition (Complete / Failed
+      condition), classifies into the six `TerminalState`
+      variants matching the umbrella's failure-mode
+      taxonomy.
+    - POSTs JSON body to
+      `{NOETL_SERVER_URL}/api/internal/container-callback/{eid}/{step}`
+      with `Authorization: Bearer` header.
+    - Retries 3× with backoff on 5xx / transport errors;
+      never on 4xx (Round 2's handler is idempotent so
+      duplicate POSTs are harmless).
+    - In-memory dedup by Job UID to avoid double-posting
+      within the watcher's lifetime — server-side
+      idempotency (Round 2) is the actual contract; this
+      is just a hot-path optimization.
+  - **jq classifier** maps K8s Job conditions to the six
+    `TerminalState` enum variants.  Finer-grain mapping for
+    `failed_image_pull` / `failed_oom` / `failed_node_lost`
+    (requires reading pod status, which the watcher has RBAC
+    for) is staged at "minimal correctness now, finer-grain
+    in a follow-up" — server treats unknown reasons as
+    `failed` so no information is lost.
+  - **Sanity-checked**: `kubectl kustomize
+    ci/manifests/k8s-watcher/` renders 327 lines of valid
+    YAML; `sh -n watcher.sh` clean; jq classification
+    dry-run resolves a `Complete` Job to `succeeded`.
+
+### Umbrella status after this round
+
+| Round | Sub-issue | Repo | State |
+| :--: | :-- | :-- | :-- |
+| **1** | [ops#166](https://github.com/noetl/ops/issues/166) | noetl/ops | **CLOSED — ops@8892043** |
+| **2** | [server#140](https://github.com/noetl/server/issues/140) | noetl/server | **CLOSED — v2.48.0** |
+| 3 | [tools#36](https://github.com/noetl/tools/issues/36) | noetl/tools | Open — `Tool::Container` with `PendingCallback` marker |
+| 5 | [e2e#29](https://github.com/noetl/e2e/issues/29) | noetl/e2e | Open — kind-val rig |
+
+**Rounds 1 + 2 are both in.**  The Round-1 ↔ Round-2 chain can
+be kind-validated end-to-end against the live endpoint by
+manually `kubectl apply`-ing a labeled Job before Round 3 lands
+the tool side.  Round 3 (`Tool::Container`) is the last code
+round in the chain — once it lands, the worker dispatches real
+labeled Jobs and the umbrella's only remaining round is
+Round 5 (e2e kind-val rig).
+
+### Pointer bumps + wiki sweep
+
+- Bump `repos/ops` to commit `8892043`.
+- ai-meta wiki: Home (`Last refreshed` + ecosystem-map ops cell
+  with new headline), Sessions-Log (this entry),
+  Umbrella-Container-Tool-Callback (Recent-activity table +
+  Next-concrete-steps update).
+
+---
+
 ## 2026-06-07 (noetl/ai-meta#43 Round 2 — container-callback endpoint landed v2.48.0)
 
 **Agent:** Claude · **Repos touched:** `noetl/server` (PR), `noetl/ai-meta.wiki`
