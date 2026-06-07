@@ -14,6 +14,83 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-07 (noetl/ai-meta#64 closes — `artifact` tool kind added to Rust noetl-tools registry; tools v2.20.0)
+
+**Agent:** Claude · **Repos touched:** `noetl/tools` (PR), `noetl/ai-meta.wiki`
+
+**Headline.** Continuing-in-natural-order after the Secrets Wallet
+umbrella closed, picked up the smallest remaining open umbrella
+(#64) and shipped it.  A thin `ArtifactTool` adapter in noetl-tools
+translates the Python-era YAML shape (`action: get` +
+`input.result_ref`) into a `ResultFetchTool` call.  Keeps the three
+e2e fixtures that use `kind: artifact` working without modification.
+
+### What landed
+
+- **noetl/tools#35** ([landed via tools v2.20.0](https://github.com/noetl/tools/releases/tag/v2.20.0); closes [noetl/tools#34](https://github.com/noetl/tools/issues/34); closes [noetl/ai-meta#64](https://github.com/noetl/ai-meta/issues/64)):
+  - New `src/tools/artifact.rs` — `ArtifactTool` impls `Tool`;
+    `name() = "artifact"`.
+  - Holds a delegate `ResultFetchTool` + a `TemplateEngine`.
+    `execute()` template-renders the raw config first (so
+    `input.result_ref: "{{ start._ref }}"` resolves before
+    deserialisation), translates to a synthetic result_fetch-shaped
+    JSON, wraps in a `ToolConfig` with `kind: "result_fetch"`, and
+    delegates.
+  - **Pass-throughs honoured**: `prefer`, `flight_endpoint`,
+    `bearer_token`, `tls_ca_path`, `client_cert_path`,
+    `client_key_path` all copy through to the delegate unchanged.
+  - **`action: put`** returns `ToolError::Configuration` pointing
+    the operator at the worker's `call.done` emit path (R-2.1) per
+    [`agents/rules/execution-model.md`](https://github.com/noetl/ai-meta/blob/main/agents/rules/execution-model.md).
+    The playbook-side push surface is intentionally absent in the
+    Rust path: a step's result lands in the result store via the
+    worker's emit, not via a tool kind invoked by the playbook
+    author.
+  - **Unknown actions** rejected with the unknown name surfaced.
+  - **Missing `input:` block** — typed deserialiser names the
+    missing field for the operator.
+  - **8 new unit tests** in `tools::artifact::tests` covering:
+    get translation with ref-only, get with all six pass-throughs,
+    defaults action to "get" (matches Python worker default),
+    put returns error pointing at emit path, unknown action
+    rejected, missing input returns config error, tool name is
+    "artifact", `ToolConfig` round-trip translation.  Lib **241/0**
+    (8 new).
+  - Backward compatible — new tool kind; existing tools untouched;
+    existing fixtures using `kind: result_fetch` keep working.
+
+### Why aliasing over migrating
+
+`noetl/ai-meta#64` listed two branches: (a) add `artifact` to the
+Rust registry (or alias to `result_fetch`); (b) treat as Python-era
+and migrate the fixtures to `kind: result_fetch`.  Chose **(a)
+aliasing** because:
+
+- Smaller blast radius — touches noetl/tools only, not noetl/e2e.
+- Three fixtures already in production use the shape; migration cost
+  exceeds the adapter cost.
+- The adapter is ~80 lines of actual logic (rest is doc + tests);
+  no behavior drift from the underlying `ResultFetchTool`.
+
+### Status
+
+- **noetl/ai-meta#64 closes** — the worker bumps to noetl-tools
+  v2.20.0 and the #54 e2e sweep can re-run `test_output_select` /
+  `test_gcs_storage` / `test_storage_tiers` once the worker pointer
+  bumps (separate ai-task issue if not already underway).
+- The Rust noetl-tools registry now matches the Python tool-kind
+  inventory for the surfaces the e2e fixtures exercise.
+
+### Pointer bumps + wiki sweep
+
+- Bump `repos/tools` to v2.20.0 (commit `a48da13`).
+- ai-meta wiki: Home (`Last refreshed`, ecosystem-map tools cell
+  v2.19.3 → v2.20.0, move #64 from Active umbrellas to Recently
+  closed, preamble count Five → Four),
+  Sessions-Log (this entry), Releases (prepend v2.20.0 row).
+
+---
+
 ## 2026-06-07 (Secrets Wallet umbrella #61 closes — three 6d.X cloud-specific dynamic providers landed; v2.45.0 + v2.46.0 + v2.47.0)
 
 **Agent:** Claude · **Repos touched:** `noetl/server` (3 PRs), `noetl/ai-meta.wiki`
