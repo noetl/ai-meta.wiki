@@ -14,6 +14,105 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-07 (Secrets Wallet umbrella #61 closes — three 6d.X cloud-specific dynamic providers landed; v2.45.0 + v2.46.0 + v2.47.0)
+
+**Agent:** Claude · **Repos touched:** `noetl/server` (3 PRs), `noetl/ai-meta.wiki`
+
+**Headline.** All three cloud-specific dynamic-secret providers
+on the Secrets Wallet umbrella shipped this session.  The umbrella
+[noetl/ai-meta#61](https://github.com/noetl/ai-meta/issues/61) is
+now **feature-complete** — every named phase + every queued
+follow-up has landed in noetl/server.  The platform-side wallet
+has nothing left to ship; future work would be new product surface
+(e.g. additional providers, additional residency-policy modes)
+rather than completing the original umbrella scope.
+
+### What landed
+
+- **Phase 6d.1 — AWS STS `AssumeRoleWithWebIdentity` provider**
+  ([server#137](https://github.com/noetl/server/pull/137), closed
+  [server#132](https://github.com/noetl/server/issues/132);
+  v2.45.0): exchanges the EKS-projected ServiceAccount JWT
+  (`AWS_WEB_IDENTITY_TOKEN_FILE`) for short-lived AWS temporary
+  credentials via STS.  **No SigV4** — the `WebIdentityToken` IS
+  the credential (STS anonymous action), so no static
+  `AWS_ACCESS_KEY_ID` needed.  Response parser accepts both XML
+  (legacy / VPC endpoints) and JSON (modern STS).  Reference
+  shape `[<region>:]<role-arn>[#<session-name>]`.  Re-reads the
+  token file on every fetch (kubelet rotates projected tokens
+  every ~hour by default).  15 new unit tests; lib 456/0.
+- **Phase 6d.3 — Azure AAD client-credentials provider**
+  ([server#139](https://github.com/noetl/server/pull/139), closed
+  [server#134](https://github.com/noetl/server/issues/134);
+  v2.46.0): off-cluster (non-IMDS) AAD `client_credentials` flow
+  for deployments running outside AKS that need to call Azure
+  APIs.  Reads `AZURE_TENANT_ID` / `AZURE_CLIENT_ID` /
+  `AZURE_CLIENT_SECRET` from env.  Sovereign-cloud overrides via
+  `NOETL_AZURE_AAD_HOST` (Azure Gov / China).  Reference shape
+  `[<tenant>:]<scope>`; parser only treats the `:`-prefix as a
+  tenant if it doesn't look like a URL scheme (`https`/`http`).
+  14 new unit tests.
+- **Phase 6d.2 — GCP `iamcredentials.generateAccessToken` provider**
+  ([server#138](https://github.com/noetl/server/pull/138), closed
+  [server#133](https://github.com/noetl/server/issues/133);
+  v2.47.0): mints short-lived OAuth2 access tokens for a *target*
+  service account via workload-identity impersonation.  Reads the
+  caller's Workload-Identity token from the GKE metadata server
+  (shares the env override `NOETL_GCP_METADATA_TOKEN_URL` with
+  `GcpSecretManager`).  Reference shape
+  `<target-sa-email>[#<scope>]`.  10 new unit tests.
+
+All three providers return `SecretValue.expires_at` populated
+from the issuer's response — Phase 6d's `cache_decision` clamps
+cache TTL to `min(default_ttl, expires_at - now - safety_margin)`;
+Phase 7c.3's background refresh re-resolves inside the refresh
+window.  Three discrete merge-conflict resolution cycles in
+`src/secrets/mod.rs` (each new provider added to the same
+factory's match arms + supported-providers error message string);
+all conflicts were one-line string combinations and the additive
+`mod` / `pub use` / match-arm lines auto-merged cleanly.
+
+### Umbrella status
+
+Secrets Wallet umbrella
+[noetl/ai-meta#61](https://github.com/noetl/ai-meta/issues/61) is
+**feature-complete**:
+
+- 1 envelope encryption (v2.21.0)
+- 2 GCP Cloud KMS `KeyManager` (v2.22.0)
+- 3 Secret resolution via the `auth:`/keychain path (v2.23.0 → v2.26.0)
+- 3b + 3c Keychain caching + `provider:`-backed entries (v2.27.0)
+- Providers — 5 static (GCP Secret Manager, K8s Secrets, Vault,
+  AWS Secrets Manager, Azure Key Vault) at v2.28.0 → v2.31.0
+- 4 Transport mTLS (4a server v2.30.0 + 4b worker v5.12.0 + 4c
+  cert-manager + 4d Helm)
+- 5 Sealed payload delivery (5a v2.32.0 + 5b v2.33.0 + 5c
+  worker v5.13.0)
+- 6 Residency-aware distributed resolution (6a region tag v2.34.0
+  + 6b ProviderRegistry v2.35.0 + 6c residency-policy gate
+  v2.36.0 + 6d primitives v2.37.0 + 6e cross-region broker v2.38.0)
+- 6d Dynamic-secret providers (6d.1 AWS STS v2.45.0 + 6d.2 GCP
+  iamcredentials v2.47.0 + 6d.3 Azure AAD v2.46.0)
+- 7 Rotation + audit + auto-renewal (7a KEK rotation primitives
+  v2.39.0 + 7a.2 endpoints v2.42.0 + 7b audit service v2.40.0 +
+  7b.2 table + GET endpoint v2.43.0 + 7c should_refresh primitive
+  v2.41.0 + 7c.2 cache companion v2.43.0 + 7c.3 resolver-side
+  wire-up + stampede collapse v2.44.0)
+
+The umbrella issue gets closed as part of this change set.
+
+### Pointer bumps + wiki sweep
+
+- Bump `repos/server` to v2.47.0 (commit `605b8b1`).
+- ai-meta wiki: Home (`Last refreshed`, ecosystem-map server cell
+  v2.44.0 → v2.47.0, move #61 from Active umbrellas to Recently
+  closed, drop the count from Six to Five),
+  Sessions-Log (this entry), Releases (prepend v2.45.0 / v2.46.0
+  / v2.47.0), Umbrella-Secrets-Wallet (mark feature-complete +
+  closing summary at top).
+
+---
+
 ## 2026-06-07 (Secrets Wallet #61 Phase 7c.3 — resolver-side stampede mutex + background re-resolve, landed v2.44.0)
 
 **Agent:** Claude · **Repos touched:** `noetl/server` (PR), `noetl/ai-meta.wiki`

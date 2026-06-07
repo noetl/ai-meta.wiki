@@ -1,6 +1,20 @@
 # Umbrella — Secrets Wallet (Rust)
 
-**Status:** **All named phases (1–7) complete + kind-validated through Phase 5.**  Phases 6d/6e/7a/7b/7c shipped as lib-level primitives + matching `.2` follow-up rounds that wire the operator-facing endpoints + DB plumbing.
+**Status:** **CLOSED 2026-06-07 — umbrella is feature-complete.**  Every named phase + every queued follow-up + every cloud-specific dynamic-secret provider has shipped.  The platform-side wallet has nothing left to ship; future work would be new product surface (additional providers, additional residency-policy modes) rather than completing the original umbrella scope.
+
+**Feature inventory (all shipped):**
+
+- **1** Envelope encryption — credentials + keychain store per-record-DEK-wrapped-by-KEK self-describing blobs, fail-closed key (v2.19.8 → v2.21.0).
+- **2** GCP Cloud KMS `KeyManager` — the KEK can leave the process (v2.22.0; runtime `NOETL_KMS_PROVIDER`).
+- **3** Secret resolution via the `auth:`/keychain path — `auth: "{{ alias }}"` against a `provider:`-backed keychain entry resolves on a credential-store miss, masked at the response boundary; standalone leak-prone `secrets` tool was removed (tools v2.19.2).  R1–R3b across v2.23.0 → v2.26.0; **Phase 3c** keychain caching (v2.27.0).
+- **3.x providers (5)** — GCP Secret Manager (v2.23.0), Kubernetes Secrets (v2.28.0), HashiCorp Vault KV v2 (v2.29.0), AWS Secrets Manager (v2.31.0), Azure Key Vault (v2.31.0).
+- **4** Transport mTLS — 4a server opt-in TLS/mTLS listener (v2.30.0); 4b worker mTLS client (worker v5.12.0); 4c cert-manager mTLS overlay (ops@37d4d6c); 4d Helm values-gated mTLS for GKE (ops@0fc0dc8).
+- **5** Sealed payload delivery — 5a crypto primitives (v2.32.0 — X25519 ECDH + HKDF-SHA256 + ChaCha20-Poly1305); 5b wire format + `/sealed` endpoint (v2.33.0); 5c worker integration (worker v5.13.0 — long-lived X25519 keypair, zeroize on cleartext).
+- **6** Residency-aware distributed resolution — 6a region tag + per-region routing (v2.34.0); 6b ProviderRegistry + per-(provider, region) metrics (v2.35.0); 6c residency-policy gate (v2.36.0); 6d primitives — `SecretValue.expires_at` + `cache_decision` honouring issuer TTL (v2.37.0); 6e cross-region broker (v2.38.0).
+- **6d cloud-specific dynamic-secret providers (3)** — 6d.1 **AWS STS `AssumeRoleWithWebIdentity`** (v2.45.0, server#137); 6d.2 **GCP `iamcredentials.generateAccessToken`** (v2.47.0, server#138); 6d.3 **Azure AAD client-credentials** (v2.46.0, server#139).
+- **7** Rotation + audit + auto-renewal — 7a KEK rotation primitives (v2.39.0); 7a.2 rotation endpoint + key-status + DB scans (v2.42.0); 7b secret-resolution audit service (v2.40.0); 7b.2 `noetl.secret_audit` table + DbAuditSink + GET endpoint (v2.43.0); 7c `should_refresh` decision primitive (v2.41.0); 7c.2 `KeychainService::should_refresh` cache-side companion (v2.43.0); 7c.3 resolver-side stampede mutex + background re-resolve (v2.44.0).
+
+**Final landing — three cloud-provider rounds (2026-06-07, server v2.45.0 → v2.47.0):**
 
 **Latest landings (2026-06-07, server v2.42.0 → v2.44.0):**
 
@@ -53,23 +67,13 @@
   return.  Resolver-side wire-up (stampede mutex + background
   re-resolve) deferred to **Phase 7c.3**.
 
-**Remaining work** is the three cloud-specific dynamic-secret
-providers — each its own sub-issue:
-
-- **Phase 6d.1** — AWS STS `AssumeRoleWithWebIdentity`
-  dynamic-secret provider
-  ([server#132](https://github.com/noetl/server/issues/132)).
-- **Phase 6d.2** — GCP `iamcredentials.generateAccessToken`
-  dynamic-secret provider
-  ([server#133](https://github.com/noetl/server/issues/133)).
-- **Phase 6d.3** — Azure AAD client-credentials dynamic-secret
-  provider
-  ([server#134](https://github.com/noetl/server/issues/134)).
-
-Each provider implementation needs the target cloud reachable for
-integration testing, so they're best scoped as discrete future
-rounds that pull the actual cloud credentials when picked up.  The
-platform-side wallet is otherwise complete.
+**Remaining work:** none.  The platform-side wallet is
+feature-complete; the three cloud-specific dynamic-secret
+providers shipped this session as Phase 6d.1 / 6d.2 / 6d.3.
+Future work (additional providers, additional residency-policy
+modes, kind-validation against real cloud test rigs) would be new
+product surface tracked under a fresh umbrella, not a continuation
+of this one.
 
 
 1 envelope encryption (v2.21.0) · 2 GCP Cloud KMS for the KEK (v2.22.0) · 3
