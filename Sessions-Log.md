@@ -14,6 +14,73 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-07 (noetl/ai-meta#43 Round 2 — container-callback endpoint landed v2.48.0)
+
+**Agent:** Claude · **Repos touched:** `noetl/server` (PR), `noetl/ai-meta.wiki`
+
+**Headline.** First concrete round of the Container Tool Callback
+umbrella ships on the server side: a new `/api/internal/*` handler
+that consumes the future K8s watcher's POST and emits a `call.done`
+event on the orchestrator's pipeline.  Smallest blast radius —
+unblocks the rest of the umbrella's four-round Rust path.
+
+### What landed
+
+- **Round 2 of [noetl/ai-meta#43](https://github.com/noetl/ai-meta/issues/43)** —
+  `POST /api/internal/container-callback/{execution_id}/{step}`
+  ([server#141](https://github.com/noetl/server/pull/141), closed
+  [server#140](https://github.com/noetl/server/issues/140);
+  v2.48.0).
+  - **`src/handlers/container_callback.rs`** new module — full
+    handler + 7 unit tests in 400 lines.
+  - **Six `TerminalState` variants** matching the umbrella's
+    [failure-mode taxonomy][taxonomy]:
+    `succeeded` / `failed` / `failed_image_pull` / `failed_oom` /
+    `failed_node_lost` / `failed_timeout`.  Each survives in
+    `meta.terminal_state` so the playbook can branch on the
+    specific failure reason.
+  - **Stale check**: single indexed SELECT on `noetl.event` for
+    the execution_id.  Zero rows → bump
+    `noetl_container_callback_stale_total{state}` + log INFO +
+    return 202 without emitting.  Match → emit `call.done` via
+    the standard `insert_event` path.
+  - **Returns 202 unconditionally** on path-param validation
+    success (the watcher is idempotent + may race with retries;
+    the server should never 4xx on a stale callback).
+  - **Auth**: existing `RequireInternalApiToken` extractor
+    (same shape as the rest of `/api/internal/*`).
+  - **Observability per `observability.md` Principle 1**: span
+    `container_callback` carrying `execution_id` + `step` +
+    `state`; counters `noetl_container_callback_total{state}` +
+    `noetl_container_callback_stale_total{state}`; structured
+    INFO on emit + stale paths.
+  - 7 new unit tests; lib **487/0** (480 + 7 new).
+
+[taxonomy]: https://github.com/noetl/ai-meta/wiki/Umbrella-Container-Tool-Callback#failure-mode-taxonomy
+
+### Umbrella status after this round
+
+| Round | Sub-issue | Repo | State |
+| :--: | :-- | :-- | :-- |
+| 1 | [ops#166](https://github.com/noetl/ops/issues/166) | noetl/ops | Open — watcher Deployment + RBAC |
+| **2** | [server#140](https://github.com/noetl/server/issues/140) | noetl/server | **CLOSED** — endpoint shipped today |
+| 3 | [tools#36](https://github.com/noetl/tools/issues/36) | noetl/tools | Open — `Tool::Container` with `PendingCallback` marker |
+| 5 | [e2e#29](https://github.com/noetl/e2e/issues/29) | noetl/e2e | Open — kind-val rig |
+
+Round 2 unblocks Round 1: the watcher Deployment now has somewhere
+to POST.  Kind-validation of Round 1 can manually `kubectl apply`
+a labeled Job to drive the endpoint end-to-end before Round 3
+(Tool::Container) lands the worker side.
+
+### Pointer bumps + wiki sweep
+
+- Bump `repos/server` to v2.48.0 (commit `fb898e5`).
+- ai-meta wiki: Home (`Last refreshed` + ecosystem-map server cell
+  v2.47.0 → v2.48.0), Sessions-Log (this entry), Releases (prepend
+  v2.48.0 row).
+
+---
+
 ## 2026-06-07 (noetl/ai-meta#64 closes — `artifact` tool kind added to Rust noetl-tools registry; tools v2.20.0)
 
 **Agent:** Claude · **Repos touched:** `noetl/tools` (PR), `noetl/ai-meta.wiki`
