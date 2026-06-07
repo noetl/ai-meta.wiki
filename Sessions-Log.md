@@ -14,6 +14,86 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-07 (server#155 merged — Phase D R5 R5: snapshot seed + base_state + upcaster digest, v2.55.0, kind-val GREEN)
+
+**Agent:** Claude · **Repos touched:** noetl/server (PR merged + image build + kind reload + kind-val), `noetl/ai-meta`, `noetl/ai-meta.wiki`
+
+**Headline.** Phase D R5 fifth slice ships.  The replay fold
+can now start from a prior fold's output and continue from
+there rather than always re-folding from event 1.  Mirrors
+Python's `base_state` + `snapshot_seed` +
+`upcaster_registry_digest` parameters on `fold_replay_state`.
+
+### What landed
+
+- **[noetl/server#155](https://github.com/noetl/server/pull/155) merged** (server@3dc6b66, **v2.55.0**, Refs [server#148](https://github.com/noetl/server/issues/148)).
+  - **`ReplaySnapshotSeed` struct** — `aggregate_id`, `aggregate_type`, `version: i64`, `checksum: Checksum`, `state: ReplayState`, `meta: Map`.  Mirrors Python's frozen dataclass from `noetl/server/api/replay/types.py`.
+  - **`ReplaySnapshotInfo` struct** — same shape minus `state` (the full state already went into `base_state`).  Surfaced on the output as `ReplayState.replay_snapshot`.
+  - **`ReplayFoldOptions` struct** (`Default` impl) — carries the three optional inputs: `base_state` / `snapshot_seed` / `upcaster_registry_digest`.
+  - **New `ReplayState` fields**: `upcaster_registry_digest: Option<String>` + `replay_snapshot: Option<ReplaySnapshotInfo>`.  Both `skip_serializing_if = "Option::is_none"` so default-options folds produce the exact same JSON as R1–R4 — wire-shape back-compat preserved.
+  - **`fold_replay_state_with_options`** new entry point.  The existing `fold_replay_state` (5-arg) is now a thin shim that passes `ReplayFoldOptions::default()`.
+  - Continuation semantics: `base_state` strips its checksum + projection_checksums (they recompute at the end); counters (`event_count`, `last_event_id`, …) continue from where the base left off; caller's `tenant_id` / `organization_id` / `execution_id` override whatever the base recorded; caller's `upcaster_registry_digest` wins over base's, but `None` from caller preserves base's value.
+- 8 new unit tests covering option propagation, snapshot info surfacing, counter continuation, checksum stripping + recomputation, tenant/org override, upcaster digest precedence rules.  Server lib **549/0/0** (was 541/0/0).
+
+### Out of scope — snapshot storage backend
+
+The HTTP handler stays unchanged for R5; it still folds from
+event 1 with `ReplayFoldOptions::default()`.  Wiring up a
+snapshot store + `load_snapshot_seed` shape + deciding when
+to seed is a downstream sub-issue against server#148.  R5
+lands the **data-contract** round; storage + HTTP opt-in are
+the next slice.
+
+### Kind validation evidence
+
+Built noetl-server-rust:v2.55.0 → loaded into kind → rolled
+deployment.  Re-probe of the prior fanout_reduce execution
+(322023958058635264) against v2.55.0:
+
+```json
+{
+  "event_count": 25,
+  "last_event_type": "playbook.completed",
+  "exec_status": "COMPLETED",
+  "commands_n": 4,
+  "checksum_type": "sha256",
+  "checksum_value_len": 64,
+  "projection_checksum_keys": ["business_object", "command",
+    "execution", "frame", "loop", "stage"],
+  "replay_snapshot_in_keys": false,
+  "upcaster_in_keys": false
+}
+```
+
+Wire-shape back-compat verified: the new R5 fields don't
+appear in JSON when their `Option<…>` is `None` — R1-R4
+consumers see identical output.  Snapshot-seeded behaviour is
+covered by the unit-test layer (no snapshot store in kind
+yet).
+
+### Pointer bumps (this session)
+
+- `repos/server` → `3dc6b66` (v2.55.0).
+
+### Phase D R5 status
+
+| Round | Topic | Status |
+| :-- | :-- | :-- |
+| R1 | Endpoint scaffold + `execution` projection | ✅ MERGED (v2.51.0) |
+| R2 | `stages` + `frames` + `commands` projections | ✅ MERGED + kind-val GREEN (v2.52.0) |
+| R3 | `loops` + `business_objects` projections | ✅ MERGED + kind-val GREEN (v2.53.0) |
+| R4 | typed `Checksum` + `projection_checksums` | ✅ MERGED + kind-val GREEN (v2.54.0) |
+| R5 | snapshot seed + `base_state` + upcaster digest | ✅ MERGED + kind-val GREEN (v2.55.0) |
+| R6 | Payload resolver | ⏳ next |
+| R7 | Cross-server parity harness against Python | — |
+
+### Pointers
+
+- noetl/server#148 (umbrella sub-issue; stays open across all 7 rounds).
+- noetl/ai-meta#49 Phase D R5.
+
+---
+
 ## 2026-06-07 (server#154 merged — Phase D R5 R4: typed Checksum + projection_checksums, v2.54.0, kind-val GREEN)
 
 **Agent:** Claude · **Repos touched:** noetl/server (PR merged + image build + kind reload + kind-val), `noetl/ai-meta`, `noetl/ai-meta.wiki`
