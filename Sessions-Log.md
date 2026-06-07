@@ -14,6 +14,82 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-07 (server#157 merged — Phase D R5 R7: cross-server parity harness, v2.57.0; **Phase D R5 umbrella closes**)
+
+**Agent:** Claude · **Repos touched:** noetl/server (PR merged + sub-issue auto-closed), `noetl/ai-meta`, `noetl/ai-meta.wiki`
+
+**Headline.** Phase D R5 closes.  Final slice — a cross-server
+parity harness that feeds a synthetic event log through both
+the Rust `fold_replay_state` port and a pre-recorded Python
+snapshot, asserts structural equality field-by-field across
+every projection.
+
+Sub-issue [noetl/server#148](https://github.com/noetl/server/issues/148)
+auto-closed via PR body's `Closes noetl/server#148` keyword
+at 17:53:40Z.  All seven Phase D R5 rounds shipped today
+(v2.51.0 → v2.57.0).
+
+### What landed
+
+- **[noetl/server#157](https://github.com/noetl/server/pull/157) merged** (server@395f8cf, **v2.57.0**, closes [server#148](https://github.com/noetl/server/issues/148)):
+  - **`tests/parity_harness/events.json`** — 13-event synthetic log exercising all six replay projections (`execution` / `stage` / `frame` / `command` / `business_object` / `loop`) plus payload refs.
+  - **`tests/parity_harness/expected.json`** — Python's structured fold output for that fixture; committed alongside so the harness is hermetic (no live Python runtime needed at test time).
+  - **`tests/parity_harness/regenerate_expected.py`** — standalone Python 3.10+ script.  Verbatim extract of `noetl/server/api/replay/service.py` fold + helpers, no `noetl`-package imports (dodges the transitive-dep chain — `nats`, `snowflake-connector-python`, env-var validators, …).  Re-syncable when the Python implementation changes.
+  - **`tests/parity_harness/README.md`** — documents the contract.
+  - **`tests/parity_harness.rs`** — 8 Rust integration tests.  Loads both files, folds with Rust, compares slice-by-slice with per-key failure messages.  All pass.
+
+### Parity contract
+
+- **Structural** — same projection keys, same per-key field
+  values (status, counters, summaries, references).  This is
+  the load-bearing contract: the Rust port produces the same
+  logical view as Python's source-of-truth.
+- **NOT byte-for-byte hex** on `checksum.value` /
+  `projection_checksums[*].value`.  Python and Rust hash
+  different digest inputs (Python normalizes to flat rows;
+  Rust hashes the typed state directly — per R4's design).
+  Both deliver determinism + replay validation; the typed
+  `Checksum { type, value }` shape (R4) keeps the wire stable
+  for future algorithm additions.
+
+### Closing the Phase D R5 umbrella
+
+All seven rounds shipped:
+
+| Round | Topic | Status |
+| :-- | :-- | :-- |
+| R1 | Endpoint scaffold + `execution` projection | ✅ v2.51.0 |
+| R2 | `stages` + `frames` + `commands` projections | ✅ v2.52.0 |
+| R3 | `loops` + `business_objects` projections | ✅ v2.53.0 |
+| R4 | typed `Checksum` + `projection_checksums` | ✅ v2.54.0 |
+| R5 | snapshot seed + `base_state` + upcaster digest | ✅ v2.55.0 |
+| R6 | payload resolver | ✅ v2.56.0 |
+| R7 | cross-server parity harness against Python | ✅ v2.57.0 |
+
+**The Replay engine port is complete.**  Python's ~1236-LoC
+`noetl/server/api/replay/service.py` is now ported to Rust
+with structural-parity unit-test coverage (564/0/0) +
+8-test cross-server parity harness.
+
+### No kind-val required
+
+R7 is purely a test/fixture addition — no runtime code
+changes.  v2.57.0 is a release-please rolling-MINOR bump
+(commit message used the `feat(replay):` prefix) but the
+deployed image is identical in behaviour to v2.56.0.  Kind
+reload skipped.
+
+### Pointer bumps (this session)
+
+- `repos/server` → `395f8cf` (v2.57.0).
+
+### Pointers
+
+- noetl/server#148 (Phase D R5 sub-issue) — **CLOSED**.
+- noetl/ai-meta#49 Phase D R5 — Replay engine port complete.
+
+---
+
 ## 2026-06-07 (server#156 merged — Phase D R5 R6: payload resolver, v2.56.0, kind-val GREEN)
 
 **Agent:** Claude · **Repos touched:** noetl/server (PR merged + image build + kind reload + kind-val), `noetl/ai-meta`, `noetl/ai-meta.wiki`
