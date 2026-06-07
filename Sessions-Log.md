@@ -14,6 +14,73 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-07 (server#152 merged — Phase D R5 R2: stages + frames + commands projections, v2.52.0, kind-val GREEN)
+
+**Agent:** Claude · **Repos touched:** noetl/server (PR merged + image build + kind reload + kind-val), `noetl/ai-meta`, `noetl/ai-meta.wiki`
+
+**Headline.** Phase D R5 second slice ships.  The replay fold now
+populates `stages` + `frames` + `commands` projections from the
+event stream — mirrors Python's `state["stages"]` / `state["frames"]`
+/ `state["commands"]` per-projection dicts from
+`noetl/server/api/replay/service.py`.
+
+### What landed
+
+- **[noetl/server#152](https://github.com/noetl/server/pull/152) merged** (server@266b4c7, **v2.52.0**, Refs [server#148](https://github.com/noetl/server/issues/148)).  Extends the R5 R1 fold:
+  - **`ReplayEventRow` extended** with `stage_id` / `frame_id` / `command_id` / `worker_id` / `aggregate_type` / `aggregate_id` / `meta` columns (all `#[sqlx(default)]` for back-compat).  SQL queries updated across all three `load_events` variants; R1's `AT TIME ZONE 'UTC' AS created_at` cast preserved.
+  - **Three new typed state structs** (`ReplayStageState` / `ReplayFrameState` / `ReplayCommandState`) replacing R1's `serde_json::Map` placeholders.  `ReplayState.{stages,frames,commands}` flip from `serde_json::Map` to `BTreeMap<String, Replay{Stage,Frame,Command}State>` for deterministic key ordering (matters when R4 lands the canonical checksum).
+  - **Three new ID extractors** (`extract_stage_id` / `extract_frame_id` / `extract_command_id`) mirror Python's resolution order: top-level column → `aggregate_type`+`aggregate_id` fallback (e.g. `aggregate_type=stage`+`aggregate_id=stage/<id>`) → `meta.<key>` fallback.
+  - **Three new populate functions** with full status-transition coverage: stage `opened → OPEN` / `closed → CLOSED`; frame `dispatched → CLAIMED` / `started → RUNNING` / `committed → COMPLETED` / `failed → FAILED` / `abandoned → ABANDONED`; command full lifecycle (`issued → PENDING` / `claimed → CLAIMED` / `started → RUNNING` / `completed → COMPLETED` (or uppercased event-type suffix) / `failed → FAILED` / `cancelled → CANCELLED`).  Each populator is a no-op when the event doesn't carry the relevant identity.
+- 10 new unit tests covering ID extraction precedence, lifecycle population per projection, status-fallback defaults, single-event multi-projection updates, no-identity skip path.  Server lib **518/0/0** (was 508/0/0).
+
+### Kind validation evidence
+
+Built noetl-server-rust:v2.52.0 → loaded into kind → rolled
+deployment.  Re-probe of the prior fanout_reduce execution
+(322023958058635264, the R5 R1 reference run):
+
+| Field | R1 (v2.51.0) | R2 (v2.52.0) |
+| :-- | :-- | :-- |
+| `event_count` | 25 | 25 |
+| `last_event_type` | `playbook.completed` | `playbook.completed` |
+| `execution.status` | `COMPLETED` | `COMPLETED` |
+| `commands` (map size) | **0** (placeholder) | **4** populated |
+| `stages` / `frames` | 0 / 0 | 0 / 0 |
+
+The 4 populated command entries (one per dispatched command in the
+fixture: `start`, `normalize_customer`, `enrich_customer`,
+`reduce_customer`) each carry `worker_id`, `issued_event_id`, and
+`last_event_id` from the event row; status sits at `RUNNING`
+because the fanout_reduce v10 fixture emits step-level termination
+events (`step.exit`) rather than `command.completed` — exactly
+the shape R2's PR body documented.  `stages` + `frames` stay
+empty for the same reason (no `stage.*` / `frame.*` events in the
+v10 control-flow shape).  Fold logic correctness verified through
+the unit-test layer.
+
+### Pointer bumps (this session)
+
+- `repos/server` → `266b4c7` (v2.52.0).
+
+### Phase D R5 status
+
+| Round | Topic | Status |
+| :-- | :-- | :-- |
+| R1 | Endpoint scaffold + `execution` projection | ✅ MERGED (v2.51.0) |
+| R2 | `stages` + `frames` + `commands` projections | ✅ MERGED + kind-val GREEN (v2.52.0) |
+| R3 | `loops` + `business_objects` projections | ⏳ next |
+| R4 | canonical checksum + projection_checksums | — |
+| R5 | Snapshot seeds + base_state | — |
+| R6 | Payload resolver | — |
+| R7 | Cross-server parity harness against Python | — |
+
+### Pointers
+
+- noetl/server#148 (umbrella sub-issue; stays open across all 7 rounds).
+- noetl/ai-meta#49 Phase D R5.
+
+---
+
 ## 2026-06-07 (server#149 merged — Phase D R5 R1: Replay endpoint scaffold + execution projection, v2.51.0)
 
 **Agent:** Claude · **Repos touched:** noetl/server (PR merged + sub-issue opened), `noetl/ai-meta`, `noetl/ai-meta.wiki`
