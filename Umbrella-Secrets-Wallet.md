@@ -1,6 +1,53 @@
 # Umbrella — Secrets Wallet (Rust)
 
-**Status:** **All named phases (1–7) complete + kind-validated through Phase 5.**  Phases 6d/6e/7a/7b/7c are lib-level primitives (kind-val deferred to the matching `.2` follow-up rounds that wire the actual endpoints + DB plumbing).  Remaining work lives in discrete follow-up sub-issues queued against #61: cloud-specific dynamic-secret providers (6d.1 / 6d.2 / 6d.3) and the `.2` endpoint+DB rounds (7a.2 rotation endpoint, 7b.2 audit table + endpoint, 7c.2 cache wire-up + stampede mutex).
+**Status:** **All named phases (1–7) complete + kind-validated through Phase 5.**  Phases 6d/6e/7a/7b/7c shipped as lib-level primitives + matching `.2` follow-up rounds that wire the operator-facing endpoints + DB plumbing.
+
+**Latest landings (2026-06-07, server v2.42.0 → v2.43.0):**
+
+- **7a.2 — KEK rotation endpoint + key-status + DB scans**
+  ([server#127](https://github.com/noetl/server/pull/127),
+  closed [server#126](https://github.com/noetl/server/issues/126);
+  v2.42.0): operator-facing wrap of the Phase-7a
+  `rewrap_storage_string` primitive.
+  `POST /api/internal/wallet/rotate-kek?batch_size=&max_batches=&table=`
+  runs a batched cursor scan across `noetl.credential` +
+  `noetl.keychain`, returns
+  `RotateSummary { processed, rewrapped, skipped, failed, last_id }`
+  for progress checkpointing across runs.
+  `GET /api/internal/wallet/key-status` reports per-version row
+  counts so an operator can confirm completion before retiring
+  the old KEK version. Plaintext NEVER reconstructed.
+- **7b.2 — `noetl.secret_audit` table + DbAuditSink + GET endpoint**
+  ([server#129](https://github.com/noetl/server/pull/129),
+  closed [server#128](https://github.com/noetl/server/issues/128);
+  v2.43.0): durable storage path for the Phase-7b service.
+  `CREATE TABLE IF NOT EXISTS` at server startup (server-owned,
+  no out-of-band migration step); `DbAuditSink` impl + new
+  `GET /api/internal/secret-audit?credential=&execution_id=&from=&to=&limit=`
+  (bounded; hard cap 10_000).
+- **7c.2 — `KeychainService::should_refresh` cache-side primitive**
+  ([server#131](https://github.com/noetl/server/pull/131),
+  closed [server#130](https://github.com/noetl/server/issues/130);
+  v2.43.0): reads the cache row's `expires_at`, asks
+  `secrets::dynamic::should_refresh_default`, bumps
+  `noetl_secret_refresh_total{outcome="triggered"}` on a true
+  return.  Resolver-side wire-up (stampede mutex + background
+  re-resolve) deferred to **Phase 7c.3**.
+
+**Remaining work** lives in discrete follow-up sub-issues:
+
+- **Phase 7c.3** — per-`(catalog_id, alias)` `tokio::sync::Mutex`
+  stampede collapse + `tokio::spawn` background re-resolve +
+  `KeychainService::set` write.
+- **Phase 6d.1** — AWS STS `AssumeRoleWithWebIdentity`
+  dynamic-secret provider
+  ([server#132](https://github.com/noetl/server/issues/132)).
+- **Phase 6d.2** — GCP `iamcredentials.generateAccessToken`
+  dynamic-secret provider
+  ([server#133](https://github.com/noetl/server/issues/133)).
+- **Phase 6d.3** — Azure AAD client-credentials dynamic-secret
+  provider
+  ([server#134](https://github.com/noetl/server/issues/134)).
 
 
 1 envelope encryption (v2.21.0) · 2 GCP Cloud KMS for the KEK (v2.22.0) · 3

@@ -14,6 +14,105 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-07 (Secrets Wallet #61 — 7a.2 + 7b.2 + 7c.2 follow-up rounds landed; v2.42.0 + v2.43.0)
+
+**Agent:** Claude · **Repos touched:** `noetl/server` (3 PRs), `noetl/server.wiki`, `noetl/ai-meta.wiki`
+
+**Headline.** Three queued follow-up rounds for the Secrets Wallet
+umbrella shipped this session — operator-facing endpoints and DB
+storage that wrap the lib-only primitives shipped in v2.39.0 /
+v2.40.0 / v2.41.0.  All three Phase-7 named rounds (rotation +
+audit + auto-renewal) now have functional endpoints; three
+cloud-specific dynamic-secret provider sub-issues filed for the
+remaining 6d.X follow-up work.
+
+### What landed
+
+- **Phase 7a.2 — KEK rotation endpoint + key-status + DB scans**
+  ([server#127](https://github.com/noetl/server/pull/127), closed
+  [server#126](https://github.com/noetl/server/issues/126); v2.42.0):
+  `POST /api/internal/wallet/rotate-kek?batch_size=&max_batches=&table=`
+  runs a batched cursor scan across `noetl.credential` +
+  `noetl.keychain`, calls the Phase-7a `rewrap_storage_string`
+  per row, returns
+  `RotateSummary { processed, rewrapped, skipped, failed, last_id }`
+  for progress checkpointing across runs.
+  `GET /api/internal/wallet/key-status` reports per-version row
+  counts so an operator can confirm completion before retiring the
+  old KEK version.  `classify_failure` heuristic maps thrown errors
+  to `parse_error | failed_unwrap | failed_wrap | failed` so the
+  `noetl_wallet_rotate_total{table, status}` counter splits clean.
+  Plaintext NEVER reconstructed (Phase 7a invariant preserved).
+
+- **Phase 7b.2 — `noetl.secret_audit` table + DbAuditSink + GET
+  endpoint** ([server#129](https://github.com/noetl/server/pull/129),
+  closed [server#128](https://github.com/noetl/server/issues/128);
+  v2.43.0): durable storage path for the Phase-7b service.
+  `noetl.secret_audit` table provisioned via `CREATE TABLE IF NOT
+  EXISTS` at server startup (server-owned, no out-of-band migration
+  step) — `audit_id` PK, `credential` + `execution_id` +
+  `occurred_at` indexed.  `DbAuditSink` impl of `AuditSink` writes
+  via `db::queries::secret_audit::insert` with `ON CONFLICT DO
+  NOTHING` for idempotency.  New
+  `GET /api/internal/secret-audit?credential=&execution_id=&from=&to=&limit=`
+  returns bounded rows ORDER BY occurred_at DESC (hard cap 10_000).
+  `NoopAuditSink` stays the default when
+  `NOETL_SECRET_AUDIT_REQUIRED` is unset.  Two merge conflicts with
+  Phase-7a.2 in `db/queries/mod.rs` + `main.rs` resolved as additive
+  (both modules / route blocks coexist).
+
+- **Phase 7c.2 — `KeychainService::should_refresh` cache-side
+  primitive** ([server#131](https://github.com/noetl/server/pull/131),
+  closed [server#130](https://github.com/noetl/server/issues/130);
+  v2.43.0): cache-layer companion of the Phase-7c decision
+  primitive.  `KeychainService::should_refresh(catalog_id,
+  keychain_name, execution_id, scope_type, now)` reads the cache
+  row's `expires_at`, asks
+  `secrets::dynamic::should_refresh_default` (honours
+  `KEYCHAIN_CACHE_REFRESH_WINDOW_SECS`), bumps
+  `noetl_secret_refresh_total{outcome="triggered"}` on a true
+  return.  Falls through to false when the row is missing, has no
+  `expires_at`, is already expired (eviction path, not refresh), or
+  is outside the refresh window.  Backward compatible — new method,
+  existing call sites unchanged.
+
+### Discrete follow-ups filed
+
+- [server#132](https://github.com/noetl/server/issues/132) — Phase
+  6d.1: **AWS STS** `AssumeRoleWithWebIdentity` dynamic-secret
+  provider (EKS IRSA path).
+- [server#133](https://github.com/noetl/server/issues/133) — Phase
+  6d.2: **GCP** `iamcredentials.generateAccessToken` dynamic-secret
+  provider (workload-identity impersonation).
+- [server#134](https://github.com/noetl/server/issues/134) — Phase
+  6d.3: **Azure AAD** client-credentials dynamic-secret provider
+  (off-cluster, non-IMDS).
+- Phase **7c.3** (next session on this branch): per-`(catalog_id,
+  alias)` `tokio::sync::Mutex` stampede collapse +
+  `tokio::spawn` background re-resolve via the Phase-3b
+  SecretProvider path + write via `KeychainService::set`.  Held
+  back from 7c.2 because the resolver-side wire-up wants the
+  cache-side primitive stable first.
+
+### Status
+
+Secrets Wallet umbrella
+[noetl/ai-meta#61](https://github.com/noetl/ai-meta/issues/61):
+**all named phases (1–7) shipped.**  Remaining work is the three
+cloud-specific dynamic-secret providers + Phase 7c.3 stampede
+collapse — all discrete sub-issues; umbrella stays open until
+they close.  noetl/server is at **v2.43.0**.
+
+### Pointer bumps + wiki sweep
+
+- Bump `repos/server` to v2.43.0 (commit `ee8cebe`).
+- ai-meta wiki: Home (`Last refreshed`, ecosystem-map server cell,
+  Active umbrellas #61 row), Sessions-Log (this entry),
+  Releases (v2.42.0 + v2.43.0), Umbrella-Secrets-Wallet (recent
+  activity + next concrete steps).
+
+---
+
 ## 2026-06-06 (Secrets Wallet #61 Phase 7c — token auto-renewal, landed v2.41.0 — closes Phase 7; all named rounds 1–7 done)
 
 **Agent:** Claude · **Repos touched:** `noetl/server` (PR), `noetl/server.wiki`, `noetl/ai-meta.wiki`
