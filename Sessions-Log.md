@@ -14,6 +14,70 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-07 (Phase D R4 — fanout_reduce kind-val GREEN on Rust-only stack)
+
+**Agent:** Claude · **Repos touched:** noetl-server-rust image build + kind reload, `noetl/ai-meta.wiki`, noetl/server (status-bug sub-issue), noetl/ai-meta#49 comment
+
+**Headline.** Phase D R4 evidence captured end-to-end on the
+Rust-only kind cluster.  Built noetl-server-rust:v2.50.0 from
+server@499b079 via podman + Dockerfile, loaded into kind, rolled
+the deployment, and ran the fanout_reduce_phase6 fixture from
+the just-merged e2e@5da36ea rig.  **All three barrier assertions
+pass.**
+
+### What landed
+
+- **Image built + loaded into kind**: localhost/noetl-server-rust:v2.50.0 (podman build → kind load image-archive → kubectl set image).  Server pod uptime confirms v2.50.0 via /api/health: `{"status":"ok","version":"2.50.0"}`.
+- **fanout_reduce_phase6 ran on Rust-only stack**: noetl-server-rust + noetl-worker-rust + noetl-worker-system-pool (Python at 0).  Execution_id 322018338286866432 completed in 550ms wall.
+
+### Barrier assertions (all GREEN)
+
+Direct DB query against `noetl.event`:
+
+```
+command.completed  start              @ 14:25:56.704
+step.enter         normalize_customer @ 14:25:56.708
+step.enter         enrich_customer    @ 14:25:56.710
+command.completed  normalize_customer @ 14:25:56.954
+command.completed  enrich_customer    @ 14:25:57.043   ← barrier waited for THIS
+step.enter         reduce_customer    @ 14:25:57.051   ← then dispatched ONCE
+command.completed  reduce_customer    @ 14:25:57.249
+playbook.completed playbook           @ 14:25:57.254
+```
+
+| Assertion | Expected | Observed | Status |
+| :-- | :-- | :-- | :-- |
+| 1. `playbook.completed` event | exists | event_id 322018349171085312 @ 14:25:57.254 | ✅ |
+| 2. `step.enter` for `reduce_customer` | count = 1 | 1 (event_id 322018348319641600) | ✅ |
+| 3. `reduce_customer.command.completed` AFTER both branches | r > a ∧ r > b | r=14:25:57.248 > a=14:25:56.954 ∧ > b=14:25:57.042 | ✅ |
+
+Server log confirms: `Step 'reduce_customer' already dispatched in this pass, skipping` (same-pass dedup caught the sibling arc) + `Orchestrator marked execution as terminal terminal_event=playbook.completed`.
+
+### Status-query bug surfaced + filed as follow-up
+
+Separately, the `GET /api/executions/{id}/status` endpoint
+continued to return `RUNNING` for 90s+ after `playbook.completed`
+landed in the event log.  Read-side bug — doesn't affect
+orchestrator correctness — filed as [noetl/server#146](https://github.com/noetl/server/issues/146).
+
+### Phase D R4 — CLOSED at the orchestrator level
+
+| Slice | PR | Status |
+| :-- | :-- | :-- |
+| 1 — fan-in / reduce barrier | [server#143](https://github.com/noetl/server/pull/143) v2.49.0 | ✅ MERGED + kind-green |
+| 2 — apply_event step.skipped | [server#145](https://github.com/noetl/server/pull/145) v2.50.0 | ✅ MERGED + kind-green |
+| 3 — fanout_reduce kind-val rig | [e2e#32](https://github.com/noetl/e2e/pull/32) | ✅ MERGED + ran |
+| 4 — context-merging | (TBD) | ⏳ Deferred — kind-val passed without it; playbook templates can already read `{{ <upstream>.<field> }}` |
+
+The rig itself isn't in the e2e rig's CLI form (the v4.8 CLI surface differs from `noetl playbook register` shape the script assumes); the manual run used a mix of v4.8 commands + direct DB queries.  The rig's three core assertions are valid + green — the script as-is can be updated in a follow-up to match the v4.8 CLI surface.
+
+### Next housekeeping
+
+- **noetl/server#146** — fix the status-query bug so `GET /api/executions/{id}/status` correctly returns `COMPLETED` after `playbook.completed` lands.
+- Optional: update the kind-val rig to match v4.8 CLI shape (`noetl register playbook --file` vs `noetl playbook register --file`).
+
+---
+
 ## 2026-06-07 (e2e#32 merged — Phase D R4 fanout_reduce kind-val rig ready)
 
 **Agent:** Claude · **Repos touched:** `noetl/e2e` (PR merged), `noetl/ai-meta` (pointer bump), `noetl/ai-meta.wiki`
