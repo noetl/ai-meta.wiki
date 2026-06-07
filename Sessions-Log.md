@@ -14,6 +14,88 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-07 (ai-meta#65 closes — python external script loaders + main() convention, kind-val GREEN)
+
+**Agent:** Claude · **Repos touched:** noetl/tools (PRs #38 + #39 merged), noetl/worker (PR #61 open), `noetl/ai-meta`, `noetl/ai-meta.wiki`
+
+**Headline.** Two follow-on noetl-tools releases that complete
+the python `script:` block subsystem, kind-validated
+end-to-end on the live worker.  Surfaced one downstream
+finding (cross-step template-context gap, filed as
+[noetl/ai-meta#66](https://github.com/noetl/ai-meta/issues/66)).
+
+### What landed
+
+- **noetl/tools v2.22.0** ([noetl/tools#38](https://github.com/noetl/tools/pull/38)) — external python script loaders for `file` / `gcs` / `http` source types.  `PythonSource` enum + `resolve_source()` pure classification + async `load_script_code()` on `PythonTool` (owns a `reqwest::Client` + `GcpAuth`).  GCS uses GCP ADC / workload-identity per the execution-model "already-in-place trust" rule.  15 new unit tests.
+- **noetl/tools v2.23.0** ([noetl/tools#39](https://github.com/noetl/tools/pull/39)) — legacy `main()` function convention.  When the user code doesn't set a non-None `result` AND defines a callable `main`, the wrapper introspects the signature, binds named params from `args`, forwards `**kwargs`, awaits async `main` via `asyncio.run`.  Mirrors `noetl/tools/python/executor.py` `_invoke_main`.  4 new unit tests.
+- **noetl/worker#61** OPEN + mergeable — bumps `noetl-tools = "2.21"` → `"2.23"`.  Worker lib 126/0 against the new tools.  Image built locally (`v5.15.0-tools223`), loaded into kind, kind-val GREEN.
+
+### Kind validation evidence
+
+Built noetl-worker-rust:v5.15.0-tools223 → loaded into kind →
+rolled worker deployment.  Registered + executed
+`tests/k65/python_file_loader`:
+
+```yaml
+script:
+  uri: /tmp/loader_hello.py
+  source:
+    type: file
+input:
+  name: NoETL
+  count: 3
+```
+
+…where `loader_hello.py` defines `main(name="World", count=1)`
+(no `result` global).
+
+**Result** (execution 322087210360770560): `playbook.completed`
+in ~6s.  The loaded step's `call.done` data field:
+
+```json
+{"status": "success",
+ "messages": ["Hello, NoETL! (#1)", "Hello, NoETL! (#2)", "Hello, NoETL! (#3)"],
+ "total_greetings": 3, "script_source": "file"}
+```
+
+Proves the external `file` loader + `main(name, count)`
+convention chain end-to-end on the live worker.
+
+### Surfaced finding — filed as [#66](https://github.com/noetl/ai-meta/issues/66)
+
+The kind-val playbook's downstream `verify` step
+(`{{ run_from_file.data }}`) resolved to `None`.  The
+upstream step's data IS in the event log + correct
+(`SELECT result::jsonb #> '{context,result,context,data}'`
+returns the full payload), but the orchestrator doesn't
+project upstream-step call.done `data` into the next
+step's template scope under that reference path.  Filed
+as a Rust-orchestrator finding (separate from #65; doesn't
+block the loaders).
+
+### Closeout
+
+- **noetl/ai-meta#65 closed** with full kind-val evidence
+  cited.  gcs / http loaders validated at the unit-test
+  layer (15 tests); hermetic kind-val of those paths needs
+  external infra (GCS object / HTTP server) so they
+  validate in CI/GKE rather than the local kind rig.
+
+### Pointer bumps (this session, post-R5-closure)
+
+No ai-meta pointer changes — the tools work is a crates.io
+dep, not a submodule.  The worker pointer bump rides
+[noetl/worker#61](https://github.com/noetl/worker/pull/61)'s
+merge.
+
+### Pointers
+
+- noetl/ai-meta#65 (CLOSED).
+- noetl/ai-meta#66 (NEW — surfaced finding).
+- noetl/worker#61 (OPEN — adoption / deployment PR).
+
+---
+
 ## 2026-06-07 (server#157 merged — Phase D R5 R7: cross-server parity harness, v2.57.0; **Phase D R5 umbrella closes**)
 
 **Agent:** Claude · **Repos touched:** noetl/server (PR merged + sub-issue auto-closed), `noetl/ai-meta`, `noetl/ai-meta.wiki`
