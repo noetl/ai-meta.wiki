@@ -14,9 +14,9 @@ pick up where the last one ended.
 
 ---
 
-## 2026-06-07 (ai-meta#66 — Rust orchestrator `step.data` template accessor fix, PR opened)
+## 2026-06-07 (ai-meta#66 closes — Rust orchestrator `step.data` template accessor fix, v2.57.1)
 
-**Agent:** Claude · **Repos touched:** noetl/server (PR #158 open), `noetl/ai-meta`, `noetl/ai-meta.wiki`
+**Agent:** Claude · **Repos touched:** noetl/server (PR #158 merged, v2.57.1 released), `noetl/ai-meta`, `noetl/ai-meta.wiki`
 
 **Headline.** Fix for the cross-step `{{ step.data }}` template
 gap surfaced as a finding during the previous session's #65
@@ -39,19 +39,27 @@ fix in `WorkflowState::build_context` + two new unit tests.
 - `cargo test --lib` → **566/0/0**.
 - `cargo build --release --bin noetl-control-plane` → clean.
 
-### What's next
+### Release + closeout
 
-- Await PR #158 review / merge.
-- After merge: build noetl-server image, kind reload, re-run
-  the `tests/k65/python_file_loader` fixture from #65 kind-val
-  and verify the `verify` step's `{{ run_from_file.data }}`
-  assertion now passes.
-- Bump server pointer in ai-meta + close #66.
+- **noetl/server v2.57.1** released — single-commit patch on top
+  of v2.57.0 (the Phase D R5 R7 parity harness).
+- PR #158 merged at 19:18 UTC; `Closes noetl/ai-meta#66` keyword
+  auto-closed the umbrella; board 3 status auto-moved to **Done**.
+- Server pointer in ai-meta bumped: `395f8cf` → `9526b26`.
+
+### What's left
+
+- Kind re-validation of the `tests/k65/python_file_loader` fixture
+  from the previous session's #65 kind-val (build noetl-server
+  image, kind reload, re-run, verify the `verify` step's
+  `{{ run_from_file.data }}` assertion passes) — pure smoke /
+  sanity check; the unit-test reproducer already pins the fix.
 
 ### Pointers
 
-- ai-task: [noetl/ai-meta#66](https://github.com/noetl/ai-meta/issues/66) (In progress on board 3).
-- Server PR: [noetl/server#158](https://github.com/noetl/server/pull/158).
+- ai-task: [noetl/ai-meta#66](https://github.com/noetl/ai-meta/issues/66) (CLOSED).
+- Server PR: [noetl/server#158](https://github.com/noetl/server/pull/158) (MERGED).
+- Server release: [noetl/server v2.57.1](https://github.com/noetl/server/releases/tag/v2.57.1).
 - File touched: `repos/server/src/engine/state.rs` (build_context loop + 2 tests).
 
 ---
