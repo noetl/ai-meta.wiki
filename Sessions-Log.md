@@ -14,6 +14,109 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-07 (server#154 merged — Phase D R5 R4: typed Checksum + projection_checksums, v2.54.0, kind-val GREEN)
+
+**Agent:** Claude · **Repos touched:** noetl/server (PR merged + image build + kind reload + kind-val), `noetl/ai-meta`, `noetl/ai-meta.wiki`
+
+**Headline.** Phase D R5 fourth slice ships.  Every replay
+fold now produces a typed `Checksum` over the full state plus
+a 6-entry `projection_checksums` map covering every per-projection
+slot.  The hash function is the **type** of the checksum (per
+user direction this session) — `ChecksumType` enum gates future
+types (BLAKE3, SHA-512, …) without a wire-format break.
+
+### What landed
+
+- **[noetl/server#154](https://github.com/noetl/server/pull/154) merged** (server@adec21c, **v2.54.0**, Refs [server#148](https://github.com/noetl/server/issues/148)).  Extends the R5 R3 fold:
+  - **`ChecksumType` enum** with the initial variant `Sha256` (serializes lowercase snake_case `"sha256"`, matching Python's `state["checksum_algorithm"]` wire form).  Future variants (`Blake3`, `Sha512`, …) slot in without a schema-level break.
+  - **`Checksum` struct** = `{ type: ChecksumType, value: String }` — the value field carries the lowercase-hex digest.  Replaces Python's flat `state["checksum_algorithm"]` + `state["checksum"]` pair with a typed shape.
+  - **`ReplayState.checksum: Option<Checksum>`** (skip_serializing_if when None) + **`ReplayState.projection_checksums: BTreeMap<String, Checksum>`** (six entries on every fold: `execution`, `stage`, `frame`, `command`, `business_object`, `loop`).
+  - **`stable_json_bytes` helper** — encodes a value as deterministic JSON (sorted keys recursively + compact separators) matching Python's `json.dumps(sort_keys=True, separators=(",", ":"))` byte form.  Used as the SHA-256 input.
+  - **`compute_checksums` runs once at the end of `fold_replay_state`** — per-projection SHA-256 over each typed sub-state (`state.execution` / `state.stages` / `state.frames` / `state.commands` / `state.business_objects` / `state.loops`), then the top-level digest over the full state with `projection_checksums` populated and `checksum` field still None (skip_serializing_if handles the self-reference cleanly — the digest doesn't depend on itself).
+- 9 new unit tests covering type-serialization shape, hex output format, deterministic re-runs, projection isolation, top-level self-non-dependence.  Server lib **541/0/0** (was 532/0/0).
+
+### Design decision recorded
+
+The R4 digest hashes over the **typed Rust state directly**,
+not through Python's `normalize_replayed_<projection>_projection`
+flat-row layer.  Reasons documented in the PR body:
+
+1. The typed `BTreeMap` ordering + `stable_json_bytes` sorted-key
+   recursion give the same determinism guarantee.
+2. The Rust state IS the source of truth for the server's view;
+   normalizing to a Python-row shape adds a translation layer
+   the Rust server never reads back.
+3. Cross-Python byte-for-byte parity isn't an R4 requirement —
+   that's explicitly R7's "cross-server parity harness", which
+   can add the normalize functions if/when parity matters.
+
+If R7 finds Python parity needed, it adds the
+`normalize_replayed_*_projection` helpers and recomputes the
+projection_checksums over the normalized list — additive work
+without touching the R4 wire shape.
+
+### Kind validation evidence
+
+Built noetl-server-rust:v2.54.0 → loaded into kind → rolled
+deployment.  Re-probe of the prior fanout_reduce execution
+(322023958058635264) against v2.54.0:
+
+```json
+{
+  "event_count": 25,
+  "last_event_type": "playbook.completed",
+  "exec_status": "COMPLETED",
+  "commands_n": 4,
+  "loops_n": 0,
+  "business_objects_n": 0,
+  "checksum": {
+    "type": "sha256",
+    "value": "41265876487f32350fc60c5039358456ded76598b99e7a0833ac4a17ceaae426"
+  },
+  "projection_checksum_keys": [
+    "business_object", "command", "execution",
+    "frame", "loop", "stage"
+  ]
+}
+```
+
+Sample per-projection entry:
+
+```json
+.projection_checksums.command = {
+  "type": "sha256",
+  "value": "58d8220005758b7f18e27d9042b3ef5fa8ca86471c9d2ea33a869fd0db31231b"
+}
+```
+
+Same event log → same digest hex (verified by the
+`fold_checksum_deterministic_across_runs` unit test).  Every
+projection's hex differs from every other (different sub-state
+input → different SHA-256 → distinct identity).
+
+### Pointer bumps (this session)
+
+- `repos/server` → `adec21c` (v2.54.0).
+
+### Phase D R5 status
+
+| Round | Topic | Status |
+| :-- | :-- | :-- |
+| R1 | Endpoint scaffold + `execution` projection | ✅ MERGED (v2.51.0) |
+| R2 | `stages` + `frames` + `commands` projections | ✅ MERGED + kind-val GREEN (v2.52.0) |
+| R3 | `loops` + `business_objects` projections | ✅ MERGED + kind-val GREEN (v2.53.0) |
+| R4 | typed `Checksum` + `projection_checksums` | ✅ MERGED + kind-val GREEN (v2.54.0) |
+| R5 | Snapshot seeds + `base_state` | ⏳ next |
+| R6 | Payload resolver | — |
+| R7 | Cross-server parity harness against Python | — |
+
+### Pointers
+
+- noetl/server#148 (umbrella sub-issue; stays open across all 7 rounds).
+- noetl/ai-meta#49 Phase D R5.
+
+---
+
 ## 2026-06-07 (server#153 merged — Phase D R5 R3: loops + business_objects projections, v2.53.0, kind-val GREEN)
 
 **Agent:** Claude · **Repos touched:** noetl/server (PR merged + image build + kind reload + kind-val), `noetl/ai-meta`, `noetl/ai-meta.wiki`
