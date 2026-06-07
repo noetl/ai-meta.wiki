@@ -186,38 +186,38 @@ playbook authors can branch on the specific value.
 Closing summary at the top of this page for the per-round
 landing inventory.
 
-### Remaining follow-up — worker-side `pending_callback` adoption (in flight)
+### Remaining follow-up — worker-side `pending_callback` adoption ✅ DONE
 
-**Status (2026-06-07):** code complete, PRs open, blocked on
-noetl-executor 0.4.1 publishing.
+**Status (2026-06-07):** worker-side adoption shipped; kind-val
+against a fresh worker image is the only remaining housekeeping
+step.
 
 | Repo | Sub-issue | PR | Status |
 | :-- | :-- | :-- | :-- |
-| `noetl/cli` | [cli#55](https://github.com/noetl/cli/issues/55) (closed) | [cli#56](https://github.com/noetl/cli/pull/56) **MERGED** (cli@77be8be, v4.10.0) | **noetl-executor 0.4.1 publishing to crates.io now** via the `release-cli` workflow.  Bridge propagates `pending_callback` through `reshape_duckdb_result`; 102/0 unit. |
-| `noetl/worker` | [worker#59](https://github.com/noetl/worker/issues/59) | [worker#60](https://github.com/noetl/worker/pull/60) | **Draft (blocked)** — waiting on the noetl-executor 0.4.1 crates.io publish to finish.  `executor::command` checks `tool_result.pending_callback` after success: when `Some(true)` logs INFO + bumps `noetl_worker_call_done_skipped_pending_callback_total{tool_kind}` + skips `call.done` emit.  126/0 worker lib tests pass against local patched executor. |
+| `noetl/cli` | [cli#55](https://github.com/noetl/cli/issues/55) (closed) | [cli#56](https://github.com/noetl/cli/pull/56) **MERGED** (cli@77be8be, v4.10.0) | noetl-executor 0.4.1 patch propagates `pending_callback` through `reshape_duckdb_result`; 102/0 unit.  Released via the `release-cli` workflow to crates.io. |
+| `noetl/worker` | [worker#59](https://github.com/noetl/worker/issues/59) (closed) | [worker#60](https://github.com/noetl/worker/pull/60) **MERGED** (worker@f96da71, v5.14.0) | `executor::command` checks `tool_result.pending_callback` after success: when `Some(true)` logs INFO + bumps `noetl_worker_call_done_skipped_pending_callback_total{tool_kind}` + skips own `call.done` emit; when `None` the existing emit path is preserved bit-for-bit.  Cargo.toml: `noetl-tools = "2.18"` → `"2.21"`, `noetl-executor = "0.3"` → `"0.4"` (Cargo.lock resolves the published 0.4.1).  126/0 worker lib tests against published deps. |
 
-**Sequence to land:**
+**Done sequence:**
 
-1. Merge cli#56.
-2. Tag + publish noetl-executor 0.4.1 to crates.io.
-3. CI on worker#60 turns green; un-draft.
-4. Merge worker#60.
-5. Cloud Build + load a fresh worker image into kind, re-run
+1. ✅ Merged cli#56.
+2. ✅ noetl-executor 0.4.1 published to crates.io.
+3. ✅ worker#60 CI green; un-drafted.
+4. ✅ Merged worker#60.
+5. ⏳ Cloud Build + load a fresh worker image into kind, re-run
    `e2e/scripts/kind_validate_container_callback.sh`.  Expected
-   after Round 4 lands: server's
+   dashboard fingerprint after Round 4 lands: server's
    `noetl_container_callback_stale_total{state}` stops moving
-   (the race window closes) and worker's
+   (the race window closes — the worker no longer emits early
+   `call.done`); worker's
    `noetl_worker_call_done_skipped_pending_callback_total{tool_kind="container"}`
    ≈ `noetl_container_callback_total{state=...}` becomes the
-   healthy-steady-state fingerprint.
-6. Bump worker pointer in ai-meta + close the follow-up trail in
-   this section.
+   healthy-steady-state signal.
+6. ✅ Bumped worker pointer in ai-meta (`repos/worker` → `f96da71`).
 
-Harmless during the transition: worker emits `call.done`
-immediately, server records the watcher's later callback as
-stale via `noetl_container_callback_stale_total` (this is the
-migration dashboard signal — same counter the e2e rig's
-sum-both-counters strategy relies on).
+The worker-side adoption was the LAST code piece of this
+umbrella.  The umbrella was closed earlier when all four Rust
+rounds shipped; this section is the follow-up trail that wraps
+the post-close coordination work.
 
 ## Related
 

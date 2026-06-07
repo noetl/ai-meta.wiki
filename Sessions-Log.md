@@ -14,6 +14,44 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-07 (worker#60 merged — Container Tool Callback umbrella #43 Round 4 worker-side adoption complete, v5.14.0)
+
+**Agent:** Claude · **Repos touched:** `noetl/worker` (PR merged), `noetl/ai-meta` (pointer bump), `noetl/ai-meta.wiki`
+
+**Headline.** The last follow-up after the closed Container Tool
+Callback umbrella ([noetl/ai-meta#43](https://github.com/noetl/ai-meta/issues/43)) ships.  Worker now recognises
+`ToolResult.pending_callback = Some(true)` and skips its own
+`call.done` emit — terminal `call.done` arrives via the server's
+`/api/internal/container-callback/...` endpoint (Round 2, v2.48.0)
+driven by `noetl-k8s-watcher` (Round 1, ops@8892043).
+
+### What landed
+
+- **[noetl/worker#60](https://github.com/noetl/worker/pull/60) merged** (worker@f96da71, **v5.14.0**, closes [worker#59](https://github.com/noetl/worker/issues/59)).  `executor::command` checks `tool_result.pending_callback` after a successful tool execution: when `Some(true)` logs INFO (with `execution_id`), bumps new `noetl_worker_call_done_skipped_pending_callback_total{tool_kind}` counter, skips its own `call.done` emit.  When `None` (every existing tool, default) the existing emit path is preserved bit-for-bit.  Cargo.toml: `noetl-tools = "2.18"` → `"2.21"`, `noetl-executor = "0.3"` → `"0.4"` (Cargo.lock resolves 0.4.1 — published earlier this session via cli#56).  126/0 lib tests against published noetl-executor 0.4.1.
+
+### Pointer bumps (this session)
+
+- `repos/worker` → `f96da71` (worker v5.14.0).
+
+### Remaining work on the umbrella
+
+The umbrella itself was closed earlier this session with all four
+Rust rounds shipped (ops watcher, server callback endpoint,
+Tool::Container + marker field, e2e kind-val rig).  Round 4
+worker-side adoption was the LAST coordinated follow-up.  Still
+on the punch list (chip-level, not blocking):
+
+1. Cloud Build a fresh worker image carrying v5.14.0 + load into kind.
+2. Re-run `e2e/scripts/kind_validate_container_callback.sh` against the new image.
+3. Expected dashboard fingerprint after Round 4 lands: server's `noetl_container_callback_stale_total{state}` stops moving (the race window closes — the worker no longer emits early `call.done`); worker's `noetl_worker_call_done_skipped_pending_callback_total{tool_kind="container"}` ≈ server's `noetl_container_callback_total{state=...}` becomes the healthy-steady-state signal.
+
+### Pointers
+
+- noetl/worker#59 (closed via worker#60 merge).
+- noetl/ai-meta#43 (umbrella was closed earlier; this trail wraps the last follow-up).
+
+---
+
 ## 2026-06-07 (cli#56 + server#143 merged — noetl-executor 0.4.1 released, Phase D R4 fan-in / reduce barrier landed v2.49.0)
 
 **Agent:** Claude · **Repos touched:** `noetl/cli` (PR merged), `noetl/server` (PR merged), `noetl/ai-meta` (pointer bumps), `noetl/ai-meta.wiki`
