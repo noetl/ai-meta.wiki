@@ -14,6 +14,40 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-07 (server#145 merged — Phase D R4 slice 2 closes the barrier follow-up, v2.50.0)
+
+**Agent:** Claude · **Repos touched:** `noetl/server` (PR merged), `noetl/ai-meta` (pointer bump), `noetl/ai-meta.wiki`
+
+**Headline.** Phase D R4 slice 2: `apply_event` now handles
+`step.skipped` events, closing the gap exposed by the slice 1
+PR's `#[ignore]` test.  Fan-in barrier now correctly treats a
+guard-skipped upstream as terminal — no more deferred-forever
+reduce steps.
+
+### What landed
+
+- **[noetl/server#145](https://github.com/noetl/server/pull/145) merged** (server@499b079, **v2.50.0**, closes [server#144](https://github.com/noetl/server/issues/144)).  New `"step.skipped" | "step_skipped"` arm in `state::WorkflowState::apply_event` records the step into `state.steps` with `StepState::Skipped` and sets `entered_at` + `completed_at` to the event timestamp.  `is_step_done` already treated Skipped as terminal (state.rs:540) — the missing piece was the apply_event mapping.  Slice 1's `#[ignore]` test (`test_reduce_step_treats_skipped_upstream_as_done`) flipped to active; 2 new state-level tests added.  Server lib went from 490/0/+1 ignored to **493/0/0 ignored**.
+
+### Pointer bumps (this session)
+
+- `repos/server` → `499b079` (v2.50.0).
+
+### Phase D R4 status
+
+| Slice | PR | Status |
+| :-- | :-- | :-- |
+| 1 — fan-in / reduce barrier | [#143](https://github.com/noetl/server/pull/143) v2.49.0 | ✅ MERGED |
+| 2 — apply_event step.skipped | [#145](https://github.com/noetl/server/pull/145) v2.50.0 | ✅ MERGED |
+| 3 — kind-val with fanout_reduce_phase6 fixture | (not yet) | ⏳ pending |
+| 4 — context-merging (optional; playbook templates can already read `{{ <upstream>.<field> }}`) | (TBD) | ⏳ deferred until kind-val signals a need |
+
+### Pointers
+
+- noetl/server#144 (closed via server#145 merge).
+- noetl/ai-meta#49 Phase D R4 (slice 1 + 2 shipped at the orchestrator level; remaining work is kind-validation + possibly context-merging).
+
+---
+
 ## 2026-06-07 (worker#60 merged — Container Tool Callback umbrella #43 Round 4 worker-side adoption complete, v5.14.0)
 
 **Agent:** Claude · **Repos touched:** `noetl/worker` (PR merged), `noetl/ai-meta` (pointer bump), `noetl/ai-meta.wiki`
