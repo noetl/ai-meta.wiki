@@ -14,6 +14,45 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-07 (cli#56 + server#143 merged — noetl-executor 0.4.1 released, Phase D R4 fan-in / reduce barrier landed v2.49.0)
+
+**Agent:** Claude · **Repos touched:** `noetl/cli` (PR merged), `noetl/server` (PR merged), `noetl/ai-meta` (pointer bumps), `noetl/ai-meta.wiki`
+
+**Headline.** Two PRs from earlier this session merged.  cli#56
+shipped noetl-executor 0.4.1 (bridge propagates the new
+`ToolResult.pending_callback` field — unblocks the worker-side
+adoption PR that's still draft).  server#143 shipped the Phase D
+R4 first slice — fan-in / reduce barrier — closing the
+cross-pass bug where a reduce step fired on the first completing
+upstream instead of waiting for all.
+
+### What landed
+
+- **[noetl/cli#56](https://github.com/noetl/cli/pull/56) merged** (cli@77be8be, **v4.10.0**, closes [cli#55](https://github.com/noetl/cli/issues/55)).  noetl-executor 0.4.1 patch: `tools_bridge::reshape_duckdb_result` propagates `result.pending_callback` unchanged; HTTP test fixture pins `pending_callback: None`; `noetl-tools` dep bumped to `^2.21`.  102/0 unit.  The cli release pipeline (`release-cli` workflow) is publishing noetl-executor 0.4.1 to crates.io now.
+- **[noetl/server#143](https://github.com/noetl/server/pull/143) merged** (server@be37e5c, **v2.49.0**, closes [server#142](https://github.com/noetl/server/issues/142)).  Phase D R4 first slice — fan-in / reduce barrier (tracks [noetl/ai-meta#49](https://github.com/noetl/ai-meta/issues/49)).  Orchestrator gates dispatch of any step with `incoming_arcs(target).len() > 1` until ALL upstream steps reach a terminal state.  New module-private `build_incoming_arcs(steps)` helper mirrors the Python planner's `incoming` map across all four `NextSpec` variants.  Three active tests + one `#[ignore]` documenting an `apply_event` `step.skipped` follow-up (the barrier code already handles Skipped on the reconstructed-state side via `is_step_done`; missing piece is the apply_event arm).  Server lib **490/0 + 1 ignored**.
+
+### Pointer bumps (this session)
+
+- `repos/cli` → `77be8be` (cli v4.10.0, noetl-executor 0.4.1).
+- `repos/server` → `be37e5c` (server v2.49.0).
+
+### Worker PR #60 status
+
+Still draft.  `cargo build` against the local crates.io cache
+resolves noetl-executor 0.4.0 (not 0.4.1 yet) — the release-cli
+workflow is in flight.  Once it publishes 0.4.1, `cargo update -p
+noetl-executor` picks it up and the worker PR can be un-drafted +
+merged.  Pointer bump for worker waits on that.
+
+### Pointers
+
+- noetl/cli#55 (closed via cli#56 merge).
+- noetl/server#142 (closed via server#143 merge).
+- noetl/ai-meta#49 Phase D R4 (in progress; this slice closes the barrier-gate piece; context-merging slice + kind-val with fanout_reduce fixture are separate follow-ups).
+- Umbrella-Container-Tool-Callback page (worker#60 Round-4-follow-up table stays current — still blocked on the publish).
+
+---
+
 ## 2026-06-07 (Container Tool Callback umbrella #43 Round 4 worker-side `pending_callback` adoption — PRs open, blocked on noetl-executor 0.4.1 publish)
 
 **Agent:** Claude · **Repos touched:** `noetl/cli` (PR), `noetl/worker` (PR), `noetl/ai-meta.wiki`

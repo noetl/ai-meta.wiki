@@ -193,8 +193,8 @@ noetl-executor 0.4.1 publishing.
 
 | Repo | Sub-issue | PR | Status |
 | :-- | :-- | :-- | :-- |
-| `noetl/cli` | [cli#55](https://github.com/noetl/cli/issues/55) | [cli#56](https://github.com/noetl/cli/pull/56) | Open — noetl-executor 0.4.1 patch: bridge propagates `pending_callback` through `reshape_duckdb_result`.  102/0 unit. |
-| `noetl/worker` | [worker#59](https://github.com/noetl/worker/issues/59) | [worker#60](https://github.com/noetl/worker/pull/60) | **Draft (blocked)** — `executor::command` checks `tool_result.pending_callback` after success: when `Some(true)` logs INFO + bumps `noetl_worker_call_done_skipped_pending_callback_total{tool_kind}` + skips `call.done` emit.  126/0 worker lib tests pass against local patched executor; CI turns green after cli#56 merges + executor 0.4.1 publishes. |
+| `noetl/cli` | [cli#55](https://github.com/noetl/cli/issues/55) (closed) | [cli#56](https://github.com/noetl/cli/pull/56) **MERGED** (cli@77be8be, v4.10.0) | **noetl-executor 0.4.1 publishing to crates.io now** via the `release-cli` workflow.  Bridge propagates `pending_callback` through `reshape_duckdb_result`; 102/0 unit. |
+| `noetl/worker` | [worker#59](https://github.com/noetl/worker/issues/59) | [worker#60](https://github.com/noetl/worker/pull/60) | **Draft (blocked)** — waiting on the noetl-executor 0.4.1 crates.io publish to finish.  `executor::command` checks `tool_result.pending_callback` after success: when `Some(true)` logs INFO + bumps `noetl_worker_call_done_skipped_pending_callback_total{tool_kind}` + skips `call.done` emit.  126/0 worker lib tests pass against local patched executor. |
 
 **Sequence to land:**
 
