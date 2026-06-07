@@ -14,6 +14,79 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-07 (server#156 merged — Phase D R5 R6: payload resolver, v2.56.0, kind-val GREEN)
+
+**Agent:** Claude · **Repos touched:** noetl/server (PR merged + image build + kind reload + kind-val), `noetl/ai-meta`, `noetl/ai-meta.wiki`
+
+**Headline.** Phase D R5 sixth slice ships.  Every event's
+`result.reference` JSON gets parsed into a typed
+`PayloadSummary` and appended to the relevant projection's
+payload-refs list.  Only R7 (cross-server parity harness)
+remains in the umbrella.
+
+### What landed
+
+- **[noetl/server#156](https://github.com/noetl/server/pull/156) merged** (server@a8a054a, **v2.56.0**, Refs [server#148](https://github.com/noetl/server/issues/148)).  Mirrors Python's `_payload_ref` / `_payload_summary` / per-projection `payload_refs` population.
+  - **`PayloadSummary` struct** with five fields: `sha256` / `schema_digest` / `row_count` / `media_type` / `ref` (the last renamed from Rust `reference_uri` via `serde(rename = "ref")`).  All `Option<…>` + `skip_serializing_if`.
+  - **`PayloadRefEntry` struct** — `{event_id, reference, summary}` per Python's dict shape.
+  - **`ReplayEventRow.result: Option<serde_json::Value>`** — `noetl.event.result` jsonb column. SQL queries updated across all three `load_events` variants.
+  - **`ReplayExecutionState.payload_refs: Vec<PayloadRefEntry>`** — every event with `result.reference` appended in event_id order.
+  - **`ReplayFrameState.output_ref` + `output_ref_summary`** — populated on `frame.committed` / `frame.failed`; summary is `Some(default)` (all-None fields) when the terminal event has no reference (mirrors Python's `_payload_summary(None)`).
+  - **`ReplayBusinessObjectState.payload_refs` + `last_payload_ref`** — every event touching the BO with a `result.reference` appended; `last_payload_ref` points at the most recent.
+  - **`extract_payload_ref(event)`** mirrors Python's `_payload_ref` — reads `event.result.reference`, returns `None` when the result is absent, has no `reference` key, or `reference` is `null`.
+  - **`payload_summary(reference)`** mirrors Python's `_payload_summary` — three-tier fallback per field (`reference.<field>` → `reference.rows_ref.meta.<field>` → `reference.rows_ref.ipc.<field>`); `sha256` falls back to `reference.digest`; `ref` falls back to `reference.uri`.
+- 15 new unit tests covering all the fallback paths + per-projection population.  Server lib **564/0/0** (was 549/0/0).
+
+### Kind validation evidence
+
+Built noetl-server-rust:v2.56.0 → loaded into kind → rolled
+deployment.  Re-probe of the prior fanout_reduce execution
+(322023958058635264) returns identical shape as v2.55.0 with
+new fields all empty (the fixture has no events carrying
+`result.reference`).
+
+**A second execution (640422512395813188) confirms the live
+payload resolver path** — three populated entries with real
+SHA-256 hex digests:
+
+```json
+"execution.payload_refs": [
+  {"event_id": 640422601071788780,
+   "summary": {"sha256": "d0de6b8de78fd04b2e752a96ebef12df4a9b32e92565b3f6e55860ae12762133",
+               "row_count": null, "ref": null}},
+  {"event_id": 640422601071788782, "summary": {"sha256": "d0de6b8..."}},
+  {"event_id": 640422601080177391, "summary": {"sha256": "d0de6b8..."}}
+]
+```
+
+`row_count` + `ref` are null because the originating events'
+`result.reference` JSON didn't carry those fields — the
+fallback chain visited every location and returned None as
+documented.  R6 correctness verified end-to-end.
+
+### Pointer bumps (this session)
+
+- `repos/server` → `a8a054a` (v2.56.0).
+
+### Phase D R5 status
+
+| Round | Topic | Status |
+| :-- | :-- | :-- |
+| R1 | Endpoint scaffold + `execution` projection | ✅ MERGED (v2.51.0) |
+| R2 | `stages` + `frames` + `commands` projections | ✅ MERGED + kind-val GREEN (v2.52.0) |
+| R3 | `loops` + `business_objects` projections | ✅ MERGED + kind-val GREEN (v2.53.0) |
+| R4 | typed `Checksum` + `projection_checksums` | ✅ MERGED + kind-val GREEN (v2.54.0) |
+| R5 | snapshot seed + `base_state` + upcaster digest | ✅ MERGED + kind-val GREEN (v2.55.0) |
+| R6 | payload resolver | ✅ MERGED + kind-val GREEN (v2.56.0) |
+| R7 | Cross-server parity harness against Python | ⏳ next — final round |
+
+### Pointers
+
+- noetl/server#148 (umbrella sub-issue; closes after R7).
+- noetl/ai-meta#49 Phase D R5.
+
+---
+
 ## 2026-06-07 (server#155 merged — Phase D R5 R5: snapshot seed + base_state + upcaster digest, v2.55.0, kind-val GREEN)
 
 **Agent:** Claude · **Repos touched:** noetl/server (PR merged + image build + kind reload + kind-val), `noetl/ai-meta`, `noetl/ai-meta.wiki`
