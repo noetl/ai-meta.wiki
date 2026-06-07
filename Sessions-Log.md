@@ -28,7 +28,7 @@ event stream — mirrors Python's `state["stages"]` / `state["frames"]`
 
 - **[noetl/server#152](https://github.com/noetl/server/pull/152) merged** (server@266b4c7, **v2.52.0**, Refs [server#148](https://github.com/noetl/server/issues/148)).  Extends the R5 R1 fold:
   - **`ReplayEventRow` extended** with `stage_id` / `frame_id` / `command_id` / `worker_id` / `aggregate_type` / `aggregate_id` / `meta` columns (all `#[sqlx(default)]` for back-compat).  SQL queries updated across all three `load_events` variants; R1's `AT TIME ZONE 'UTC' AS created_at` cast preserved.
-  - **Three new typed state structs** (`ReplayStageState` / `ReplayFrameState` / `ReplayCommandState`) replacing R1's `serde_json::Map` placeholders.  `ReplayState.{stages,frames,commands}` flip from `serde_json::Map` to `BTreeMap<String, Replay{Stage,Frame,Command}State>` for deterministic key ordering (matters when R4 lands the canonical checksum).
+  - **Three new typed state structs** (`ReplayStageState` / `ReplayFrameState` / `ReplayCommandState`) replacing R1's `serde_json::Map` placeholders.  `ReplayState.{stages,frames,commands}` flip from `serde_json::Map` to `BTreeMap<String, Replay{Stage,Frame,Command}State>` for deterministic key ordering (matters when R4 lands the typed `Checksum` + `projection_checksums`).
   - **Three new ID extractors** (`extract_stage_id` / `extract_frame_id` / `extract_command_id`) mirror Python's resolution order: top-level column → `aggregate_type`+`aggregate_id` fallback (e.g. `aggregate_type=stage`+`aggregate_id=stage/<id>`) → `meta.<key>` fallback.
   - **Three new populate functions** with full status-transition coverage: stage `opened → OPEN` / `closed → CLOSED`; frame `dispatched → CLAIMED` / `started → RUNNING` / `committed → COMPLETED` / `failed → FAILED` / `abandoned → ABANDONED`; command full lifecycle (`issued → PENDING` / `claimed → CLAIMED` / `started → RUNNING` / `completed → COMPLETED` (or uppercased event-type suffix) / `failed → FAILED` / `cancelled → CANCELLED`).  Each populator is a no-op when the event doesn't carry the relevant identity.
 - 10 new unit tests covering ID extraction precedence, lifecycle population per projection, status-fallback defaults, single-event multi-projection updates, no-identity skip path.  Server lib **518/0/0** (was 508/0/0).
@@ -69,7 +69,7 @@ the unit-test layer.
 | R1 | Endpoint scaffold + `execution` projection | ✅ MERGED (v2.51.0) |
 | R2 | `stages` + `frames` + `commands` projections | ✅ MERGED + kind-val GREEN (v2.52.0) |
 | R3 | `loops` + `business_objects` projections | ⏳ next |
-| R4 | canonical checksum + projection_checksums | — |
+| R4 | typed `Checksum` + `projection_checksums` + projection_checksums | — |
 | R5 | Snapshot seeds + base_state | — |
 | R6 | Payload resolver | — |
 | R7 | Cross-server parity harness against Python | — |
@@ -93,7 +93,7 @@ the fold incrementally without touching the surface again.
 
 ### What landed
 
-- **noetl/server sub-issue [server#148](https://github.com/noetl/server/issues/148)** documenting the 7-round decomposition (R1 scaffold + execution / R2 stages+frames+commands / R3 loops+business_objects / R4 canonical checksum / R5 snapshot seeds / R6 payload resolver / R7 cross-server parity harness).
+- **noetl/server sub-issue [server#148](https://github.com/noetl/server/issues/148)** documenting the 7-round decomposition (R1 scaffold + execution / R2 stages+frames+commands / R3 loops+business_objects / R4 typed `Checksum` + `projection_checksums` / R5 snapshot seeds / R6 payload resolver / R7 cross-server parity harness).
 - **[noetl/server#149](https://github.com/noetl/server/pull/149) merged** (server@f77dead, **v2.51.0**).  New `GET /api/replay/state` route mirroring Python's `endpoint.py` byte-for-byte (query params + defaults + projection enum + mutually-exclusive cutoffs returning 400).  New `services::replay` module: `ReplayService`, `ReplayCutoff`, `ReplayProjection`, `ReplayState`, `ReplayExecutionState`, pure deterministic `fold_replay_state`.  Round 1 only fills the `execution` projection (`status` + `last_node_name`) using the same terminal-event short-circuit pattern Phase D R4 landed in the orchestrator + status endpoint.  9 new unit tests (8 service + 1 handler).  Server lib **508/0/0** (was 499/0/0).
 
 ### Pointer bumps (this session)
@@ -122,7 +122,7 @@ R1 and populate in R2/R3.
 | R1 | Endpoint scaffold + `execution` projection | ✅ MERGED (v2.51.0) |
 | R2 | `stages` + `frames` + `commands` projections | ⏳ next |
 | R3 | `loops` + `business_objects` projections | — |
-| R4 | canonical checksum + projection_checksums | — |
+| R4 | typed `Checksum` + `projection_checksums` + projection_checksums | — |
 | R5 | Snapshot seeds + base_state | — |
 | R6 | Payload resolver | — |
 | R7 | Cross-server parity harness against Python | — |
