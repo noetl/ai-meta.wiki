@@ -14,6 +14,53 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-07 (server#147 merged — status query bug fixed + kind-validated, v2.50.1)
+
+**Agent:** Claude · **Repos touched:** noetl/server (PR merged), noetl-server-rust image build + kind reload, `noetl/ai-meta`, `noetl/ai-meta.wiki`
+
+**Headline.** Phase D R4 follow-up: the read-side status query
+bug surfaced during the fanout_reduce kind-val (filed as
+[server#146](https://github.com/noetl/server/issues/146)
+earlier this session) is fixed + kind-validated.  Operators
+querying `GET /api/executions/{id}/status` now correctly see
+`COMPLETED` / `FAILED` the moment the orchestrator emits a
+terminal event.
+
+### What landed
+
+- **[noetl/server#147](https://github.com/noetl/server/pull/147) merged** (server@d26abf8, **v2.50.1**, closes [server#146](https://github.com/noetl/server/issues/146)).  Two compounding fixes:
+  1. New `terminal` SQL query in `ExecutionService::get_status` looks up `playbook.completed` / `playbook.failed` events FIRST and returns COMPLETED / FAILED directly — mirrors the `list()` endpoint's existing `bool_or(playbook.completed)` semantics on the per-execution path.
+  2. Widened the `completed_steps` SQL filter to accept `status IN ('COMPLETED', 'completed', 'success')` so the progress counter matches what workers actually emit (`command.completed` events carry `status='success'` lowercase).
+- 6 new unit tests for the in-memory `determine_status` helper; server lib went 493/0/0 → **499/0/0**.
+
+### Kind validation evidence
+
+Built noetl-server-rust:v2.50.1 → loaded into kind → rolled
+deployment.
+
+**Re-query of prior execution** (322018338286866432, the
+fanout_reduce_phase6 run from earlier in session):
+
+| Field | Pre-fix | Post-fix |
+| :-- | :-- | :-- |
+| `status` | `"RUNNING"` | `"COMPLETED"` |
+| `progress.completed_steps` | `0` | `4` |
+
+**Fresh fanout_reduce execution** (322023958058635264):
+- Started 14:48:15.172, COMPLETED returned at 14:48:15.782 — single 2s poll interval was sufficient (previously stuck on RUNNING indefinitely).
+- All three Phase D R4 barrier assertions also green on this fresh run.
+
+### Pointer bumps (this session)
+
+- `repos/server` → `d26abf8` (v2.50.1).
+
+### Pointers
+
+- noetl/server#146 (closed via server#147 merge).
+- noetl/ai-meta#49 Phase D R4 (orchestrator + read-side status both GREEN end-to-end now).
+
+---
+
 ## 2026-06-07 (Phase D R4 — fanout_reduce kind-val GREEN on Rust-only stack)
 
 **Agent:** Claude · **Repos touched:** noetl-server-rust image build + kind reload, `noetl/ai-meta.wiki`, noetl/server (status-bug sub-issue), noetl/ai-meta#49 comment
