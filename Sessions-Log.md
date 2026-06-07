@@ -14,6 +14,48 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-07 (ai-meta#66 — Rust orchestrator `step.data` template accessor fix, PR opened)
+
+**Agent:** Claude · **Repos touched:** noetl/server (PR #158 open), `noetl/ai-meta`, `noetl/ai-meta.wiki`
+
+**Headline.** Fix for the cross-step `{{ step.data }}` template
+gap surfaced as a finding during the previous session's #65
+kind-val.  Single-tool python steps producing a flat user dict
+were reachable via `{{ step.field }}` but not via
+`{{ step.data }}` / `{{ step.data.field }}` (the wrapped path
+canonical v10 fixtures use interchangeably).  Two-line semantic
+fix in `WorkflowState::build_context` + two new unit tests.
+
+### What changed
+
+- **noetl/server PR [#158](https://github.com/noetl/server/pull/158)** OPEN — branch `fix/orchestrator-step-data-template-accessor`.  In `repos/server/src/engine/state.rs`, the `build_context` step-loop now wraps the extracted user_data with a self-referencing `.data` key when no `.data` is already present.  Guarded by `!map.contains_key("data")` so the task_sequence flatten path's existing `.data` (populated from a labeled sub-task's `data` field) stays intact.
+- 2 new unit tests in `engine::state::tests`:
+  - `test_build_context_exposes_step_data_accessor_for_flat_user_dict` — reproduces the live kind execution `322087210360770560` envelope from the previous session's #65 kind-val; asserts BOTH `step.status` (flat) AND `step.data.status` (wrapped) resolve.
+  - `test_build_context_data_accessor_does_not_clobber_existing_data_field` — pins task_sequence flatten back-compat: a labeled-sub-task `data` field stays addressable as both `<step>.<label>.data.x` AND `<step>.data.x`.
+
+### Build evidence
+
+- `cargo test --lib engine::state` → **19/0/0** (was 17, +2 new).
+- `cargo test --lib` → **566/0/0**.
+- `cargo build --release --bin noetl-control-plane` → clean.
+
+### What's next
+
+- Await PR #158 review / merge.
+- After merge: build noetl-server image, kind reload, re-run
+  the `tests/k65/python_file_loader` fixture from #65 kind-val
+  and verify the `verify` step's `{{ run_from_file.data }}`
+  assertion now passes.
+- Bump server pointer in ai-meta + close #66.
+
+### Pointers
+
+- ai-task: [noetl/ai-meta#66](https://github.com/noetl/ai-meta/issues/66) (In progress on board 3).
+- Server PR: [noetl/server#158](https://github.com/noetl/server/pull/158).
+- File touched: `repos/server/src/engine/state.rs` (build_context loop + 2 tests).
+
+---
+
 ## 2026-06-07 (ai-meta#65 closes — python external script loaders + main() convention, kind-val GREEN)
 
 **Agent:** Claude · **Repos touched:** noetl/tools (PRs #38 + #39 merged), noetl/worker (PR #61 open), `noetl/ai-meta`, `noetl/ai-meta.wiki`
