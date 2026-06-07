@@ -186,13 +186,38 @@ playbook authors can branch on the specific value.
 Closing summary at the top of this page for the per-round
 landing inventory.
 
-The only remaining work is the **worker-side
-`pending_callback` adoption** (suppressing the worker's own
-`call.done` emit when the marker is set).  Tracked as a
-follow-up — harmless during the transition: the watcher's
-callback is recorded by `noetl_container_callback_stale_total`,
-which is the migration dashboard signal.  Will be filed as a
-noetl/worker sub-issue once the worker repo's catalog is ready.
+### Remaining follow-up — worker-side `pending_callback` adoption (in flight)
+
+**Status (2026-06-07):** code complete, PRs open, blocked on
+noetl-executor 0.4.1 publishing.
+
+| Repo | Sub-issue | PR | Status |
+| :-- | :-- | :-- | :-- |
+| `noetl/cli` | [cli#55](https://github.com/noetl/cli/issues/55) | [cli#56](https://github.com/noetl/cli/pull/56) | Open — noetl-executor 0.4.1 patch: bridge propagates `pending_callback` through `reshape_duckdb_result`.  102/0 unit. |
+| `noetl/worker` | [worker#59](https://github.com/noetl/worker/issues/59) | [worker#60](https://github.com/noetl/worker/pull/60) | **Draft (blocked)** — `executor::command` checks `tool_result.pending_callback` after success: when `Some(true)` logs INFO + bumps `noetl_worker_call_done_skipped_pending_callback_total{tool_kind}` + skips `call.done` emit.  126/0 worker lib tests pass against local patched executor; CI turns green after cli#56 merges + executor 0.4.1 publishes. |
+
+**Sequence to land:**
+
+1. Merge cli#56.
+2. Tag + publish noetl-executor 0.4.1 to crates.io.
+3. CI on worker#60 turns green; un-draft.
+4. Merge worker#60.
+5. Cloud Build + load a fresh worker image into kind, re-run
+   `e2e/scripts/kind_validate_container_callback.sh`.  Expected
+   after Round 4 lands: server's
+   `noetl_container_callback_stale_total{state}` stops moving
+   (the race window closes) and worker's
+   `noetl_worker_call_done_skipped_pending_callback_total{tool_kind="container"}`
+   ≈ `noetl_container_callback_total{state=...}` becomes the
+   healthy-steady-state fingerprint.
+6. Bump worker pointer in ai-meta + close the follow-up trail in
+   this section.
+
+Harmless during the transition: worker emits `call.done`
+immediately, server records the watcher's later callback as
+stale via `noetl_container_callback_stale_total` (this is the
+migration dashboard signal — same counter the e2e rig's
+sum-both-counters strategy relies on).
 
 ## Related
 

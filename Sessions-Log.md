@@ -14,6 +14,76 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-07 (Container Tool Callback umbrella #43 Round 4 worker-side `pending_callback` adoption — PRs open, blocked on noetl-executor 0.4.1 publish)
+
+**Agent:** Claude · **Repos touched:** `noetl/cli` (PR), `noetl/worker` (PR), `noetl/ai-meta.wiki`
+
+**Headline.** Worker-side adoption of the `pending_callback`
+marker (the last follow-up after the just-closed Container Tool
+Callback umbrella #43) coded + PRs opened.  Two-PR chain across
+`noetl/cli` (executor bridge propagation) → `noetl/worker`
+(call.done skip + counter).  Both ride a fresh ai-task sub-issue
+per repo.
+
+### What landed
+
+- **noetl/cli sub-issue [noetl/cli#55](https://github.com/noetl/cli/issues/55) + [PR #56](https://github.com/noetl/cli/pull/56)**.  noetl-executor
+  0.4.1 (patch): `tools_bridge::reshape_duckdb_result` propagates
+  the new `pending_callback: Option<bool>` field through unchanged;
+  bridge test fixture pins `pending_callback: None`.  `noetl-tools`
+  dep bumped to `^2.21`.  Built + tested: 102/0 unit.
+  Closes noetl/cli#55, refs noetl/ai-meta#43.
+- **noetl/worker sub-issue [noetl/worker#59](https://github.com/noetl/worker/issues/59) + [PR #60](https://github.com/noetl/worker/pull/60) (draft, blocked)**.
+  `executor::command` checks `tool_result.pending_callback` after
+  successful tool execution.  When `Some(true)`: tracing INFO
+  with `execution_id` + bumps new counter
+  `noetl_worker_call_done_skipped_pending_callback_total{tool_kind}`
+  + **skips its own `call.done` emit**.  When `None` (every
+  existing tool today, default): behaviour preserved bit-for-bit.
+  Cargo.toml: `noetl-tools = "2.18"` → `"2.21"`, `noetl-executor
+  = "0.3"` → `"0.4"`.  New unit test in `metrics.rs`.  Local
+  validation against the patched cli executor: 126/0 lib tests
+  pass.  Closes noetl/worker#59, refs noetl/ai-meta#43, depends on
+  noetl/cli#56.
+
+### Why the worker PR is draft
+
+CI on noetl/worker#60 fails until **noetl-executor 0.4.1**
+publishes to crates.io.  Sequence:
+
+1. Merge noetl/cli#56 (the bridge propagation patch).
+2. Tag + publish noetl-executor 0.4.1.
+3. CI on noetl/worker#60 turns green automatically; reviewers
+   can un-draft.
+
+The full Round 4 also will need a kind-validation pass against
+the e2e rig at `e2e/scripts/kind_validate_container_callback.sh`
+once the worker image is rebuilt with this PR — same rig that
+landed in [umbrella #43 Round 5](https://github.com/noetl/ai-meta/wiki/Umbrella-Container-Tool-Callback).
+
+### Why this matters
+
+After Round 4 lands + kind-validates, the container-callback
+chain runs in the steady-state shape: worker dispatches the K8s
+Job, releases its slot WITHOUT emitting `call.done`, the watcher
+detects the terminal Pod state, and the server's
+`/api/internal/container-callback/...` endpoint emits the only
+`call.done` for the step.  The server's
+`noetl_container_callback_stale_total{state}` counter goes back
+to ~0 (the race window closes), and dashboards can read
+`worker.skipped_total{tool_kind="container"}` ≈
+`server.container_callback_total` as the healthy-steady-state
+fingerprint.
+
+### Pointers
+
+- noetl/cli#55 (sub-issue) → noetl/cli#56 (PR).
+- noetl/worker#59 (sub-issue) → noetl/worker#60 (PR, draft).
+- Container Tool Callback umbrella: [noetl/ai-meta#43](https://github.com/noetl/ai-meta/issues/43) (CLOSED).
+- Wiki: [Umbrella-Container-Tool-Callback](Umbrella-Container-Tool-Callback) (the closed umbrella's "Remaining follow-up" section gets a status note in the same change set).
+
+---
+
 ## 2026-06-07 (Container Tool Callback umbrella #43 CLOSED — Round 5 e2e kind-val rig landed e2e@17de21d)
 
 **Agent:** Claude · **Repos touched:** `noetl/e2e` (PR), `noetl/ai-meta.wiki`
