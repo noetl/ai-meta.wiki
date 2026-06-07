@@ -2,17 +2,17 @@
 
 **ai-task:** [noetl/ai-meta#43](https://github.com/noetl/ai-meta/issues/43)
 · **Opened:** 2026-06-02
-· **Last update:** 2026-06-02
-· **Status:** In flight (design conversation; no implementation)
+· **Last update:** 2026-06-07
+· **Status:** Design settled (Option B chosen); sub-issue tree opened across noetl/ops + noetl/server + noetl/tools + noetl/noetl + noetl/e2e
 · **Parent umbrella:** [Rust Worker Migration](Umbrella-Rust-Worker-Migration)
 (specifically R-3 Phase C-2)
 
 ## Goal
 
-Design the callback pattern that lets the Rust worker dispatch a
-**container tool kind** as a Kubernetes Job and resume the
-playbook when the Job's container completes — without holding a
-worker slot for the duration of the container run.
+Design + implement the callback pattern that lets the Rust worker
+dispatch a **container tool kind** as a Kubernetes Job and resume
+the playbook when the Job's container completes — **without
+holding a worker slot for the duration of the container run.**
 
 This is the canonical instance of the
 [Callback / hook rule from execution-model.md][callback-rule]:
@@ -22,72 +22,146 @@ This is the canonical instance of the
 
 [callback-rule]: https://github.com/noetl/ai-meta/blob/main/agents/rules/execution-model.md#callback--hook-rule
 
-## Why this is hard
+## Why the existing Python tool violates the rule
 
-A container tool kind is fundamentally different from `python`,
-`http`, `postgres`:
+The Python noetl-worker has `tool: kind: container`
+([`noetl/tools/container/executor.py`](https://github.com/noetl/noetl/blob/main/noetl/tools/container/executor.py),
+1146 LoC across 4 files) that creates a K8s Job + waits for completion
+via a polling loop:
 
-- Container startup is 5-30 seconds (image pull + scheduling).
-- Container runtime can be seconds to hours (training jobs,
-  long-running tasks).
-- Holding a worker slot for that duration breaks the atomic-block
-  model and starves real-time playbooks.
+```python
+def _wait_for_job_completion(batch_api, namespace, job_name, timeout_seconds):
+    deadline = time.time() + timeout_seconds
+    while time.time() < deadline:
+        job = batch_api.read_namespaced_job_status(name=job_name, namespace=namespace)
+        # ... check status ...
+        time.sleep(POLL_INTERVAL_SECONDS)
+```
 
-The fix: dispatch the K8s Job, **release the worker slot
-immediately**, capture `execution_id` + step in the Job's annotations,
-and arrange a **callback** that fires when the Job's container
-exits.
+A K8s Job can run for minutes or hours; the worker slot is
+blocked for the full duration.  Porting verbatim to Rust would
+propagate the anti-pattern.
 
-## Open design questions
+## Design decision — Option B (external K8s watcher)
 
-1. **Who watches the Job?**  Options:
-   - A separate operator pod with `watch` access on Jobs in
-     the cluster.
-   - A sidecar in the worker that subscribes to a K8s informer.
-   - The Job itself emits the completion event back to the
-     server (e.g. via a `wait-and-post` init container or a
-     postStop hook).
-2. **What's the resume signal?**  The server's `/api/events`
-   POST with the Job's outcome → orchestrator picks up and
-   continues the playbook.
-3. **How to handle Job failure modes?**  OOMKilled, image pull
-   error, node lost, timeout.  Each maps to a structured
-   `call.done` status.
-4. **Image source.**  Catalog stores image reference; how is it
-   pinned / signed / cached?
-5. **Resource requests + limits.**  Per-step config or per-tool
-   defaults?
+Settled 2026-06-07.  Three options were considered (see
+[noetl/ai-meta#43](https://github.com/noetl/ai-meta/issues/43)
+body for full rationale):
+
+- **Option A (rejected)** — sidecar / final command in the Job
+  POSTs completion to noetl-server.  Brittle to Job failure
+  modes (the callback might never fire if the Job crashes
+  before reaching the final command).
+- **Option B (chosen)** — separate `noetl-k8s-watcher`
+  deployment uses the K8s watch API to observe Job state
+  transitions across the `noetl` namespace; on terminal-state
+  transition it POSTs the resume event to noetl-server.
+  Handles all Job termination modes (success, failure,
+  eviction); no Job-spec changes required.
+- **Option C (rejected)** — K8s 1.31+ `successPolicy` /
+  built-in event watchers hooked into noetl-server directly.
+  Requires K8s version pin + adds K8s API surface to the
+  server; deferred.
+
+The watcher is small (~200 LoC Rust); RBAC + K8s watch are
+well-trodden territory.  The Python `container` tool keeps the
+slot-holding poll loop as the "legacy" path until both worker
+pools dispatch via the new callback shape, then it gets deleted
+in a follow-up cleanup.
+
+## Sub-issue tree (Option B implementation)
+
+Six concrete acceptance criteria, mapped to per-repo sub-issues:
+
+| # | Sub-issue | Repo | Round shape |
+| :--: | :-- | :-- | :-- |
+| 1 | **`noetl-k8s-watcher` deployment manifest** + RBAC + dev kind validation ([noetl/ops#166](https://github.com/noetl/ops/issues/166)) | `noetl/ops` | Round 1 — small Rust binary or shell-wrapped `kubectl get --watch`; manifests under `ci/manifests/k8s-watcher/`; cluster-scoped RBAC for `Jobs/watch` |
+| 2 | **Server-side callback handler** at `POST /api/internal/container-callback/<execution_id>/<step>` consuming the watcher's POST + emitting the resume event ([noetl/server#140](https://github.com/noetl/server/issues/140)) | `noetl/server` | Round 2 — single new handler + sub-route + parser for the standard Job-terminal-state payload (success / failure / oomkilled / image-pull-back-off / timeout) |
+| 3 | **`Tool::Container` in `noetl-tools`** that creates the Job (kube client) + labels it `noetl.execution-id=<id>` + `noetl.step-name=<name>` + returns immediately; worker slot frees on the create-Job RPC return ([noetl/tools#36](https://github.com/noetl/tools/issues/36)) | `noetl/tools` | Round 3 — new tool kind alongside `result_fetch`/`artifact`; depends on existing keychain / catalog resolution for image refs |
+| 4 | **Python `tools/container/executor.py`** updated to follow the same callback shape — drops `_wait_for_job_completion`, keeps the create-Job side, returns immediately | `noetl/noetl` | Round 4 — **Python work; off-limits per the Rust-only standing direction.**  Defer this round; track separately under a Python-revival umbrella if/when needed.  The Rust path (rounds 1–3) is sufficient for new playbooks |
+| 5 | **E2E kind validation**: a playbook with a `kind: container` step runs on the Rust worker; Job creation completes within a few seconds; the resume event fires when the Job terminates ([noetl/e2e#29](https://github.com/noetl/e2e/issues/29)) | `noetl/e2e` | Round 5 — `kind_validate_container_callback.sh` rig; trivial `sleep + echo` Job; validates both happy path + an OOMKilled failure mode |
+| 6 | **Wiki updates** on noetl-tools (Container tool kind page), noetl-server (callback endpoint page + `deployment-specification` env vars if any), noetl-ops (k8s-watcher deployment page) | wikis | Lands per-round with the matching code change set (Rule 0a / Rule 2) |
+
+### Round ordering
+
+Round 1 (ops watcher) and Round 3 (tools tool kind) can ship in
+either order — they communicate through the server's callback
+handler in Round 2.  Round 2 should land first so the watcher
+has somewhere to POST.  Recommended:
+
+1. **Round 2** — server callback endpoint (handler returns 202
+   even if no execution is in flight; just emits the resume
+   event when one matches).
+2. **Round 1** — k8s-watcher deployment + RBAC, configured to
+   POST to the Round-2 endpoint.  Kind-validate by manually
+   `kubectl apply`-ing a Job with the labels; watcher fires;
+   server logs the resume event.
+3. **Round 3** — Rust `Tool::Container` that creates labeled
+   Jobs.  Now end-to-end works.
+4. **Round 5** — e2e kind validation rig.
+5. **Round 4** (Python) — deferred per standing Rust-only
+   direction.
+
+## Catalog entry shape
+
+Settled.  YAML:
+
+```yaml
+tool:
+  kind: container
+  image: gcr.io/my-project/long-running:v1.2.3
+  command: ["./run.sh"]
+  args: ["--input", "{{ start.input_path }}"]
+  env:
+    - name: API_KEY
+      valueFrom: "{{ auth_alias }}"  # resolves via the keychain
+  resources:
+    requests: { cpu: 500m, memory: 1Gi }
+    limits:   { cpu: 2, memory: 4Gi }
+  timeout_seconds: 3600
+  service_account: noetl-container-job  # optional; per-step override
+```
+
+The catalog's existing image-ref pinning + signing logic (used
+by `noetl/ops` and `noetl/script` tool kinds today) is reused
+unchanged.
+
+## Failure-mode taxonomy
+
+The watcher POSTs the K8s-reported terminal state mapped to a
+structured `call.done` status:
+
+| K8s Job condition | `call.done` status | Notes |
+| :-- | :-- | :-- |
+| `Complete` (exit 0) | `succeeded` | Standard happy path |
+| `Failed` with `BackoffLimitExceeded` | `failed` | Container exited non-zero N times |
+| `Failed` with `ImagePullBackOff` (init never reached) | `failed_image_pull` | Distinguished — alert-worthy when sustained |
+| Pod `OOMKilled` | `failed_oom` | Memory limit too low — playbook author actionable |
+| Pod `Evicted` (node lost) | `failed_node_lost` | Transient; orchestrator may retry |
+| `Job.spec.activeDeadlineSeconds` exceeded | `failed_timeout` | Distinguishes from per-step retry timeout |
+
+Each status fingerprint flows into the Job's `call.done` event;
+playbook authors can branch on the specific value.
 
 ## Recent activity
 
 | Date | Event |
 |---|---|
 | **2026-06-02** | Issue filed as part of R-3 phase C-2 (after #42 closed with the agent-tool-kind routing decision). |
-| **2026-06-02** | No implementation yet; design conversation ongoing. Connects to [Umbrella: Python Services to Rust](Umbrella-Python-Services-To-Rust) — the container watcher is a candidate for the four-binary `noetl/server` crate layout. |
+| **2026-06-07** | Design settled — Option B (external watcher) chosen; sub-issue tree mapped across noetl/ops + noetl/server + noetl/tools + noetl/noetl + noetl/e2e.  Round ordering documented.  Failure-mode taxonomy specified.  Python round (4) deferred per Rust-only standing direction. |
 
 ## Next concrete steps
 
-1. Pick the "who watches" model from the four options above.
-   Recommended: **a separate `noetl-container-watcher`
-   Deployment** that's part of `noetl/server` crate (same
-   image, `--mode=container-watcher` flag, similar to the
-   four-binary shape proposed in
-   [Umbrella: Python Services to Rust](Umbrella-Python-Services-To-Rust)).
-2. Sketch the catalog entry shape for a container tool kind:
-   ```yaml
-   tool:
-     kind: container
-     image: gcr.io/my-project/long-running:v1.2.3
-     command: ["./run.sh"]
-     env: [...]
-     resources:
-       requests: { cpu: 500m, memory: 1Gi }
-       limits:   { cpu: 2, memory: 4Gi }
-     timeout_seconds: 3600
-   ```
-3. Define the event-shape contract for callback resume.
-4. Validate on kind cluster with a trivial `sleep + echo`
-   container playbook before tackling real workloads.
+1. Open the sub-issues for **Rounds 1–3 + 5** on the matching
+   repos (the four Rust rounds; Round 4 stays parked).
+2. Ship **Round 2** (server callback endpoint) — smallest
+   blast radius; unblocks the rest.
+3. Ship **Round 1** (k8s-watcher deployment) — wired against
+   the Round-2 endpoint.
+4. Ship **Round 3** (Rust `Tool::Container`) — creates labeled
+   Jobs.
+5. Ship **Round 5** (e2e kind validation) — closes the
+   umbrella once green.
 
 ## Related
 
