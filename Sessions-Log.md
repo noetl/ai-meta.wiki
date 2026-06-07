@@ -14,6 +14,101 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-07 (noetl/ai-meta#43 Round 3 — Tool::Container + ToolResult.pending_callback landed tools v2.21.0)
+
+**Agent:** Claude · **Repos touched:** `noetl/tools` (PR), `noetl/ai-meta.wiki`
+
+**Headline.** Third and last code round of the Container Tool
+Callback umbrella ships.  After this round + a worker bump to the
+new noetl-tools, only Round 5 (e2e kind-val rig) remains to close
+the umbrella.
+
+### What landed
+
+- **Round 3 of [noetl/ai-meta#43](https://github.com/noetl/ai-meta/issues/43)**
+  ([tools#37](https://github.com/noetl/tools/pull/37), closed
+  [tools#36](https://github.com/noetl/tools/issues/36); v2.21.0).
+  - **`src/result.rs`** — extend `ToolResult` with
+    `pending_callback: Option<bool>` marker.  Additive +
+    `skip_serializing_if`; existing consumers see no change.
+    Set by `Tool::Container` to `Some(true)` to signal "I
+    created an external work item; suppress your normal
+    `call.done` emit".  10 existing struct-literal sites
+    backfilled with `pending_callback: None`.
+  - **`src/tools/container.rs`** new module — `ContainerTool`
+    impl + 17 unit tests (~570 lines).
+  - **`ContainerConfig`** mirrors the umbrella's catalog YAML
+    shape: image (required) + command + args + env (literal
+    `value` XOR `value_from { secret_name, secret_key }`) +
+    resources (requests/limits maps) + timeout_seconds (Job's
+    `activeDeadlineSeconds`) + service_account + namespace +
+    backoff_limit + restart_policy.
+  - **`build_job`** translates `ContainerConfig` + ExecutionContext
+    into a K8s Job:
+    - Labels: `noetl.execution-id` / `noetl.step-name` /
+      `noetl.tool-kind=container` on **both** `Job.metadata.labels`
+      AND `PodTemplateSpec.metadata.labels`.
+    - `generateName: noetl-container-<step-slug>-<eid>-`; slug
+      strips chars outside `[a-zA-Z0-9-]` (DNS-1123-safe),
+      truncates to 20 chars, lowercases.  Empty slug → literal
+      `"step"`.
+    - Default namespace: `noetl`.
+    - Default `backoffLimit: 0` — the playbook's own `retry:`
+      block is the right place to express retry semantics; the
+      Job controller's built-in retry would muddle the
+      terminal-state mapping the watcher does.
+    - Default `restartPolicy: Never`.
+    - `value` ↔ `value_from` mutually exclusive at build time
+      (returns `ToolError::Configuration` if both set).
+  - **`execute()`** builds the kube client via
+    `Client::try_default()` (reads in-cluster SA token + cluster
+    CA), POSTs the Job via `api.create()`, returns immediately
+    with `pending_callback: Some(true)` and the Job handle in
+    `data`.
+  - **17 new unit tests** covering label propagation,
+    generateName shape, slug stripping, env literal + secret-ref,
+    value XOR value_from, empty image rejection, resources
+    requests/limits propagation, defaults (backoff = 0;
+    restartPolicy = Never), service_account propagation, timeout
+    + deadline.  Lib **258/0** (241 + 17 new).
+
+### The `pending_callback` transition story
+
+Worker-side adoption of the marker (suppressing the worker's own
+`call.done` emit when set) is a coordinated follow-up tracked
+under the same umbrella.  Until that lands, the worker will emit
+`call.done` immediately, and the watcher's later callback will be
+treated as stale by the server (recorded by
+`noetl_container_callback_stale_total`).
+
+That race is harmless during the transition — playbooks just see
+early completion; the stale-counter dashboard is the migration
+signal for when the worker adoption needs to ship.
+
+### Umbrella status after this round
+
+| Round | Sub-issue | Repo | State |
+| :--: | :-- | :-- | :-- |
+| 1 | [ops#166](https://github.com/noetl/ops/issues/166) | noetl/ops | CLOSED — ops@8892043 |
+| 2 | [server#140](https://github.com/noetl/server/issues/140) | noetl/server | CLOSED — v2.48.0 |
+| **3** | [tools#36](https://github.com/noetl/tools/issues/36) | noetl/tools | **CLOSED — v2.21.0** |
+| 5 | [e2e#29](https://github.com/noetl/e2e/issues/29) | noetl/e2e | Open — kind-val rig |
+
+**3 of 4 Rust rounds done.**  Only Round 5 remains; the
+worker-side `pending_callback` adoption is a coordinated
+follow-up (currently tracked as a comment on the umbrella, not
+yet a sub-issue).
+
+### Pointer bumps + wiki sweep
+
+- Bump `repos/tools` to v2.21.0 (commit `bd8ded8`).
+- ai-meta wiki: Home (`Last refreshed` + ecosystem-map tools cell
+  v2.20.0 → v2.21.0), Sessions-Log (this entry), Releases
+  (prepend v2.21.0 row), Umbrella-Container-Tool-Callback
+  (Recent-activity table + Next-concrete-steps update).
+
+---
+
 ## 2026-06-07 (noetl/ai-meta#43 Round 1 — noetl-k8s-watcher Deployment landed ops@8892043)
 
 **Agent:** Claude · **Repos touched:** `noetl/ops` (PR), `noetl/ai-meta.wiki`
