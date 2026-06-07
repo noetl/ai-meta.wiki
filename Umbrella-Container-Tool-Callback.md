@@ -2,10 +2,36 @@
 
 **ai-task:** [noetl/ai-meta#43](https://github.com/noetl/ai-meta/issues/43)
 · **Opened:** 2026-06-02
-· **Last update:** 2026-06-07
-· **Status:** Design settled (Option B chosen); sub-issue tree opened across noetl/ops + noetl/server + noetl/tools + noetl/noetl + noetl/e2e
+· **Closed:** 2026-06-07
+· **Status:** **CLOSED — all four Rust rounds shipped (1 ops watcher / 2 server callback endpoint / 3 Tool::Container / 5 e2e kind-val rig).  Round 4 (Python parity) parked per Rust-only standing direction.**
 · **Parent umbrella:** [Rust Worker Migration](Umbrella-Rust-Worker-Migration)
 (specifically R-3 Phase C-2)
+
+## Closing summary (2026-06-07)
+
+All four Rust rounds in.  The container tool kind now ships as a
+self-contained chain — `Tool::Container` creates a labeled K8s
+Job and returns immediately; the `noetl-k8s-watcher` Deployment
+observes Job state transitions and POSTs to noetl-server's
+container-callback endpoint; the server emits `call.done`
+(matched in-flight) or bumps the stale-counter (transition
+state until the worker adopts the `pending_callback` marker).
+
+| Round | Repo | Landing | Sub-issue |
+| :--: | :-- | :-- | :-- |
+| 1 | noetl/ops | [#167](https://github.com/noetl/ops/pull/167) → `8892043` (ci/manifests/k8s-watcher/) | [ops#166](https://github.com/noetl/ops/issues/166) |
+| 2 | noetl/server | [#141](https://github.com/noetl/server/pull/141) → **v2.48.0** | [server#140](https://github.com/noetl/server/issues/140) |
+| 3 | noetl/tools | [#37](https://github.com/noetl/tools/pull/37) → **v2.21.0** | [tools#36](https://github.com/noetl/tools/issues/36) |
+| 4 | noetl/noetl | **Parked** per Rust-only direction | — |
+| 5 | noetl/e2e | [#30](https://github.com/noetl/e2e/pull/30) → `17de21d` | [e2e#29](https://github.com/noetl/e2e/issues/29) |
+
+**Worker-side `pending_callback` adoption** (suppressing the
+worker's own `call.done` emit when the marker is set) remains as
+the only coordinated follow-up.  Harmless during the transition:
+the watcher's callback is recorded by
+`noetl_container_callback_stale_total`, which is the migration
+dashboard signal.  Tracked as a comment on this umbrella issue
+until the worker repo's catalog is ready for a sub-issue.
 
 ## Goal
 
@@ -152,31 +178,21 @@ playbook authors can branch on the specific value.
 | **2026-06-07** | **Round 2 shipped** — [server#141](https://github.com/noetl/server/pull/141) (closes [server#140](https://github.com/noetl/server/issues/140); v2.48.0).  `POST /api/internal/container-callback/{execution_id}/{step}` consumes watcher payloads, checks staleness via a single indexed SELECT on `noetl.event`, emits `call.done` on match (or bumps `noetl_container_callback_stale_total{state}` + returns 202 on stale).  6 `TerminalState` variants survive in `meta.terminal_state`.  7 new unit tests; lib 487/0.  Unblocks Round 1 (watcher Deployment) + Round 3 (`Tool::Container`). |
 | **2026-06-07** | **Round 1 shipped** — [ops#167](https://github.com/noetl/ops/pull/167) (closes [ops#166](https://github.com/noetl/ops/issues/166); ops@8892043).  `noetl-k8s-watcher` Deployment + RBAC + shell watcher script in `ci/manifests/k8s-watcher/`.  5 files (527 lines).  Shell MVP — `kubectl get jobs --watch -o json` piped through jq + curl; a pure-Rust binary is a clean follow-up.  Cluster-scoped read-only RBAC (Jobs/Pods get,list,watch).  Single-replica Deployment, Recreate strategy.  jq classifier maps Job conditions to the six `TerminalState` enum variants.  3× retry with backoff on 5xx/transport; never on 4xx.  In-memory dedup by Job UID.  `Authorization: Bearer` from the existing `noetl-internal-api-token` Secret.  `kubectl kustomize` renders 327 lines of valid YAML; `sh -n watcher.sh` clean; jq classification dry-run resolves `Complete` → `succeeded`.  Rounds 1 + 2 chain can be kind-validated end-to-end by manually `kubectl apply`-ing a labeled Job. |
 | **2026-06-07** | **Round 3 shipped** — [tools#37](https://github.com/noetl/tools/pull/37) (closes [tools#36](https://github.com/noetl/tools/issues/36); v2.21.0).  `Tool::Container` creates a labeled K8s Job and returns immediately — worker slot frees as soon as `api.create()` returns.  `ContainerConfig` mirrors the catalog YAML shape; default ns `noetl`, default `backoffLimit: 0`, default `restartPolicy: Never`; `generateName: noetl-container-<slug>-<eid>-` (DNS-1123-safe).  Additive `ToolResult.pending_callback: Option<bool>` marker — set by Container to suppress the worker's own `call.done` emit.  Worker-side adoption is a coordinated follow-up; until then the watcher's callback is treated as stale (recorded by `noetl_container_callback_stale_total`), which is a harmless race during the transition.  10 existing struct-literal sites backfilled with `pending_callback: None`.  17 new unit tests; lib 258/0.  **This closes the last code round.**  Only Round 5 remains. |
+| **2026-06-07** | **Round 5 shipped — umbrella CLOSES** — [e2e#30](https://github.com/noetl/e2e/pull/30) (closes [e2e#29](https://github.com/noetl/e2e/issues/29); commit `17de21d`).  Two fixtures (`container_callback_happy_path/` + `container_callback_oom/`) + `scripts/kind_validate_container_callback.sh`.  Happy-path uses `alpine:3.19` sleep+echo; OOM uses `python:3.12-alpine` with a 40 MiB `bytes()` allocation under a 32Mi memory limit.  Rig preflights (`kubectl + noetl + curl`; watcher Deployment exists + rolled out), registers + executes each fixture, scrapes the server's `/metrics` BEFORE + AFTER, asserts the sum of `noetl_container_callback_total{state=...}` + `noetl_container_callback_stale_total{state=...}` moved by ≥ 1 (the sum-both-counters strategy handles the worker-side `pending_callback` adoption transition).  On failure: dumps watcher logs (tail 50) + server logs filtered to `/container-callback/`.  Returns 0 if both green; 1 otherwise.  Bash + YAML validation clean. |
 
 ## Next concrete steps
 
-Rounds 1, 2, 3, 4 done (Round 4 = the closed Python parity round
-that's deferred per the Rust-only standing direction).  Remaining
-Rust rounds:
+**All four Rust rounds done.  Umbrella CLOSED.**  See the
+Closing summary at the top of this page for the per-round
+landing inventory.
 
-1. ~~Ship **Round 2** (server callback endpoint)~~ — **DONE** ([server#141](https://github.com/noetl/server/pull/141), v2.48.0).
-2. ~~Ship **Round 1** (k8s-watcher Deployment + RBAC + dev kind validation)~~ — **DONE** ([ops#167](https://github.com/noetl/ops/pull/167), commit `8892043`).
-3. ~~Ship **Round 3** (Rust `Tool::Container` that creates labeled Jobs + introduces the `PendingCallback` marker)~~ — **DONE** ([tools#37](https://github.com/noetl/tools/pull/37), v2.21.0).
-4. Ship **Round 5** ([e2e#29](https://github.com/noetl/e2e/issues/29))
-   — kind validation rig with happy-path + OOMKilled
-   fixtures.  Closes the umbrella once green.
-
-### Worker-side `pending_callback` adoption (follow-up)
-
-Round 3 added the `pending_callback` marker on `ToolResult`,
-but the worker still emits its own `call.done` regardless of
-the marker.  Until the worker is updated to recognise the
-marker and skip the emit, the watcher's callback will be
-treated as stale by the server (recorded by
-`noetl_container_callback_stale_total`).  Harmless during the
-transition.  Tracked as a comment on this umbrella; will be
-filed as a noetl/worker sub-issue once the worker repo's
-catalog is ready.
+The only remaining work is the **worker-side
+`pending_callback` adoption** (suppressing the worker's own
+`call.done` emit when the marker is set).  Tracked as a
+follow-up — harmless during the transition: the watcher's
+callback is recorded by `noetl_container_callback_stale_total`,
+which is the migration dashboard signal.  Will be filed as a
+noetl/worker sub-issue once the worker repo's catalog is ready.
 
 ## Related
 

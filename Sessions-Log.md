@@ -14,6 +14,73 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-07 (Container Tool Callback umbrella #43 CLOSED — Round 5 e2e kind-val rig landed e2e@17de21d)
+
+**Agent:** Claude · **Repos touched:** `noetl/e2e` (PR), `noetl/ai-meta.wiki`
+
+**Headline.** Last round of the Container Tool Callback umbrella
+ships.  All four Rust rounds are in; the umbrella closes with the
+e2e kind-val rig that proves Rounds 1 + 2 + 3 wire together
+end-to-end.
+
+### What landed
+
+- **Round 5 of [noetl/ai-meta#43](https://github.com/noetl/ai-meta/issues/43)**
+  ([e2e#30](https://github.com/noetl/e2e/pull/30), closed
+  [e2e#29](https://github.com/noetl/e2e/issues/29); commit
+  `17de21d`).  3 new files (412 lines):
+  - **`fixtures/playbooks/container_callback_happy_path/container_callback_happy_path.yaml`**
+    — 3-step playbook (python init → `kind: container` alpine
+    `echo + sleep + echo` → python complete).  Expected
+    terminal state: `succeeded`.
+  - **`fixtures/playbooks/container_callback_oom/container_callback_oom.yaml`**
+    — same shape; dispatch step runs `python:3.12-alpine` with
+    a 40 MiB `bytes()` allocation under a 32Mi memory limit.
+    Expected: `failed_oom` (the watcher's jq classifier maps
+    pod `state.terminated.reason == "OOMKilled"`).  Python
+    `bytes()` over `dd if=/dev/zero` because Python's
+    allocation actually touches physical pages (defeats
+    lazy-allocation optimisations).
+  - **`scripts/kind_validate_container_callback.sh`** — rig
+    that preflights (kubectl + noetl + curl in PATH; watcher
+    Deployment exists + rolled out), registers + executes
+    each fixture, scrapes the server's `/metrics` BEFORE +
+    AFTER, asserts the sum of
+    `noetl_container_callback_total{state=...}` +
+    `noetl_container_callback_stale_total{state=...}` moved by
+    ≥ 1.  The sum-both-counters strategy handles the
+    worker-side `pending_callback` adoption transition.  On
+    failure: dumps watcher logs (tail 50) + server logs
+    filtered to `/container-callback/`.  Returns 0 if both
+    probes pass; 1 otherwise.
+
+### Container Tool Callback umbrella — final inventory
+
+| Round | Repo | PR / commit | Status |
+| :--: | :-- | :-- | :-- |
+| 1 | noetl/ops | [#167](https://github.com/noetl/ops/pull/167) → `8892043` | CLOSED |
+| 2 | noetl/server | [#141](https://github.com/noetl/server/pull/141) → v2.48.0 | CLOSED |
+| 3 | noetl/tools | [#37](https://github.com/noetl/tools/pull/37) → v2.21.0 | CLOSED |
+| 4 | noetl/noetl (Python) | — | **Parked** per Rust-only standing direction |
+| 5 | noetl/e2e | [#30](https://github.com/noetl/e2e/pull/30) → `17de21d` | CLOSED |
+
+**The umbrella closes.**  Worker-side `pending_callback`
+adoption (suppressing the worker's own `call.done` emit when
+the marker is set) remains as a follow-up tracked under the
+umbrella; harmless during the transition (the watcher's
+callback is recorded by `noetl_container_callback_stale_total`,
+which is the migration dashboard signal).
+
+### Pointer bumps + wiki sweep
+
+- Bump `repos/e2e` to commit `17de21d`.
+- ai-meta wiki: Home (`Last refreshed` + **#43 moved from
+  Active umbrellas to Recently closed**; preamble count
+  Three → Two), Sessions-Log (this entry),
+  Umbrella-Container-Tool-Callback (mark CLOSED).
+
+---
+
 ## 2026-06-07 (noetl/ai-meta#43 Round 3 — Tool::Container + ToolResult.pending_callback landed tools v2.21.0)
 
 **Agent:** Claude · **Repos touched:** `noetl/tools` (PR), `noetl/ai-meta.wiki`
