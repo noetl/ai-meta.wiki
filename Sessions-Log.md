@@ -14,6 +14,50 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-07 (e2e#32 merged — Phase D R4 fanout_reduce kind-val rig ready)
+
+**Agent:** Claude · **Repos touched:** `noetl/e2e` (PR merged), `noetl/ai-meta` (pointer bump), `noetl/ai-meta.wiki`
+
+**Headline.** Phase D R4 slice 3: the kind-val rig that runs
+the canonical fanout_reduce shape end-to-end against the
+orchestrator's fan-in / reduce barrier (server v2.49.0 +
+v2.50.0).  Durable fixture + script land under `noetl/e2e`;
+the actual run-on-kind is gated on a fresh server image rolling
+into the cluster.
+
+### What landed
+
+- **[noetl/e2e#32](https://github.com/noetl/e2e/pull/32) merged** (e2e@5da36ea, closes [e2e#31](https://github.com/noetl/e2e/issues/31)).  Two artefacts:
+  - `fixtures/playbooks/fanout_reduce/fanout_reduce_phase6.yaml` — copy of the Python reference fixture (`start → branch_a/branch_b → reduce_customer → end`) with a header comment documenting the orchestrator contract being exercised.
+  - `scripts/kind_validate_fanout_reduce.sh` — modeled after `kind_validate_container_callback.sh`.  Three assertions on the resulting event log: (1) final execution status `COMPLETED`, (2) exactly one `step.enter` for `reduce_customer` (barrier prevented double-dispatch), (3) `reduce_customer.command.completed` arrives AFTER both branches' `command.completed` (orchestrator waited for both upstreams).
+
+### Pointer bumps (this session)
+
+- `repos/e2e` → `5da36ea`.
+
+### Phase D R4 status
+
+| Slice | PR | Status |
+| :-- | :-- | :-- |
+| 1 — fan-in / reduce barrier | [server#143](https://github.com/noetl/server/pull/143) v2.49.0 | ✅ MERGED |
+| 2 — apply_event step.skipped | [server#145](https://github.com/noetl/server/pull/145) v2.50.0 | ✅ MERGED |
+| 3 — fanout_reduce kind-val rig | [e2e#32](https://github.com/noetl/e2e/pull/32) | ✅ MERGED |
+| 4 — context-merging | (TBD) | ⏳ Deferred — playbook templates can read `{{ <upstream>.<field> }}` individually today; not opening until the kind-val actually surfaces a need |
+
+### Next housekeeping
+
+- Build a fresh noetl-server image carrying v2.50.0 + load into
+  kind.  Then run `e2e/scripts/kind_validate_fanout_reduce.sh`
+  to capture the green-state evidence for Phase D R4.
+
+### Pointers
+
+- noetl/e2e#31 (closed via e2e#32 merge).
+- noetl/ai-meta#49 Phase D R4 (slices 1-3 shipped; kind-val
+  run-on-kind is the next housekeeping step).
+
+---
+
 ## 2026-06-07 (server#145 merged — Phase D R4 slice 2 closes the barrier follow-up, v2.50.0)
 
 **Agent:** Claude · **Repos touched:** `noetl/server` (PR merged), `noetl/ai-meta` (pointer bump), `noetl/ai-meta.wiki`
