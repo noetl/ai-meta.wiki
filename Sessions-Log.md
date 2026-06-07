@@ -14,6 +14,86 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-07 (Secrets Wallet #61 Phase 7c.3 — resolver-side stampede mutex + background re-resolve, landed v2.44.0)
+
+**Agent:** Claude · **Repos touched:** `noetl/server` (PR), `noetl/ai-meta.wiki`
+
+**Headline.** Phase 7c.3 wires the Phase-7c decision primitive +
+the Phase-7c.2 cache-side companion into the resolver's cache-hit
+path.  When `CredentialService::try_resolve_keychain` hits a
+fresh-but-aging row, the cached value returns IMMEDIATELY (worker
+fetches stay on the fast path) and a background `tokio::spawn`
+re-resolves via the Phase-3b SecretProvider + updates the cache via
+`KeychainService::set`.  The Phase 7c series (primitive + cache
+companion + resolver wire-up) is now wire-complete.
+
+### What landed
+
+- **Phase 7c.3 — resolver-side stampede mutex + background re-resolve**
+  ([server#136](https://github.com/noetl/server/pull/136), closed
+  [server#135](https://github.com/noetl/server/issues/135); v2.44.0):
+  - **Stampede collapse** — new `src/services/keychain_refresh.rs`
+    `RefreshInflight` wraps
+    `Arc<tokio::sync::Mutex<HashSet<(i64, String)>>>` with
+    `try_claim` (atomic insert returning whether the slot was free)
+    + `release`.  The struct is `Clone` (cheap `Arc` clone) so every
+    `CredentialService` instance derived from the same root shares
+    the same inflight set.  N workers crossing the refresh
+    threshold for the same `(catalog_id, alias)` collapse to one
+    provider call; concurrent callers piggy-back via
+    `noetl_secret_refresh_total{outcome="stampede_collapsed"}`.
+  - **Refactor** — extracted the cache-miss provider resolution
+    (catalog → playbook → provider → cache write) into a separate
+    `resolve_via_provider` method.  Both the cache-miss inline path
+    AND the background-refresh task call it — identical code path,
+    no behavior drift between cold-miss and proactive-refresh.
+  - **Background-task lifecycle** — cache hit → `maybe_spawn_refresh`
+    → `should_refresh` check (single indexed cache read; awaited) →
+    `try_claim` → `tokio::spawn` with cloned service state →
+    background: `resolve_via_provider` → record outcome metric
+    (`succeeded | failed`) + duration histogram → release slot.  On
+    stampede: bump `stampede_collapsed` + return.
+  - **Failure modes handled** — `should_refresh` read errors → log
+    + skip (cached value already went out, never fail the credential
+    lookup); provider failure in background → log + bump
+    `outcome="failed"` + release slot; stampede → bump
+    `outcome="stampede_collapsed"`.
+  - **Six new unit tests** in `services::keychain_refresh::tests`:
+    single-claim succeeds; second-claim for same key returns false
+    (stampede signal); release allows re-claim; distinct keys don't
+    collide; release is idempotent; clone shares inner state
+    (load-bearing: verifies the stampede-collapse invariant works
+    across `CredentialService` clones).  Lib **441/0** passing.
+
+### Status
+
+Secrets Wallet umbrella
+[noetl/ai-meta#61](https://github.com/noetl/ai-meta/issues/61): all
+named phases (1–7) plus Phase 7c.3 resolver wire-up are now
+**wire-complete on the platform side**.  The only remaining work is
+the three cloud-specific dynamic-secret providers — each its own
+sub-issue:
+
+- [server#132](https://github.com/noetl/server/issues/132) — Phase
+  6d.1 AWS STS `AssumeRoleWithWebIdentity`.
+- [server#133](https://github.com/noetl/server/issues/133) — Phase
+  6d.2 GCP `iamcredentials.generateAccessToken`.
+- [server#134](https://github.com/noetl/server/issues/134) — Phase
+  6d.3 Azure AAD client-credentials.
+
+Each provider implementation needs the target cloud reachable for
+integration testing, so they're best scoped as discrete future
+rounds that pull the actual cloud credentials when picked up.
+
+### Pointer bumps + wiki sweep
+
+- Bump `repos/server` to v2.44.0 (commit `1851f68`).
+- ai-meta wiki: Home (`Last refreshed`, ecosystem-map server cell),
+  Sessions-Log (this entry), Releases (v2.44.0),
+  Umbrella-Secrets-Wallet (latest landings).
+
+---
+
 ## 2026-06-07 (Secrets Wallet #61 — 7a.2 + 7b.2 + 7c.2 follow-up rounds landed; v2.42.0 + v2.43.0)
 
 **Agent:** Claude · **Repos touched:** `noetl/server` (3 PRs), `noetl/server.wiki`, `noetl/ai-meta.wiki`

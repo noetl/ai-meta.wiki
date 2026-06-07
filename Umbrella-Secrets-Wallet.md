@@ -2,7 +2,26 @@
 
 **Status:** **All named phases (1–7) complete + kind-validated through Phase 5.**  Phases 6d/6e/7a/7b/7c shipped as lib-level primitives + matching `.2` follow-up rounds that wire the operator-facing endpoints + DB plumbing.
 
-**Latest landings (2026-06-07, server v2.42.0 → v2.43.0):**
+**Latest landings (2026-06-07, server v2.42.0 → v2.44.0):**
+
+- **7c.3 — resolver-side stampede mutex + background re-resolve**
+  ([server#136](https://github.com/noetl/server/pull/136),
+  closed [server#135](https://github.com/noetl/server/issues/135);
+  v2.44.0): wires the Phase-7c decision primitive + the Phase-7c.2
+  cache-side companion into the resolver's cache-hit path.  Cached
+  value returns IMMEDIATELY to the caller (worker fetches stay on
+  the fast path); a background `tokio::spawn` re-resolves via the
+  Phase-3b SecretProvider + updates the cache.  Stampede collapse
+  via new `src/services/keychain_refresh.rs` `RefreshInflight` —
+  N workers crossing the refresh threshold for the same
+  `(catalog_id, alias)` collapse to one provider call; concurrent
+  callers piggy-back via
+  `noetl_secret_refresh_total{outcome="stampede_collapsed"}`.
+  Refactor: extracted `resolve_via_provider` from
+  `try_resolve_keychain` so cache-miss inline + background refresh
+  share identical code (no behavior drift).  **Phase 7c series is
+  now wire-complete** (7c primitive + 7c.2 cache companion + 7c.3
+  resolver integration).
 
 - **7a.2 — KEK rotation endpoint + key-status + DB scans**
   ([server#127](https://github.com/noetl/server/pull/127),
@@ -34,11 +53,9 @@
   return.  Resolver-side wire-up (stampede mutex + background
   re-resolve) deferred to **Phase 7c.3**.
 
-**Remaining work** lives in discrete follow-up sub-issues:
+**Remaining work** is the three cloud-specific dynamic-secret
+providers — each its own sub-issue:
 
-- **Phase 7c.3** — per-`(catalog_id, alias)` `tokio::sync::Mutex`
-  stampede collapse + `tokio::spawn` background re-resolve +
-  `KeychainService::set` write.
 - **Phase 6d.1** — AWS STS `AssumeRoleWithWebIdentity`
   dynamic-secret provider
   ([server#132](https://github.com/noetl/server/issues/132)).
@@ -48,6 +65,11 @@
 - **Phase 6d.3** — Azure AAD client-credentials dynamic-secret
   provider
   ([server#134](https://github.com/noetl/server/issues/134)).
+
+Each provider implementation needs the target cloud reachable for
+integration testing, so they're best scoped as discrete future
+rounds that pull the actual cloud credentials when picked up.  The
+platform-side wallet is otherwise complete.
 
 
 1 envelope encryption (v2.21.0) · 2 GCP Cloud KMS for the KEK (v2.22.0) · 3
