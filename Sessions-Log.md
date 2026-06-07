@@ -14,6 +14,102 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-07 (server#153 merged — Phase D R5 R3: loops + business_objects projections, v2.53.0, kind-val GREEN)
+
+**Agent:** Claude · **Repos touched:** noetl/server (PR merged + image build + kind reload + kind-val), `noetl/ai-meta`, `noetl/ai-meta.wiki`
+
+**Headline.** Phase D R5 third slice ships.  The replay fold
+now populates `loops` + `business_objects` projections — the
+last two per-projection slots.  All five map fields (`stages` /
+`frames` / `commands` / `loops` / `business_objects`) are now
+typed `BTreeMap`s with deterministic key ordering, ready for
+R4's typed `Checksum` + `projection_checksums` bundle.
+
+### What landed
+
+- **[noetl/server#153](https://github.com/noetl/server/pull/153) merged** (server@3174c75, **v2.53.0**, Refs [server#148](https://github.com/noetl/server/issues/148)).  Extends the R5 R2 fold:
+  - **Two new typed state structs**: `ReplayLoopState` (`loop_id` + `step_name` + `total` + `done` + `failed` + `completed` + `last_event_id`) and `ReplayBusinessObjectState` (`object_key` + `object_type` + `object_id` + `status` + `version` + `event_count` + `first_event_id` + `last_event_id` + `deleted_event_id` + `last_event_type` + `attributes`).  `payload_refs` deliberately deferred to R6 (the payload-resolver round).
+  - **`ReplayState.loops` + `ReplayState.business_objects`** flip from `serde_json::Map` placeholders to `BTreeMap<String, Replay{Loop,BusinessObject}State>` for deterministic key ordering.
+  - **Two new ID extractors**: `extract_loop_id` mirrors Python's `_loop_id` (reads `meta.loop_id`, then `meta.loop_event_id`, then `meta.__loop_epoch_id`); `extract_business_object_identity` mirrors Python's `_business_object_identity` (reads `meta.business_object.{object_type|type}` / `{object_id|id}` first, then flat `meta.business_object_{type,id}` / `meta.object_{type,id}`, then parses `aggregate_type=business_object` + `aggregate_id=business_object/<type>/<id>` as fallback).
+  - **`business_object_status` helper** mirrors Python's `_business_object_status`: explicit non-empty event-row `status` wins; else suffix-match the event type (`.deleted`/`.removed` → `DELETED`, `.created`/`.updated`/`.upserted` → `ACTIVE`); else returns `None` (caller leaves existing status unchanged).
+  - **Two new populate functions**: `populate_loop` increments `done` on `command.completed`/`loop.shard.done`, `failed` on `command.failed`/`loop.shard.failed`, flips `completed=true` on `loop.done`/`loop.fanin.completed`; `populate_business_object` updates `last_event_id` + `last_event_type` always, bumps `event_count`, recomputes `version` (`meta.business_object.version` || `meta.business_object_version` || `event_count`), updates status via the helper above (DELETED also sets `deleted_event_id`), and applies attribute updates (`meta.business_object.state` REPLACES, `meta.business_object.patch`/`attributes` PATCHES).
+- 13 new unit tests covering ID extraction precedence, loop counter aggregation, business-object lifecycle through three stages (created → updated → deleted), status fallbacks, version sources, no-signal skip path.  Server lib **532/0/0** (was 518/0/0).
+- Cleanup follow-up (server@a235b60): R3 doc comments dropped the "canonical" qualifier per writing-style banned-word rule + user direction.
+
+### R4 design refinement (captured during this session)
+
+Per user direction: Round 4 ships the `checksum` +
+`projection_checksums` fields with a **typed shape**, NOT
+Python's flat `checksum_algorithm` + `checksum` pair.  Reasons:
+the hash function is the **type** of the checksum (not a
+sibling field), and future checksum types (BLAKE3, SHA-512,
+…) slot in via the enum without a wire-format break.
+
+Proposed Rust types (final names land in the R4 PR):
+
+```rust
+pub enum ChecksumType { Sha256, /* future: Blake3, Sha512, ... */ }
+pub struct Checksum { type: ChecksumType, value: String /* hex */ }
+// in ReplayState:
+pub checksum: Option<Checksum>,
+pub projection_checksums: BTreeMap<String, Checksum>,
+```
+
+Underlying hash stays SHA-256 (same algorithm Python's
+`_canonical_checksum` uses).  Parity test in R7 asserts
+byte-for-byte hex-value equality.  See [server#148
+comment](https://github.com/noetl/server/issues/148#issuecomment-4643219314)
+for the full design.
+
+### Kind validation evidence
+
+Built noetl-server-rust:v2.53.0 → loaded into kind → rolled
+deployment.  Re-probe of the prior fanout_reduce execution
+(322023958058635264, the R5 R1/R2 reference run):
+
+| Field | R2 (v2.52.0) | R3 (v2.53.0) |
+| :-- | :-- | :-- |
+| `event_count` | 25 | 25 |
+| `last_event_type` | `playbook.completed` | `playbook.completed` |
+| `execution.status` | `COMPLETED` | `COMPLETED` |
+| `commands` (map size) | 4 | 4 |
+| `stages` / `frames` | 0 / 0 | 0 / 0 |
+| `loops` | (R2: untyped Map) | **0** (typed BTreeMap) |
+| `business_objects` | (R2: untyped Map) | **0** (typed BTreeMap) |
+
+The `loops` + `business_objects` maps remain empty for this
+fixture — the v10 control-flow shape of fanout_reduce doesn't
+emit `loop.*` events or business-object metadata.  R3's fold
+correctness for those projections is verified through the
+unit-test layer (`fold_populates_loop_with_counters_and_completion`,
+`fold_populates_business_object_through_lifecycle`).  The wire
+contract change — typed `BTreeMap` instead of `serde_json::Map`
+— is the load-bearing shift, ready for R4's `projection_checksums`
+to hash over.
+
+### Pointer bumps (this session)
+
+- `repos/server` → `3174c75` (v2.53.0).
+
+### Phase D R5 status
+
+| Round | Topic | Status |
+| :-- | :-- | :-- |
+| R1 | Endpoint scaffold + `execution` projection | ✅ MERGED (v2.51.0) |
+| R2 | `stages` + `frames` + `commands` projections | ✅ MERGED + kind-val GREEN (v2.52.0) |
+| R3 | `loops` + `business_objects` projections | ✅ MERGED + kind-val GREEN (v2.53.0) |
+| R4 | typed `Checksum` + `projection_checksums` | ⏳ next — design captured on [server#148](https://github.com/noetl/server/issues/148#issuecomment-4643219314) |
+| R5 | Snapshot seeds + `base_state` | — |
+| R6 | Payload resolver | — |
+| R7 | Cross-server parity harness against Python | — |
+
+### Pointers
+
+- noetl/server#148 (umbrella sub-issue; stays open across all 7 rounds).
+- noetl/ai-meta#49 Phase D R5.
+
+---
+
 ## 2026-06-07 (server#152 merged — Phase D R5 R2: stages + frames + commands projections, v2.52.0, kind-val GREEN)
 
 **Agent:** Claude · **Repos touched:** noetl/server (PR merged + image build + kind reload + kind-val), `noetl/ai-meta`, `noetl/ai-meta.wiki`
