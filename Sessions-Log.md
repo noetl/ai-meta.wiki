@@ -14,6 +14,59 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-07 (server#149 merged — Phase D R5 R1: Replay endpoint scaffold + execution projection, v2.51.0)
+
+**Agent:** Claude · **Repos touched:** noetl/server (PR merged + sub-issue opened), `noetl/ai-meta`, `noetl/ai-meta.wiki`
+
+**Headline.** Opens Phase D R5 — the Replay engine port (Python's
+`noetl/server/api/replay/service.py` ~1236 LoC → Rust).  Round 1
+ships the endpoint scaffold + the minimal `execution` projection
+on top of the Phase D R4 foundation; subsequent rounds extend
+the fold incrementally without touching the surface again.
+
+### What landed
+
+- **noetl/server sub-issue [server#148](https://github.com/noetl/server/issues/148)** documenting the 7-round decomposition (R1 scaffold + execution / R2 stages+frames+commands / R3 loops+business_objects / R4 canonical checksum / R5 snapshot seeds / R6 payload resolver / R7 cross-server parity harness).
+- **[noetl/server#149](https://github.com/noetl/server/pull/149) merged** (server@f77dead, **v2.51.0**).  New `GET /api/replay/state` route mirroring Python's `endpoint.py` byte-for-byte (query params + defaults + projection enum + mutually-exclusive cutoffs returning 400).  New `services::replay` module: `ReplayService`, `ReplayCutoff`, `ReplayProjection`, `ReplayState`, `ReplayExecutionState`, pure deterministic `fold_replay_state`.  Round 1 only fills the `execution` projection (`status` + `last_node_name`) using the same terminal-event short-circuit pattern Phase D R4 landed in the orchestrator + status endpoint.  9 new unit tests (8 service + 1 handler).  Server lib **508/0/0** (was 499/0/0).
+
+### Pointer bumps (this session)
+
+- `repos/server` → `f77dead` (v2.51.0).
+
+### Wire contract
+
+```
+GET /api/replay/state?execution_id=<i64>[&tenant_id=...][&organization_id=...]
+                     [&as_of_event_id=N | &as_of_position=N | &as_of_time=<rfc3339>]
+                     [&projection=execution|stage|frame|command|business_object|loop|all]
+                     [&limit=N] [&resolve_payloads=bool]
+```
+
+Returns `{tenant_id, organization_id, execution_id, projection,
+event_count, last_event_id, last_event_type, execution:{status,
+last_node_name}, stages:{}, frames:{}, commands:{},
+business_objects:{}, loops:{}}` — the map fields stay empty in
+R1 and populate in R2/R3.
+
+### Phase D R5 status
+
+| Round | Topic | Status |
+| :-- | :-- | :-- |
+| R1 | Endpoint scaffold + `execution` projection | ✅ MERGED (v2.51.0) |
+| R2 | `stages` + `frames` + `commands` projections | ⏳ next |
+| R3 | `loops` + `business_objects` projections | — |
+| R4 | canonical checksum + projection_checksums | — |
+| R5 | Snapshot seeds + base_state | — |
+| R6 | Payload resolver | — |
+| R7 | Cross-server parity harness against Python | — |
+
+### Pointers
+
+- noetl/server#148 (umbrella sub-issue; stays open across all 7 rounds).
+- noetl/ai-meta#49 Phase D R5 (the orchestrator + read-side status both already green; Replay is the natural next big piece).
+
+---
+
 ## 2026-06-07 (server#147 merged — status query bug fixed + kind-validated, v2.50.1)
 
 **Agent:** Claude · **Repos touched:** noetl/server (PR merged), noetl-server-rust image build + kind reload, `noetl/ai-meta`, `noetl/ai-meta.wiki`
