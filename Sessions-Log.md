@@ -14,6 +14,78 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-08 (#67 diagnosed + fix PR opened on noetl/server)
+
+**Agent:** Claude · **Repos touched:** noetl/server (PR #159 open), `noetl/ai-meta`, `noetl/ai-meta.wiki`
+
+**Headline.** Diagnosed + fixed the orchestrator deadlock filed
+as [noetl/ai-meta#67](https://github.com/noetl/ai-meta/issues/67) earlier today.  PR
+[#159](https://github.com/noetl/server/pull/159) OPEN.
+
+### Diagnosis
+
+Instrumented `engine/orchestrator.rs::process_in_progress` with
+debug `eprintln!`s and stepped through the unit-test reproducer.
+Found:
+
+- The Jinja template renderer (Chainable undefined) handles
+  `{{ A if A else B.x }}` correctly when B is undefined —
+  short-circuits to `A.x` via Jinja2 semantics; the renderer was
+  a red herring.
+- The actual deadlock: `build_incoming_arcs` (the static planner)
+  declared `summarize` as having **2 upstreams**
+  (`process_high` + `process_low`) because both step's `next.arcs`
+  pointed to it.  Under `mode: exclusive` only `process_high`
+  fired; `process_low` stayed Pending forever; the R4 fan-in
+  barrier (server#142) never resolved — orchestrator silently
+  produced `new_commands=0 new_events=0 should_complete=false`.
+
+### Fix (3-part) — noetl/server PR #159
+
+1. **`evaluator::evaluate_next_transitions`**: stop `break`-ing
+   out of the arcs loop on the first exclusive-mode match.
+   Surface every remaining sibling (and any arc whose `when`
+   evaluated false in inclusive mode) as
+   `EvaluationResult { matched: false, next_step: Some(name) }`
+   via a new helper `not_matched_with_target`.
+2. **`orchestrator::process_in_progress`**: refactor into two
+   ordered passes:
+   - **Pass 1 (new):** emit `step.skipped` for every unmatched
+     arc target across ALL completed steps BEFORE any barrier
+     check runs.  Pre-pass design eliminates HashMap-iteration-
+     order non-determinism.
+   - **Pass 2 (existing):** dispatch matched arc targets.  The
+     R4 fan-in barrier now also consults the in-pass
+     `step.skipped` set — so a downstream merge target dispatches
+     in the SAME orchestrator pass as the siblings' skips (no
+     two-trigger gymnastics required).
+3. **Unit tests** added: `test_67_exclusive_routing_emits_step_skipped_for_unmatched_siblings`
+   (orchestrator layer — pins the comprehensive_test shape) +
+   `test_jinja_conditional_short_circuits_on_undefined_else_branch`
+   (template layer — regression guard for Chainable semantics).
+
+### Build evidence
+
+- `cargo test --lib -- --test-threads=1` → **568/0/0** (was 566, +2 new).
+- `cargo build --release --bin noetl-control-plane` → clean.
+
+### What's left
+
+- Await PR #159 review / merge.
+- After merge: build noetl-server image, kind reload, re-run
+  `e2e/fixtures/playbooks/comprehensive_test.yaml` and verify
+  the execution reaches `playbook.completed` (was hanging at
+  `process_high.command.completed`).
+- Bump server pointer in ai-meta + close #67.
+
+### Pointers
+
+- ai-task: [noetl/ai-meta#67](https://github.com/noetl/ai-meta/issues/67) (In progress on board 3).
+- Server PR: [noetl/server#159](https://github.com/noetl/server/pull/159).
+- Files touched: `repos/server/src/engine/evaluator.rs`, `repos/server/src/engine/orchestrator.rs`, `repos/server/src/template/jinja.rs` (374 insertions, 10 deletions).
+
+---
+
 ## 2026-06-08 (#49 regression-rig sweep — 7 fixtures swept; 1 real bug filed as #67)
 
 **Agent:** Claude · **Repos touched:** `noetl/ai-meta` (issue #67), `noetl/ai-meta.wiki`
