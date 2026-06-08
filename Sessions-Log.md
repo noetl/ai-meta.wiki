@@ -47,13 +47,39 @@ fix in `WorkflowState::build_context` + two new unit tests.
   auto-closed the umbrella; board 3 status auto-moved to **Done**.
 - Server pointer in ai-meta bumped: `395f8cf` → `9526b26`.
 
-### What's left
+### Kind re-validation — GREEN
 
-- Kind re-validation of the `tests/k65/python_file_loader` fixture
-  from the previous session's #65 kind-val (build noetl-server
-  image, kind reload, re-run, verify the `verify` step's
-  `{{ run_from_file.data }}` assertion passes) — pure smoke /
-  sanity check; the unit-test reproducer already pins the fix.
+- Built `localhost/noetl-server-rust:v2.57.1` via podman; loaded
+  into kind via `podman cp` + `ctr -n=k8s.io images import`;
+  rolled `noetl-server-rust` deployment (uptime 25s, version
+  reports 2.57.1).
+- Registered `tests/k66/python_file_loader_v2` and executed
+  (execution `322179661486362624`).  Playbook reaches
+  `playbook.completed` in ~4s; `verify_data_accessor` step's
+  output:
+
+  ```json
+  {
+    "all_pass": true,
+    "checks": {
+      "flat_status_ok": true,
+      "flat_total_ok": true,
+      "wrapped_status_ok": true,
+      "wrapped_total_ok": true,
+      "wrapped_script_source_ok": true,
+      "flat_vs_wrapped_status_match": true,
+      "flat_vs_wrapped_total_match": true
+    },
+    "flat_status": "success", "wrapped_status": "success",
+    "flat_total": 3, "wrapped_total": 3,
+    "wrapped_script_source": "file"
+  }
+  ```
+
+  Both `{{ run_from_file.<field> }}` (existing flat path) AND
+  `{{ run_from_file.data.<field> }}` (new wrapped #66 path)
+  resolve to the same upstream user_data.  **#66 fix verified
+  end-to-end on the live Rust orchestrator.**
 
 ### Pointers
 
