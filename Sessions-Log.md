@@ -14,6 +14,41 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-08 (#69 closes — call.done embeds _ref on durable-success branch, worker v5.15.0; #70 filed as server-side gap)
+
+**Agent:** Claude · **Repos touched:** noetl/worker (PR #63 merged, v5.15.0 released), `noetl/ai-meta`, `noetl/ai-meta.wiki`
+
+**Headline.** Worker-side fix for [noetl/ai-meta#69](https://github.com/noetl/ai-meta/issues/69) shipped (worker v5.15.0); kind re-val surfaced a downstream server-side gap filed as [noetl/ai-meta#70](https://github.com/noetl/ai-meta/issues/70).
+
+### What landed
+
+- **noetl-worker v5.15.0** ([noetl/worker#63](https://github.com/noetl/worker/pull/63); **closes [noetl/ai-meta#69](https://github.com/noetl/ai-meta/issues/69)**) — single-commit MINOR bump (`feat:` prefix).  When an over-budget result's durable PUT succeeds, `build_call_done_result` now emits `{status, context: { data: { _ref: <noetl://...> } }, reference: {...}}` — the inline `context.data._ref` block sits next to the existing `reference` block so the orchestrator's `extract_user_data` finds it under the v10 nested-envelope path.  Downstream `{{ step._ref }}` resolves to the URI string; consuming `artifact` / `result_fetch` tools dispatch the URI-based fetch.  4 existing tests updated; lib 126/0/0; release build clean.
+
+### Kind re-validation
+
+- Built `localhost/noetl-worker-rust:v5.15.0-feat69` via podman, loaded into kind, rolled the deployment.  Pod `noetl-worker-rust-7547f66555-t2p8q` running v5.15.0.
+- Re-ran `e2e/fixtures/playbooks/test_output_select.yaml` (kind exec `322223448124297216`) + `e2e/fixtures/playbooks/test_storage_tiers.yaml` (kind exec `322223449223204864`).
+- Both fixtures still fail at the artifact step with `invalid type: null, expected a string` — **but the failure shape is different**: the over-budget call.done now lands on the **degraded shm-only branch** (`reference.kind: arrow_ipc`) instead of the **durable-success branch** (which would be `kind: result_ref`).
+
+### Surfaced finding
+
+Worker logs reveal the root cause:
+
+```
+Durable result-store PUT failed; falling back to shared-memory cache only.
+error=put_result failed: HTTP 404
+```
+
+The Rust noetl-server doesn't expose `PUT /api/result/<execution_id>` — confirmed via `grep 'api/result' repos/server/src/main.rs` returning no matches.  Worker has been calling this endpoint for the entire Phase D+E+F lifetime (R-2.2 PR-B), but the Python-server route was never ported.
+
+Filed as [noetl/ai-meta#70](https://github.com/noetl/ai-meta/issues/70) (server-side parity gap).  Once that lands, the worker's #69 embedding works end-to-end.
+
+### Pointers bumped
+
+- repos/worker: \`ca1daf4\` (post-worker#62 merge) → \`401bafc\` (v5.15.0 release commit)
+
+---
+
 ## 2026-06-08 (#68 closes — artifact tool args alias, v2.23.1 + worker dep bump; #69 filed as downstream gap)
 
 **Agent:** Claude · **Repos touched:** noetl/tools (PR #40 merged, v2.23.1 released), noetl/worker (PR #62 merged, lockfile bump), `noetl/ai-meta`, `noetl/ai-meta.wiki`
