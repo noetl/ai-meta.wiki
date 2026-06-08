@@ -14,6 +14,45 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-08 (#72 closes — noetl-server v2.61.1 ships honest in-flight check in get_status via Codex handoff)
+
+**Agent:** Claude (dispatcher) + Codex (executor) · **Repos touched:** `noetl/server` (PR #165 MERGED, v2.61.1 released), `noetl/ai-meta`
+
+**Headline.** **#72 closes** — sixth Codex handoff of the day fixes three compounding bugs in `ExecutionService::get_status` that caused `/api/executions/{id}/status` to return `COMPLETED` while iterator commands were still in-flight.  Kind re-val on `playbook_composition.yaml` confirms the endpoint now correctly reports `RUNNING` with `running_steps: 3` while the 4 `process_users` iterations are pending (was: `COMPLETED, running_steps: 0` pre-fix).
+
+### What landed
+
+- **noetl-server v2.61.1** ([noetl/server#165](https://github.com/noetl/server/pull/165); **closes [noetl/ai-meta#72](https://github.com/noetl/ai-meta/issues/72)**):
+  - **Fix 1:** `running_steps` SQL filter changed from `status='RUNNING'` to `event_type IN ('command.claimed', 'command.started') AND status IN ('RUNNING', 'STARTED')`.  Workers emit `command.started` with `status='STARTED'`, so the old filter returned 0 even when N commands were mid-execution.
+  - **Fix 2:** New `in_flight_commands` SQL query counts non-terminal rows in `noetl.command` using `pool_for(execution_id)` for sharding consistency.
+  - **Fix 3:** COMPLETED branch now requires both `stats.1 == stats.0 && stats.0 > 0 && in_flight_commands.0 == 0`.  Either signal alone trips prematurely (event-log signal when iterator steps fire one `step.enter` for N commands; command-table when projection lags).  Requiring both is honest.
+  - 1 file touched (`src/services/execution.rs`); 160 lines added / 8 removed.
+  - 4 new unit tests; lib **598 passed / 0 failed** (was 594/0); release build + clippy clean.
+  - Authored on a Codex handoff at `handoffs/active/2026-06-08-server-status-endpoint-fix/`.
+  - PATCH bump (commit prefix `fix:`).
+
+### Kind-val GREEN at the status-endpoint layer
+
+Built `localhost/noetl-server-rust:v2.61.1` via podman, loaded into kind, rolled deploy.  Re-ran `tests/playbook_composition/playbook_composition.yaml` (kind exec `322392447093051392`):
+
+| Snapshot | status | running_steps | total_steps | completed_steps |
+| :-- | :-- | :-- | :-- | :-- |
+| t+2s | RUNNING | 3 | 2 | 2 |
+| t+8s | RUNNING | 3 | 2 | 2 |
+| t+30s | RUNNING | 3 | 2 | 2 |
+
+Pre-fix would have returned `COMPLETED, running_steps: 0` at t+2s already.  Cancelled the stuck execution after verifying the fix.
+
+### Underlying worker stall — separate concern, out-of-scope here
+
+The 4 `process_users` commands still never reach `command.completed` — the `task_sequence` → `tool: kind: playbook` dispatch path stalls.  That's the original cause of the kind exec hanging; this PR only fixed the *status endpoint's lying*.  Filing as a separate follow-up issue.
+
+### Pointers bumped
+
+- `repos/server`: `c01d3ce` (v2.61.0) → `12eb2b8` (v2.61.1).
+
+---
+
 ## 2026-06-08 (#74 closes — noetl-server v2.61.0 exposes `ctx`/`workload` namespace shim via Codex handoff; test_args_passing fully green; #73→#74 chain complete)
 
 **Agent:** Claude (dispatcher) + Codex (executor) · **Repos touched:** `noetl/server` (PR #164 MERGED, v2.61.0 released), `noetl/ai-meta`
