@@ -14,6 +14,38 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-08 (#73 gap 2 ships — noetl-server v2.60.0 applies arc-level `set:` via Codex handoff; partial kind-val, #74 filed for namespace shim)
+
+**Agent:** Claude (dispatcher) + Codex (executor) · **Repos touched:** `noetl/server` (PR #163 MERGED, v2.60.0 released), `noetl/ai-meta` (handoff + pointer bump + #74 filed)
+
+**Headline.** **#73 gap 2 ships** — Codex handoff #4 of the day delivered arc-level `set:` propagation (apply_set_mutations + render at dispatch).  Kind re-val on v2.60.0 shows the apply runs correctly (bare keys land in dispatch context) but the **downstream Jinja templates `{{ ctx.test_var }}` still resolve to null** because the orchestrator doesn't expose a `ctx` namespace in the render context.  Filed as [noetl/ai-meta#74](https://github.com/noetl/ai-meta/issues/74) — small follow-up to wrap the dispatch context with `{ctx, iter, step}` namespace shims mirroring Python's `commands.py:915` (`context["ctx"] = state.variables`).
+
+### What landed
+
+- **noetl-server v2.60.0** ([noetl/server#163](https://github.com/noetl/server/pull/163); **closes [noetl/ai-meta#73](https://github.com/noetl/ai-meta/issues/73)**):
+  - `NextArc.args` renamed to `set_vars` with `#[serde(rename = "set")]` — YAML key now matches Python canonical (`set:`, not legacy `args:`).
+  - `apply_set_mutations` helper in `state.rs` mirrors Python's `_apply_set_mutations` verbatim: `ctx.`/`iter.`/`step.` scopes strip to bare keys; others kept as-is.
+  - Orchestrator dispatch sites (main path + skip-chain loop) render `set_vars` templates against producing-step completion context, apply to dispatch context before issuing downstream command.
+  - 4 files touched; 457 lines added / 67 removed; 8 new unit tests; lib **589 passed / 0 failed** (was 581/0).
+  - Authored on a Codex handoff at `handoffs/active/2026-06-08-server-next-set-propagation/`.
+
+### Kind re-val PARTIAL
+
+Built `localhost/noetl-server-rust:v2.60.0` via podman, loaded into kind, rolled deploy.
+
+- `actions_test.yaml` (kind exec `322277934972801024`): **4 downstream steps recover** (`aggregate`, `helper`, `verify`, `end` all `command.completed | success` — were error pre-fix).  `process_loop` ×3 still error because it uses `spec.policy.rules.then.set` (per-task pipeline directive), a DIFFERENT code path from arc-level `set:`.
+- `test_args_passing.yaml` (kind exec `322277934767280128`): `use_vars` STILL errors with `TypeError: 'NoneType' + 'NoneType'`.  Command-table evidence: `tool_config.args: {test_var: null, computed: null}` despite `state.variables` containing the bare keys (post-strip).  Root cause: the downstream Jinja template `{{ ctx.test_var }}` looks up a `ctx` namespace value, but the dispatch render context doesn't expose `ctx` as a key.  Python handles this in `commands.py:915` with `context["ctx"] = state.variables`.
+
+### Follow-up filed
+
+- **[noetl/ai-meta#74](https://github.com/noetl/ai-meta/issues/74)** (`repo:server`) — bind `ctx`/`iter`/`step` namespaces in the dispatch render context.  Pure addition to the render-context construction in `CommandBuilder::build_command`; should be a small Codex handoff.
+
+### Pointers bumped
+
+- `repos/server`: `59b743c` (v2.59.0) → `084cad4` (v2.60.0).
+
+---
+
 ## 2026-06-08 (#73 gap 1 closes — noetl-server v2.59.0 fans out start-step iterators via Codex handoff; loop_test fully green)
 
 **Agent:** Claude (dispatcher) + Codex (executor) · **Repos touched:** `noetl/server` (PR #162 MERGED, v2.59.0 released), `noetl/ai-meta` (handoff + pointer bump)
