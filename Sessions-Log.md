@@ -14,6 +14,44 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-08 (#70 CLOSED — noetl-server v2.58.0 ships durable result-store endpoints via Codex handoff; kind-val GREEN)
+
+**Agent:** Claude (dispatcher) + Codex (executor) · **Repos touched:** `noetl/server` (PR #160 MERGED, v2.58.0 released), `noetl/ai-meta` (handoff + pointer bumps), `noetl/ai-meta.wiki`, `noetl/server.wiki`
+
+**Headline.** **#70 closes.**  Cross-agent handoff delivered the worker's missing wire counterpart: noetl-server now serves `PUT /api/result/<eid>` + `GET /api/result/resolve` (release commit `7dab231` = v2.58.0).  Kind re-val of `tests/output_select_test` (kind exec `322232289352224768`) reaches `playbook.completed` with `test_result: "PASSED"` + `output_select_worked: true` — the cascade that the prior session diagnosed (worker 404 → shm-only branch → null `_ref` → artifact tool fails) is fully unblocked.
+
+### What landed
+
+- **noetl-server v2.58.0** ([noetl/server#160](https://github.com/noetl/server/pull/160); **closes [noetl/ai-meta#70](https://github.com/noetl/ai-meta/issues/70)**) — 4 new files + 4 modified across `repos/server`:
+  - `src/db/queries/result_store.rs` (startup DDL `CREATE TABLE IF NOT EXISTS noetl.result_store` + `insert` + `get_by_ref`; mirrors `secret_audit` pattern).
+  - `src/services/result_store.rs` (`ResultStoreService::{put, resolve}`, `PutResultBody` / `ResultPutResponse` wire types matching worker `ControlPlaneClient::put_result` exactly, `parse_noetl_ref` URI parser, 10 unit tests).
+  - `src/handlers/result_store.rs` (axum handlers with `result_store.{put,resolve}` tracing spans + 4 new metrics).
+  - `src/metrics.rs` + module index files + `src/main.rs` (startup wiring + route registration).
+  - 578 lib tests pass (+10 new); release build clean.
+  - Wiki: noetl/server `deployment-specification.md` updated to list `/api/result/*` in the network surface (commit `0d25ef5`).
+
+### Kind-val GREEN end-to-end
+
+- Built `localhost/noetl-server-rust:v2.58.0` via podman (`podman --connection noetl-dev build`), loaded into kind (`kind load image-archive`), rolled deployment (`kubectl set image`; pod `noetl-server-rust-9d5c88779-wb2bp` Running; version reports `2.58.0`).
+- Smoke-PUT confirmed `200 OK` with the expected `noetl://execution/12345/result/smoke/<snowflake>` URI shape.
+- Re-ran `tests/output_select_test` (kind exec `322232289352224768`) — **COMPLETED** with the orchestrator's terminal `playbook.completed` event; `summary` step's call.done shows `output_select_worked: true, result_was_externalized: true, full_data_items_processed: 1000, test_result: "PASSED"`.
+- **Worker logs** confirm the SUCCESS branch (was unreachable pre-fix): `Tool result exceeds inline budget; staged in durable result store + shared-memory cache.  result_ref=noetl://execution/322232289352224768/result/start/322232292384706560 ... put_duration_seconds=0.014976658`.
+- **Negative check**: zero `put_result HTTP 404` lines for this execution in the worker log (was 1+ per over-budget step pre-fix).
+- **Server logs** confirm both endpoints actively serving: `result_store.put: stored ... bytes=256945 result_ref=...` + `result_store.resolve: found ... duration_seconds=0.007878078`.
+
+### Followups
+
+- **[noetl/server#161](https://github.com/noetl/server/issues/161)** — 14 pre-existing clippy errors in files unrelated to result_store will block the next PR's `-D warnings` CI gate (didn't block #160 because the merge config tolerates them).  Mechanical cleanup; one PR per file or batched.
+- **`output_select` per-field projection at worker call.done** — flagged as a follow-up in the prior session, but the kind-val showed `output_select_worked: true` end-to-end (verify step received `status`, `count`, `total_size` correctly via the artifact-tool lazy_load round-trip).  The worker comment at `command.rs:909` describing "future expansion" was overly pessimistic; no follow-up issue needed.
+- **Flight gRPC fast path** — worker logs show `Flight transport failed; falling back to HTTP` (port 8083 not wired in kind).  Out-of-scope here; HTTP fallback successful.
+
+### Pointers bumped
+
+- `repos/server`: `f7ae136` (v2.57.2) → `7dab231` (v2.58.0).
+- `repos/noetl-server-wiki`: `0ad86de` → `0d25ef5` (deployment-spec network-surface row).
+
+---
+
 ## 2026-06-08 (#70 result-store endpoints opened on noetl/server via Codex handoff; PR #160 awaiting CI + merge)
 
 **Agent:** Claude (dispatcher) + Codex (executor) · **Repos touched:** `noetl/server` (PR #160 opened), `noetl/ai-meta` (handoff thread + #70 comments + #161 clippy follow-up)
