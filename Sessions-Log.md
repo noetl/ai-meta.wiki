@@ -14,6 +14,46 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-08 (#70 result-store endpoints opened on noetl/server via Codex handoff; PR #160 awaiting CI + merge)
+
+**Agent:** Claude (dispatcher) + Codex (executor) · **Repos touched:** `noetl/server` (PR #160 opened), `noetl/ai-meta` (handoff thread + #70 comments + #161 clippy follow-up)
+
+**Headline.** First cross-agent handoff of the session — Claude scoped the work and authored the prompt, Codex executed Phases A+B unattended on the local feature branch, Claude opened the PR after user `ship it`. [noetl/server#160](https://github.com/noetl/server/pull/160) closes [noetl/ai-meta#70](https://github.com/noetl/ai-meta/issues/70) by porting `PUT /api/result/<eid>` + `GET /api/result/resolve` from Python.
+
+### Handoff trail
+
+- Thread: [`handoffs/active/2026-06-08-server-result-store-endpoint/`](https://github.com/noetl/ai-meta/tree/main/handoffs/active/2026-06-08-server-result-store-endpoint).
+- `round-01-prompt.md` authored by Claude (commit `742e981`); `round-01-result.md` written by Codex (commit `894f513`).
+- Codex's report: 4 new files + 4 modified across `repos/server`; 578 lib tests pass (+10 new); release build clean; Phase C correctly gated on the `ship it` wait phrase.
+
+### What landed on noetl/server
+
+- **PR [#160](https://github.com/noetl/server/pull/160)** (branch `feat/result-store-put-resolve-endpoints` at `0c0d13b`; **closes [noetl/ai-meta#70](https://github.com/noetl/ai-meta/issues/70)** when merged + pointer-bumped) —
+  - **New** `src/db/queries/result_store.rs` (startup DDL `CREATE TABLE IF NOT EXISTS noetl.result_store` + `insert` + `get_by_ref`).
+  - **New** `src/services/result_store.rs` (`ResultStoreService::{put, resolve}`, `PutResultBody` / `ResultPutResponse` wire types, `parse_noetl_ref` URI parser with 10 unit tests).
+  - **New** `src/handlers/result_store.rs` (axum handlers + tracing spans + 4 new metrics).
+  - **Modified** `metrics.rs` + the three module index files + `main.rs` (startup wiring + route registration).
+  - MVP scope explicit: cluster-wide pool not yet shard-aware; DELETE/list/GC/TTL/scoping/Arrow Flight gRPC fast path all deferred to follow-up rounds.
+
+### Kind validation evidence (pre-merge corroboration)
+
+- Ran `e2e/fixtures/playbooks/test_output_select.yaml` (kind exec `322228228976545792`) against the unpatched Rust server image. Worker logs confirm the exact failure mode `put_result failed: HTTP 404` → cascade through the shm-only branch → downstream `{{ start._ref }}` resolves null → artifact tool errors with `Invalid artifact config: invalid type: null, expected a string`. Same cascade as the original [noetl/ai-meta#70](https://github.com/noetl/ai-meta/issues/70) report. Posted as a corroboration comment on the issue.
+- Post-merge: rebuild noetl-server image, load into kind, re-run `test_output_select.yaml` + `test_storage_tiers.yaml`; expect both to advance past the artifact step (output_select per-field projection still pending — see follow-up note in [noetl/ai-meta#70](https://github.com/noetl/ai-meta/issues/70) comment).
+- Ran `e2e/fixtures/playbooks/iterator_save_test.yaml` (kind exec `322227920619704320`) — PASS. 3 rows inserted in `public.iterator_save_test`. Iterator + pipeline + `_prev` + `execution_id` substitution all clean.
+- Ran `e2e/fixtures/playbooks/test_args_passing.yaml` (kind exec `322228896269340672`) — PASS. `ctx.test_var` + `ctx.computed` propagate cleanly through the `next.set` block.
+
+### Surfaced follow-ups
+
+- **[noetl/server#161](https://github.com/noetl/server/issues/161)** — clippy cleanup. `cargo clippy --lib --tests --release -- -D warnings` currently exits 101 on `main` with 14 pre-existing errors in files unrelated to result_store. Will block PR #160's CI as-is.
+- **`output_select` per-field projection at worker call.done** — separate from #70. The worker comment at `command.rs:909` flags it as "future expansion when `output.output_select` plumbing lands at the server-side ToolSpec layer". To file when #70 merges + the worker can finally write the durable-success branch end-to-end.
+
+### Pointers
+
+- noetl/server PR #160 awaits merge → ai-meta pointer bump → wiki Releases.md row → `Closes noetl/ai-meta#70` fires.
+- Roadmap board (Project 3): [noetl/ai-meta#70](https://github.com/noetl/ai-meta/issues/70) moved Todo → In progress on PR open.
+
+---
+
 ## 2026-06-08 (#69 closes — call.done embeds _ref on durable-success branch, worker v5.15.0; #70 filed as server-side gap)
 
 **Agent:** Claude · **Repos touched:** noetl/worker (PR #63 merged, v5.15.0 released), `noetl/ai-meta`, `noetl/ai-meta.wiki`
