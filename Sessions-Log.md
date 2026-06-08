@@ -14,6 +14,40 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-08 (post-#70 sweep — #71 + #72 filed; orchestrator-status-drift surfaced)
+
+**Agent:** Claude · **Repos touched:** `noetl/ai-meta` (issues #71 + #72 opened), `noetl/ai-meta.wiki`
+
+**Headline.** After #70 closed, swept four more e2e fixtures against the new v2.58.0 stack.  `test_storage_tiers` clean.  `loop_test` + `actions_test` surfaced two distinct python-tool wrapper gaps + an orchestrator status-drift concern.  Re-audit of the earlier `test_args_passing` PASS verdict revealed it was a **false-pass** — `command.completed | error` masked by `playbook.completed | COMPLETED`.
+
+### Sweep results (all on v2.58.0)
+
+| Fixture | Kind exec | Verdict |
+| :-- | :-- | :-- |
+| `test_storage_tiers.yaml` | `322239636480987136` | PASS (5/5 steps, 0 errors) — confirms #70 cascade unblocked for this fixture too. |
+| `loop_test.yaml` | `322239728994750464` | FAIL — all 5 python steps fail with `SyntaxError: 'return' outside function`. |
+| `actions_test.yaml` | `322240336095088640` | FAIL — `start` step OK; downstream python steps fail with `NameError: name 'input_data' is not defined`. |
+| `test_args_passing.yaml` (re-audit) | `322228896269340672` | **False-pass.** `use_vars` step had `command.completed | error` masked by `playbook.completed | COMPLETED` — the same `NameError: name 'input_data'` as actions_test. |
+
+### Findings filed
+
+- **[noetl/ai-meta#71](https://github.com/noetl/ai-meta/issues/71)** (`repo:tools`) — Rust python tool's wrapper doesn't replicate the legacy `noetl/noetl/tools/python/executor.py` contract.  Two gaps:
+  1. Top-level `return X` triggers `SyntaxError: 'return' outside function` (need to wrap user code in an implicit function).
+  2. `input_data` global isn't bound in the exec namespace (Python tool sets `input_data` + `args` + `result` as globals before exec).
+  Mechanical fix — wrapper-level only, no fixture rewrites.
+- **[noetl/ai-meta#72](https://github.com/noetl/ai-meta/issues/72)** (`repo:server`) — orchestrator emits `playbook.completed | COMPLETED` even when EVERY step's `command.completed` is `error`.  CI gates / dashboards that watch `playbook.completed` trust the green status on silently-broken playbooks.  Needs a design call: cascade to `playbook.failed`, add `playbook.completed_with_errors`, or add an error-count field — pick one and document in `event-envelope.md`.
+
+### Sweep methodology note
+
+This session reaffirmed the pattern that the "did the orchestrator emit a terminal event" check is insufficient for kind-val PASS verdicts — every sweep must also audit the per-step `call.done` / `command.completed` events.  The Sessions-Log entry from earlier in this session reporting `test_args_passing` as PASS was a false-positive directly caused by #72.
+
+### Pointers
+
+- 7 e2e fixtures hit the #71 pattern (grep `input_data\.get|^\s*return ` over `repos/e2e/fixtures/playbooks/*.yaml`): `actions_test`, `broken_sql`, `duckdb_test`, `loop_test`, `postgres_test`, `test_args_passing`, `test_end_with_action`.  Many more under subdirectories.
+- The orchestrator status-drift evidence query (event-log slice from #72 body) reproduces on all three failed fixtures above.
+
+---
+
 ## 2026-06-08 (#70 CLOSED — noetl-server v2.58.0 ships durable result-store endpoints via Codex handoff; kind-val GREEN)
 
 **Agent:** Claude (dispatcher) + Codex (executor) · **Repos touched:** `noetl/server` (PR #160 MERGED, v2.58.0 released), `noetl/ai-meta` (handoff + pointer bumps), `noetl/ai-meta.wiki`, `noetl/server.wiki`
