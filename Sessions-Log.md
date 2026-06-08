@@ -56,7 +56,7 @@ Both are orchestrator-side template-resolution gaps, distinct from #60 (template
 ### Pointers bumped
 
 - `repos/tools`: `7d3fcfd` (v2.23.1) → `b6b80ce` (v2.24.0).
-- `repos/worker`: waiting on noetl/worker#64 merge.
+- `repos/worker`: `401bafc` (v5.15.0) → `802954b` (worker#64 merged; `chore(deps):` so no release-please tag).
 
 ---
 
