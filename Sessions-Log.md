@@ -14,6 +14,52 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-08 (#71 CLOSED — noetl-tools v2.24.0 ships python wrapper fix via Codex handoff; kind re-val surfaces #73)
+
+**Agent:** Claude (dispatcher) + Codex (executor) · **Repos touched:** `noetl/tools` (PR #41 MERGED, v2.24.0 released), `noetl/worker` (PR #64 OPEN for the dep bump), `noetl/ai-meta` (handoff + new follow-ups + pointer bump)
+
+**Headline.** **#71 closes** at the noetl-tools layer.  Second cross-agent handoff of the day used the same Claude-dispatch + Codex-execute pattern that delivered #70.  Kind re-val with the new worker image (`localhost/noetl-worker-rust:v5.15.0-tools224`) confirms the python wrapper fixes shipped — Style C top-level-`return` wrap is visible in fixture tracebacks — but surfaces a distinct orchestrator-side binding gap filed as [noetl/ai-meta#73](https://github.com/noetl/ai-meta/issues/73).
+
+### What landed
+
+- **noetl-tools v2.24.0** ([noetl/tools#41](https://github.com/noetl/tools/pull/41); **closes [noetl/ai-meta#71](https://github.com/noetl/ai-meta/issues/71)**):
+  - `wrap_top_level_return()` helper detects unindented `return` before any `def`/`async def`/`class` and wraps user code in `def __noetl_step__(args, input_data, **kw):` + a call that captures the return value as `result`.
+  - `input_data = dict(args)` global added to the wrapper template (right after `globals().update(args)`).
+  - Style B (`def main()` convention from #65) preserved untouched.
+  - 7 new unit tests; lib **281 passed / 0 failed** (was 274/0); release build clean.
+  - Authored on a Codex handoff at `handoffs/active/2026-06-08-tools-python-wrapper-contract/` (prompt commit `74ffe97`, result commit pushed by Codex itself).
+- **noetl-worker PR #64** ([noetl/worker#64](https://github.com/noetl/worker/pull/64)) — one-commit dep bump (`noetl-tools = "2.23" → "2.24"` in Cargo.toml + Cargo.lock).  Awaiting review/merge.
+
+### Kind re-val GREEN at the wrapper layer, mixed at the orchestrator layer
+
+Built `localhost/noetl-worker-rust:v5.15.0-tools224` via podman, loaded into kind, rolled the deployment (pod `noetl-worker-rust-68ff5bd99f-dgf65` registered + serving).  Re-ran the three #71 fixtures:
+
+| Fixture | Kind exec | Wrapper layer | Orchestrator layer | Net |
+| :-- | :-- | :-- | :-- | :-- |
+| `loop_test.yaml` | `322253869239242752` | ✅ Style C wrap fires; `result = __noetl_step__(args, input_data)` in traceback | ❌ start step's command context shows `args: {}` — iterator's `num` not bound | partial |
+| `actions_test.yaml` | `322253869834833920` | ✅ `input_data` global injected | ❌ downstream null-arg dispatch same as test_args_passing | partial |
+| `test_args_passing.yaml` | `322253869994217472` | ✅ wrapper runs cleanly | ❌ `tool_config.args: {test_var: null, computed: null}` — `next.set` not propagated | partial |
+
+**Evidence the wrapper IS fixed.** The original #71 fingerprints (`SyntaxError: 'return' outside function` + `NameError: name 'input_data' is not defined`) are GONE.  Replaced by `TypeError: unsupported operand type(s) for *: 'NoneType' and 'int'` — Python successfully ran the wrapped function, but downstream values arrived as None.
+
+**The new finding.** Orchestrator dispatches with empty / null args:
+- Iterator binding gap: `loop_test`'s `start` step gets `args: {}` despite `input: { num: '{{ num }}', loop_index: '{{ loop_index }}' }`.
+- `next.set:` propagation gap: `test_args_passing`'s `use_vars` step gets `args.test_var: null` despite the upstream arc's `set: { ctx.test_var: '{{ initial_value }}' }`.
+
+Both are orchestrator-side template-resolution gaps, distinct from #60 (template context for `when:`).  Filed as [noetl/ai-meta#73](https://github.com/noetl/ai-meta/issues/73).
+
+### Follow-ups filed
+
+- **[noetl/ai-meta#73](https://github.com/noetl/ai-meta/issues/73)** (`repo:server`) — orchestrator doesn't bind iterator values + `next.set` value templates into downstream step args at dispatch.
+- **[noetl/tools#42](https://github.com/noetl/tools/issues/42)** — 12 pre-existing clippy errors in `mcp.rs` / `nats.rs` / `snowflake.rs` / `result_fetch.rs`, parallel to noetl/server#161.  Mechanical cleanup; blocks PR CI on `-D warnings`.
+
+### Pointers bumped
+
+- `repos/tools`: `7d3fcfd` (v2.23.1) → `b6b80ce` (v2.24.0).
+- `repos/worker`: waiting on noetl/worker#64 merge.
+
+---
+
 ## 2026-06-08 (post-#70 sweep — #71 + #72 filed; orchestrator-status-drift surfaced)
 
 **Agent:** Claude · **Repos touched:** `noetl/ai-meta` (issues #71 + #72 opened), `noetl/ai-meta.wiki`
