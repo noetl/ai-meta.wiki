@@ -14,6 +14,43 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-08 (#49 regression-rig sweep — 7 fixtures swept; 1 real bug filed as #67)
+
+**Agent:** Claude · **Repos touched:** `noetl/ai-meta` (issue #67), `noetl/ai-meta.wiki`
+
+**Headline.** Swept 7 self-contained fixtures from
+`repos/e2e/fixtures/playbooks/` against the v2.57.1 Rust kind
+stack: **3 PASS, 3 correct-FAIL (infra), 1 real orchestrator
+bug** (filed as [noetl/ai-meta#67](https://github.com/noetl/ai-meta/issues/67)).
+
+### Results
+
+| Fixture | Outcome | Notes |
+| :-- | :-- | :-- |
+| `simple_python.yaml` | ✅ COMPLETED | clean |
+| `test_args_passing.yaml` | ✅ COMPLETED | clean |
+| `test_large_result_extraction.yaml` | ✅ COMPLETED | clean |
+| `postgres_test.yaml` | ❌ correct-FAIL | fixture's start step has `kind: postgres` with no `auth:` block — error: `Failed to get connection`.  Fixture issue, not server bug. |
+| `http_test.yaml` | ❌ correct-FAIL | fixture targets `noetl.noetl.svc.cluster.local:8082` (the retired Python noetl-server service) — error: `error sending request`.  Fixture is stale; should target `noetl-server-rust.noetl.svc.cluster.local`. |
+| `v10_canonical_example.yaml` | ❌ correct-FAIL | fixture's `fetch_data` step targets `https://api.example.com/data` (fake hostname) — error: `error sending request`.  Fixture needs a real test endpoint. |
+| `comprehensive_test.yaml` | ⚠️ **BUG FILED** | orchestrator hangs after `process_high.command.completed`; never dispatches `summarize`; never emits a terminal event.  Root cause: Jinja conditional `{{ A if A else B }}` in `input:` where `B` is undefined (because `mode: exclusive` routed to A only).  Minimal repro: `tests/k66d/comprehensive_minimal_repro` (without the conditional) completes in ~4s.  Filed as [#67](https://github.com/noetl/ai-meta/issues/67). |
+
+### Recommendations for the e2e fixtures
+
+Three stale fixtures need targeted fixes (file a sub-issue on noetl/e2e or fix inline):
+
+1. `postgres_test.yaml` start step: add `auth: pg_k8s` so it uses the keychain alias that already works.
+2. `http_test.yaml` workload `api_url`: bump from `noetl.noetl.svc.cluster.local:8082` → `noetl-server-rust.noetl.svc.cluster.local:8082`.
+3. `v10_canonical_example.yaml` workload `api_url`: pick a kind-internal endpoint (or skip it from the auto-sweep list).
+
+### Pointers
+
+- Sweep runner: `/tmp/sweep_runner.sh` (operator-local; can be checked into `repos/e2e/scripts/` as a durable rig if next session wants it).
+- Minimal bug reproducer: `tests/k66d/comprehensive_minimal_repro` (proves the conditional shape is the trigger).
+- Filed sub-issue: [noetl/ai-meta#67](https://github.com/noetl/ai-meta/issues/67) (board 3, Todo).
+
+---
+
 ## 2026-06-08 (#49 housekeeping — `{{ execution_id }}` multi-statement postgres finding resolved on v2.57.1)
 
 **Agent:** Claude · **Repos touched:** `noetl/ai-meta.wiki`
