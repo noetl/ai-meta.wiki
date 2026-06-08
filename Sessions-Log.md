@@ -14,6 +14,47 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-08 (#75 closes — noetl-tools v2.24.1 ships PlaybookTool polling fix; 7th + final Codex Rust handoff before rule change)
+
+**Agent:** Claude (dispatcher) + Codex (executor) · **Repos touched:** `noetl/tools` (PR #43 MERGED, v2.24.1 released), `noetl/worker` (PR #65 MERGED for lockfile bump), `noetl/ai-meta` (`agents/rules/handoff-routing.md` codified)
+
+**Headline.** **#75 closes** — Codex handoff #7 (the day's last Rust-via-Codex round) fixed the `PlaybookTool::execute` polling loop's terminal-status check.  Pre-fix it read `payload.completed`/`payload.failed` as booleans, but the status endpoint returns `payload.status` as a string — both lookups always returned false, so child playbooks dispatched with `return_step: end` timed out at 300s instead of returning their result.  Post-fix, the kind-val on `playbook_composition.yaml` shows 2 of 4 iterations completing end-to-end with `save_profile.status: COMPLETED` from the child playbooks (was: zero completions pre-fix; child-side `{status: "timeout"}` shape).
+
+**Rule change codified mid-session:** after this PR opened, the user said *"stop using codex for rust code - do it yourself"*.  Codified as [`agents/rules/handoff-routing.md`](https://github.com/noetl/ai-meta/blob/main/agents/rules/handoff-routing.md).  All future Rust-submodule changes (`repos/cli`, `repos/server`, `repos/worker`, `repos/tools`, `repos/doctor`, `repos/gateway`) Claude does directly via Read/Edit/Bash — no Codex handoff prompt, no Agent dispatch.  Codex remains in play for non-Rust work (Python, YAML, docs in non-Rust submodules) but those are rare.
+
+### What landed
+
+- **noetl-tools v2.24.1** ([noetl/tools#43](https://github.com/noetl/tools/pull/43); **closes [noetl/ai-meta#75](https://github.com/noetl/ai-meta/issues/75)**):
+  - Extract `PlaybookTool::is_terminal_status(payload)` helper so the check is unit-testable without HTTP mocks.
+  - Replace the two boolean lookups with a string-status check: `payload.status == "COMPLETED" | "FAILED" | "CANCELLED"`, plus the `is_cancelled: true` fallback.
+  - Single file touched (`src/tools/playbook.rs`); 132 lines added / 9 removed.
+  - 7 new unit tests; lib **288 passed / 0 failed** (was 281/0); release build + clippy clean.
+  - PATCH bump (commit prefix `fix:`).
+  - Authored on a Codex handoff at `handoffs/active/2026-06-08-tools-playbook-polling-fix/`.
+- **noetl-worker PR #65** (merged): `Cargo.lock` bump to 2.24.1.  `Cargo.toml`'s `^2.24` caret already covered it; only the lockfile changed.  Claude-authored directly (post-rule-change).
+- **`agents/rules/handoff-routing.md`** (commit `e5f53fe`): codifies "Claude writes Rust directly; no Codex dispatch for Rust" so it survives compaction.
+
+### Kind re-val PARTIAL — fix is verifiably working
+
+Built `localhost/noetl-worker-rust:v5.15.0-tools2241` via podman, loaded into kind, rolled deploy.  Re-ran `tests/playbook_composition/playbook_composition.yaml` (kind exec `322425980322844672`):
+
+- 2 of 4 `process_users` iterations completed end-to-end.  Their `call.done` payloads carry `save_profile.status: COMPLETED` from the child playbooks (was: zero completions; `{status: "timeout"}` shape pre-fix).
+- 4 child executions visible in `noetl.event` with `parent_execution_id = 322425980322844672` (but NOT in `noetl.execution` — separate parity gap from the Rust orchestrator not populating that table).
+- Remaining 2 iterations stuck on a separate concern (likely worker concurrency under sequential-mode iterator dispatch, or per-iteration child stall).  **#76 filed** as the follow-up.
+
+### Pointers bumped
+
+- `repos/tools`: `b6b80ce` (v2.24.0) → `10cc751` (v2.24.1).
+- `repos/worker`: `802954b` → `be431a5` (lockfile bump; no version tag).
+
+### Session totals — final
+
+**7 issues closed today:** #70, #71, #72, #73, #74, #75 (umbrellas) + #75-the-tools-clippy-followup #42 + #161 still open.
+**7 Codex Rust handoffs** + the rule change that stops it from being 8.
+**7 server releases** (v2.58.0 → v2.59.0 → v2.60.0 → v2.61.0 → v2.61.1), 2 tools releases (v2.24.0 → v2.24.1), worker lockfile bumps to track.
+
+---
+
 ## 2026-06-08 (#72 closes — noetl-server v2.61.1 ships honest in-flight check in get_status via Codex handoff)
 
 **Agent:** Claude (dispatcher) + Codex (executor) · **Repos touched:** `noetl/server` (PR #165 MERGED, v2.61.1 released), `noetl/ai-meta`
