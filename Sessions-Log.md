@@ -14,6 +14,52 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-08 (#49 housekeeping — `{{ execution_id }}` multi-statement postgres finding resolved on v2.57.1)
+
+**Agent:** Claude · **Repos touched:** `noetl/ai-meta.wiki`
+
+**Headline.** Re-ran the open finding from the #54 sweep on the
+fresh v2.57.1 server — bug no longer reproduces.  Umbrella-49
+"Next concrete steps" item 4 strikethrough applied; Sessions-Log
+entry added; pointer bumped.
+
+### What was tested
+
+Two minimal reproducer playbooks against the live Rust kind stack
+(noetl-server-rust:v2.57.1 + noetl-worker-rust:v5.15.0-tools223):
+
+1. **`tests/k66b/pg_exec_id_multistatement`** — postgres `query:`
+   alias with `SELECT {{ execution_id }} AS exec_id_one` (single)
+   vs `CREATE TEMP TABLE + DELETE WHERE eid = {{ execution_id }} +
+   INSERT VALUES ({{ execution_id }}, ...) + SELECT {{ execution_id }}`
+   (multi).  Both single + multi return the correct execution_id
+   (322180876613980160) on the wire.
+
+2. **`tests/k66c/pg_command_alias_repro`** — postgres `command:`
+   alias (the wiki-described failing shape) with the same
+   CREATE+DELETE+INSERT+SELECT pattern that `loop_with_pagination`'s
+   `start` step uses.  `{{ execution_id }}` renders correctly in
+   every position; INSERT succeeds; verifying SELECT returns the
+   row.
+
+### Conclusion
+
+The "`WHERE execution_id = ;` syntax error at command-build time"
+fingerprint the #54 sweep recorded no longer reproduces.  Likely
+fixed via the template defer-render series in server#71/#73 (or
+adjacent template-scoping work between 2026-06-05 and now).
+Strikethrough applied to Umbrella-49 page; no sub-issue needed.
+
+### Pointers
+
+- Umbrella: [Umbrella: Rust Server Port](Umbrella-Rust-Server-Port).
+- Original finding: server#72 / server#73 template-defer-render
+  context.
+- Reproducer fixtures (kept in `/tmp/` on the operator's machine —
+  not durable; the bug is closed so no checked-in fixture needed).
+
+---
+
 ## 2026-06-07 (ai-meta#66 closes — Rust orchestrator `step.data` template accessor fix, v2.57.1)
 
 **Agent:** Claude · **Repos touched:** noetl/server (PR #158 merged, v2.57.1 released), `noetl/ai-meta`, `noetl/ai-meta.wiki`
