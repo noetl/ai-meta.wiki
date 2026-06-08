@@ -14,9 +14,9 @@ pick up where the last one ended.
 
 ---
 
-## 2026-06-08 (#67 diagnosed + fix PR opened on noetl/server)
+## 2026-06-08 (#67 closes — orchestrator exclusive-routing fix, v2.57.2 + kind-val GREEN)
 
-**Agent:** Claude · **Repos touched:** noetl/server (PR #159 open), `noetl/ai-meta`, `noetl/ai-meta.wiki`
+**Agent:** Claude · **Repos touched:** noetl/server (PR #159 merged, v2.57.2 released), `noetl/ai-meta`, `noetl/ai-meta.wiki`
 
 **Headline.** Diagnosed + fixed the orchestrator deadlock filed
 as [noetl/ai-meta#67](https://github.com/noetl/ai-meta/issues/67) earlier today.  PR
@@ -69,14 +69,31 @@ Found:
 - `cargo test --lib -- --test-threads=1` → **568/0/0** (was 566, +2 new).
 - `cargo build --release --bin noetl-control-plane` → clean.
 
-### What's left
+### Release + kind-val GREEN
 
-- Await PR #159 review / merge.
-- After merge: build noetl-server image, kind reload, re-run
-  `e2e/fixtures/playbooks/comprehensive_test.yaml` and verify
-  the execution reaches `playbook.completed` (was hanging at
-  `process_high.command.completed`).
-- Bump server pointer in ai-meta + close #67.
+- **noetl/server v2.57.2** released — single-commit patch on top
+  of v2.57.1.  PR #159 merged at 02:11 UTC; `Closes
+  noetl/ai-meta#67` keyword auto-closed the umbrella; board 3
+  status auto-moved to **Done**.
+- Built `localhost/noetl-server-rust:v2.57.2` via podman; loaded
+  into kind via `podman cp` + `ctr -n=k8s.io images import`;
+  rolled `noetl-server-rust` deployment (uptime 26s).
+- Re-ran `e2e/fixtures/playbooks/comprehensive_test.yaml` (kind
+  execution `322196926424420352`) — **COMPLETED in ~4s** (was
+  hanging forever pre-fix).  Event trace shows the exact fix
+  shape:
+
+  ```
+  start.command.completed
+    → step.skipped for process_low  (untaken exclusive sibling — THE FIX)
+    → step.enter for process_high → process_high.command.completed
+    → step.enter for summarize → summarize.command.completed  (barrier saw process_low as Skipped)
+    → step.enter for end → end.command.completed
+    → playbook.completed
+  ```
+
+- Server pointer in ai-meta bumped: `9526b26` (v2.57.1) →
+  `f7ae136` (v2.57.2).
 
 ### Pointers
 
