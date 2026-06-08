@@ -14,6 +14,39 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-08 (#68 closes — artifact tool args alias, v2.23.1 + worker dep bump; #69 filed as downstream gap)
+
+**Agent:** Claude · **Repos touched:** noetl/tools (PR #40 merged, v2.23.1 released), noetl/worker (PR #62 merged, lockfile bump), `noetl/ai-meta`, `noetl/ai-meta.wiki`
+
+**Headline.** Two-PR shipment for the artifact-tool config-deserialization friction filed as [noetl/ai-meta#68](https://github.com/noetl/ai-meta/issues/68) earlier today.  Kind re-val surfaced a new downstream gap (filed as [noetl/ai-meta#69](https://github.com/noetl/ai-meta/issues/69)).
+
+### What landed
+
+- **noetl-tools v2.23.1** ([noetl/tools#40](https://github.com/noetl/tools/pull/40); **closes [noetl/ai-meta#68](https://github.com/noetl/ai-meta/issues/68)**) — PATCH bump on v2.23.0.  `#[serde(alias = "args")]` on `ArtifactConfig.input` resolves the friction between noetl-server's `ToolSpec` field-name normalization (`input:` → `args` via [noetl/ai-meta#56](https://github.com/noetl/ai-meta/issues/56)) and the Python-parity expectation that the artifact tool config field be named `input`.  Both shapes now deserialize.  1 new unit test.  Crates.io published 2026-06-08T02:48:09Z.
+- **noetl-worker** (worker#62) — lockfile-only bump `noetl-tools 2.23.0 → 2.23.1`.  Cargo.toml already had `noetl-tools = "2.23"` accepting any 2.23.x.  Worker lib 126/0.  Merged at \`ca1daf4\`.  No release tag — release-please skips `chore(deps):` commits.
+
+### Kind re-validation evidence
+
+- Built `localhost/noetl-worker-rust:v5.15.1-tools231` via podman (cargo-chef warm cache), loaded into kind via `podman cp` + `ctr -n=k8s.io images import`, rolled the worker deployment (pod `noetl-worker-rust-56cdb9db76-jn5s6`, v5.15.1-tools231).
+- Re-ran `e2e/fixtures/playbooks/test_output_select.yaml` (kind exec `322212285424603136`) + `e2e/fixtures/playbooks/test_storage_tiers.yaml` (kind exec `322212745988542464`) — both fixtures now deserialize the artifact config successfully (confirming the v2.23.1 alias fix took effect) but FAIL at the first artifact step with a NEW diagnostic:
+
+  ```
+  Configuration error: Invalid artifact config: invalid type: null, expected a string
+  ```
+
+  Root-caused: the upstream step's `{{ step._ref }}` resolves to `null` because the Rust worker's `call.done` envelope carries the `reference` block (durable result_store PUT) without an inline `data` block containing the `output_select` fields + the synthetic `_ref` URI.
+
+### Surfaced finding
+
+[noetl/ai-meta#69](https://github.com/noetl/ai-meta/issues/69) — worker-side fix needed for `output_select` / `_ref` population on `call.done`.  Filed with the kind execution IDs + envelope shape + likely fix site (worker `executor::command::build_call_done_result`).
+
+### Pointers bumped
+
+- repos/tools: \`e38046f\` (v2.23.0) → \`7d3fcfd\` (v2.23.1)
+- repos/worker: \`bd977f8\` (v5.14.0 main pre-bump) → \`ca1daf4\` (worker#62 merge)
+
+---
+
 ## 2026-06-08 (#67 closes — orchestrator exclusive-routing fix, v2.57.2 + kind-val GREEN)
 
 **Agent:** Claude · **Repos touched:** noetl/server (PR #159 merged, v2.57.2 released), `noetl/ai-meta`, `noetl/ai-meta.wiki`
