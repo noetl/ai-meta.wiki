@@ -14,6 +14,48 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-08 (#73 gap 1 closes — noetl-server v2.59.0 fans out start-step iterators via Codex handoff; loop_test fully green)
+
+**Agent:** Claude (dispatcher) + Codex (executor) · **Repos touched:** `noetl/server` (PR #162 MERGED, v2.59.0 released), `noetl/ai-meta` (handoff + pointer bump)
+
+**Headline.** **#73 gap 1 closes** — Codex handoff #3 of the day delivered the iterator-binding fix at the initial-dispatch path.  Kind re-val of `loop_test.yaml` on v2.59.0 produces 5 iterator-bound `start` commands (was 1 empty-args pre-fix) + all 11 per-step `command.completed | success`.  Gap 2 (`next.set:` value propagation across step transitions) remains the next round on #73.
+
+### What landed
+
+- **noetl-server v2.59.0** ([noetl/server#162](https://github.com/noetl/server/pull/162); Refs [noetl/ai-meta#73](https://github.com/noetl/ai-meta/issues/73)):
+  - `generate_initial_commands` learns about `start_step.loop`: if `loop:` is set, render `loop.in_expr` to a JSON array, require array (else `AppError::Validation`), iterate to build per-iteration `IteratorMetadata` + dispatch via `build_iteration_command` + `persist_engine_command`.  Mirrors the existing Phase D R3b orchestrator fan-out into the `/api/execute` initial-command path.
+  - 282 lines added / 8 removed in `src/handlers/execute.rs`.
+  - 3 new unit tests (fan-out, back-compat no-loop, non-array rejection); lib **581 passed / 0 failed** (was 578/0); release build + clippy clean.
+  - Authored on a Codex handoff at `handoffs/active/2026-06-08-server-initial-iterator-fanout/`.
+
+### Kind-val GREEN end-to-end
+
+Built `localhost/noetl-server-rust:v2.59.0` via podman, loaded into kind, rolled deploy.  Re-ran `tests/test/loop` (kind exec `322268172092706816`):
+
+```
+step_name | dispatched
+----------+------------
+start     |          5  ← was 1 with args:{} pre-fix
+process   |          1
+user_loop |          3  ← already worked via R3b
+verify    |          1
+end       |          1
+```
+
+All 11 `command.completed` events carry `status: success`.  `playbook.completed | COMPLETED` reflects real state.
+
+`process` step's call.done shows the upstream loop's aggregated path (`original_sum: 15, doubled_sum: 30, count: 5`); `verify` step received it via `{{ process }}` template and passed all assertions; `end` step's `verify_result.test_passed: true`.
+
+### What's still open on #73
+
+- **Gap 2**: `next.set:` value propagation.  Affects `test_args_passing.yaml`'s `use_vars` step — `tool_config.args: {test_var: null, computed: null}` because the upstream arc's `set: { ctx.test_var: '{{ initial_value }}' }` doesn't propagate into the downstream step's context at dispatch.  Distinct code path from the iterator fan-out; will land in a follow-up round.
+
+### Pointers bumped
+
+- `repos/server`: `7dab231` (v2.58.0) → `59b743c` (v2.59.0).
+
+---
+
 ## 2026-06-08 (#71 CLOSED — noetl-tools v2.24.0 ships python wrapper fix via Codex handoff; kind re-val surfaces #73)
 
 **Agent:** Claude (dispatcher) + Codex (executor) · **Repos touched:** `noetl/tools` (PR #41 MERGED, v2.24.0 released), `noetl/worker` (PR #64 OPEN for the dep bump), `noetl/ai-meta` (handoff + new follow-ups + pointer bump)
