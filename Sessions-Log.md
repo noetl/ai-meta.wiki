@@ -14,6 +14,50 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-08 (#74 closes — noetl-server v2.61.0 exposes `ctx`/`workload` namespace shim via Codex handoff; test_args_passing fully green; #73→#74 chain complete)
+
+**Agent:** Claude (dispatcher) + Codex (executor) · **Repos touched:** `noetl/server` (PR #164 MERGED, v2.61.0 released), `noetl/ai-meta`
+
+**Headline.** **#74 closes** and the #73→#74 orchestrator-context chain completes.  Codex handoff #5 of the day wraps `CommandBuilder::build_command` + `build_iteration_command` render contexts with `ctx` + `workload` namespace shims mirroring Python's `commands.py:915-916`.  Kind re-val on `test_args_passing.yaml` is now fully green — every step `command.completed | success`, `{{ ctx.test_var }}` resolves to `100`, all assertions pass.
+
+### What landed
+
+- **noetl-server v2.61.0** ([noetl/server#164](https://github.com/noetl/server/pull/164); **closes [noetl/ai-meta#74](https://github.com/noetl/ai-meta/issues/74)**):
+  - In `build_command` + `build_iteration_command`: clone the incoming context into `render_ctx`, use `entry().or_insert_with()` to add `ctx` + `workload` keys pointing at a `serde_json::Value::Object` view of the original context.
+  - `entry().or_insert_with()` preserves any pre-existing `workload` binding (which `generate_initial_commands` populates with the structured YAML workload block at `execute.rs:453`) so `{{ workload.session_token }}` keeps working.
+  - `Command.context` persists the original flat context (not the shimmed `render_ctx`) — keeps event-log payloads compact.
+  - Iteration shim runs AFTER iterator-var insertions so `{{ ctx.<item_var> }}` also resolves.
+  - 1 file touched; 210 lines added / 5 removed.
+  - 5 new unit tests; lib **594 passed / 0 failed** (was 589/0).
+  - Authored on a Codex handoff at `handoffs/active/2026-06-08-server-ctx-namespace-shim/`.
+
+### Kind-val GREEN end-to-end
+
+Built `localhost/noetl-server-rust:v2.61.0` via podman, loaded into kind, rolled deploy.  Re-ran `tests/test_args_passing` (kind exec `322284179205132288`):
+
+| event_type | status | node_name |
+| :-- | :-- | :-- |
+| command.completed | success | start |
+| command.completed | success | use_vars |
+| command.completed | success | end |
+| playbook.completed | COMPLETED | playbook |
+
+Dispatch context for `use_vars` now carries `tool_config.args: {test_var: 100, computed: 200}` (was `{test_var: null, computed: null}` on v2.60.0).  Worker stdout: `test_var=100, computed=200, result=300\n`.  All Python assertions pass (`assert test_var == 100; assert computed == 200; assert result == 300`).
+
+### #73 → #74 chain summary
+
+Four Codex handoffs delivered the orchestrator-context plumbing across the day:
+
+1. **#73 gap 1** (PR #162, v2.59.0): iterator fan-out at the initial-dispatch path.  loop_test.yaml fully green.
+2. **#73 gap 2** (PR #163, v2.60.0): `apply_set_mutations` at orchestrator dispatch with `ctx.`/`iter.`/`step.` scope-strip.  actions_test.yaml partially recovers; test_args_passing.yaml still fails because of missing namespace shim.
+3. **#74** (PR #164, v2.61.0): `ctx` + `workload` namespace shim in render context, mirroring Python `commands.py:915-916`.  test_args_passing.yaml fully green.
+
+### Pointers bumped
+
+- `repos/server`: `084cad4` (v2.60.0) → `c01d3ce` (v2.61.0).
+
+---
+
 ## 2026-06-08 (#73 gap 2 ships — noetl-server v2.60.0 applies arc-level `set:` via Codex handoff; partial kind-val, #74 filed for namespace shim)
 
 **Agent:** Claude (dispatcher) + Codex (executor) · **Repos touched:** `noetl/server` (PR #163 MERGED, v2.60.0 released), `noetl/ai-meta` (handoff + pointer bump + #74 filed)
