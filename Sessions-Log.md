@@ -14,6 +14,30 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-08 (noetl-tools v2.24.2 clippy cleanup + noetl/server#22 closed)
+
+**Agent:** Claude (direct) · **Repos touched:** `noetl/tools` (PR #44 MERGED, v2.24.2 released), `noetl/server` (PR #167 opened — clippy cleanup, awaiting merge; #22 closed)
+
+**Headline.** Housekeeping session — cleared the clippy `-D warnings` CI gate on noetl-tools (15 warnings across 7 files; all mechanical lint fixes, zero behavior changes).  Closed stale noetl/server#22 (Phase D orchestrator engine port sub-issue — all rounds shipped).  noetl/server PR #167 (same shape — 14 clippy categories across 17 files) opened but not yet merged.
+
+### What landed
+
+- **noetl-tools v2.24.2** ([noetl/tools#44](https://github.com/noetl/tools/pull/44); **closes [tools#42](https://github.com/noetl/tools/issues/42)**):
+  - 15 clippy fixes: unused bindings, dead code suppression, identical if/else simplification, doc indent, `.clamp()` over `.min().max()`, `const` assertion blocks.
+  - 7 files touched: `script.rs`, `snowflake.rs`, `task_sequence.rs`, `transfer.rs`, `artifact.rs`, `mcp.rs`, `nats.rs`.
+  - 288 lib tests pass; no behavioral changes.
+- **noetl/server#22 closed** — Phase D orchestrator engine port complete (all 6 rounds shipped: R1–R3c + R4-5 sharding).
+
+### Pointer bumps
+
+- `repos/tools` `10cc751` (v2.24.1) → `56225ca` (v2.24.2)
+
+### Still open
+
+- noetl/server PR #167 (clippy cleanup, closes #161) — awaiting merge
+
+---
+
 ## 2026-06-08 (#76 closes — noetl-server v2.62.0 ships sequential-mode iterator dispatch; first Claude-direct Rust PR under the new rule)
 
 **Agent:** Claude (direct) · **Repos touched:** `noetl/server` (PR #166 MERGED, v2.62.0 released)
