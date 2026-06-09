@@ -7,7 +7,6 @@
 
 ### Active Umbrellas
 
-- **[Explicit Input Binding](Umbrella-Explicit-Input-Binding)** ([#77](https://github.com/noetl/ai-meta/issues/77)) — BREAKING v3.0.0
 - **[Secrets Wallet](Umbrella-Secrets-Wallet)** ([#61](https://github.com/noetl/ai-meta/issues/61)) — SECURITY (design)
 - **[Rust Server Port](Umbrella-Rust-Server-Port)** ([#49](https://github.com/noetl/ai-meta/issues/49)) — PRIMARY
 - **[System Pool Design](Umbrella-System-Pool-Design)** ([#46](https://github.com/noetl/ai-meta/issues/46)) — PRIMARY
@@ -15,8 +14,9 @@
 - [Rust Worker Parity Gaps](Umbrella-Rust-Worker-Parity-Gaps) ([#47](https://github.com/noetl/ai-meta/issues/47) · [#48](https://github.com/noetl/ai-meta/issues/48))
 - [Event Envelope Reconciliation](Umbrella-Event-Envelope) ([#51 in TaskList](#))
 
-### Closed Umbrellas (2026-06-02)
+### Closed Umbrellas
 
+- **[Explicit Input Binding](Umbrella-Explicit-Input-Binding)** ([#77](https://github.com/noetl/ai-meta/issues/77)) — v3.0.0 shipped 2026-06-09
 - [Rust Worker Migration](Umbrella-Rust-Worker-Migration) ([#30](https://github.com/noetl/ai-meta/issues/30))
 - [Python Services → Rust](Umbrella-Python-Services-To-Rust) ([#45](https://github.com/noetl/ai-meta/issues/45))
 

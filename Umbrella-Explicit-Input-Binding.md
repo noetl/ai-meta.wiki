@@ -2,7 +2,7 @@
 
 **Issue:** [noetl/ai-meta#77](https://github.com/noetl/ai-meta/issues/77)
 **Opened:** 2026-06-08
-**Status:** All PRs merged; awaiting worker PR #66 merge for final pointer bump.
+**Status:** CLOSED — all 5 PRs merged, all pointers bumped.
 
 ## Goal
 
@@ -28,7 +28,7 @@ This is a **breaking change** (semver major) across two crates:
 | 2 | `noetl/server` | [#169](https://github.com/noetl/server/pull/169) | **v3.0.0** | MERGED |
 | 3 | `noetl/e2e` | [#35](https://github.com/noetl/e2e/pull/35) | — | MERGED |
 | 4 | `noetl/cli` | [#57](https://github.com/noetl/cli/pull/57) | — | MERGED |
-| 5 | `noetl/worker` | [#66](https://github.com/noetl/worker/pull/66) | — | OPEN |
+| 5 | `noetl/worker` | [#66](https://github.com/noetl/worker/pull/66) | — | MERGED |
 
 ## Dependency chain
 
@@ -54,13 +54,11 @@ worker does), NOT a #77 regression.
 
 | Date | What |
 |---|---|
-| **2026-06-09** | Pointer bump for 4 merged repos (tools, server, e2e, cli).  Worker PR #66 still open — awaiting user merge. |
+| **2026-06-09** | Worker PR #66 merged.  Final pointer bump + issue closed + board → Done. |
+| 2026-06-09 | Pointer bump for 4 merged repos (tools, server, e2e, cli).  Worker PR #66 still open — awaiting user merge. |
 | 2026-06-08 | All 5 PRs opened.  Kind validation GREEN for #77 scope.  tools v3.0.0 + server v3.0.0 tagged.  e2e#35 migrates all 13 YAML fixtures. |
 | 2026-06-08 | Issue [#77](https://github.com/noetl/ai-meta/issues/77) opened. |
 
 ## Next concrete steps
 
-1. User merges worker PR [#66](https://github.com/noetl/worker/pull/66).
-2. Bump worker pointer in ai-meta.
-3. Close [#77](https://github.com/noetl/ai-meta/issues/77) citing all 5 PRs.
-4. Flip roadmap board to Done.
+All steps complete.  Umbrella closed 2026-06-09.

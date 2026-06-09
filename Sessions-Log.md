@@ -14,11 +14,11 @@ pick up where the last one ended.
 
 ---
 
-## 2026-06-09 (#77 post-merge: noetl-tools v3.0.0 + noetl-server v3.0.0 + e2e#35 + cli#57 pointer bumps; kind-val GREEN)
+## 2026-06-09 (#77 CLOSED — all 5 PRs merged: noetl-tools v3.0.0 + noetl-server v3.0.0 + e2e#35 + cli v4.10.0 + worker#66)
 
-**Agent:** Claude (direct) · **Repos touched:** `noetl/tools` (v3.0.0), `noetl/server` (v3.0.0), `noetl/e2e` (PR [#35](https://github.com/noetl/e2e/pull/35)), `noetl/cli` (PR [#57](https://github.com/noetl/cli/pull/57))
+**Agent:** Claude (direct) · **Repos touched:** `noetl/tools` (v3.0.0), `noetl/server` (v3.0.0), `noetl/e2e` (PR [#35](https://github.com/noetl/e2e/pull/35)), `noetl/cli` (v4.10.0, PR [#57](https://github.com/noetl/cli/pull/57)), `noetl/worker` (PR [#66](https://github.com/noetl/worker/pull/66))
 
-**Headline.** Post-merge propagation for [#77](https://github.com/noetl/ai-meta/issues/77) — explicit `input:`/`set:` forward-only data binding.  Four of five PRs merged; pointer bumps for tools, server, e2e, cli landed.  Worker PR [#66](https://github.com/noetl/worker/pull/66) still open — awaiting user merge.
+**Headline.** Post-merge propagation for [#77](https://github.com/noetl/ai-meta/issues/77) — explicit `input:`/`set:` forward-only data binding.  All five PRs merged; all pointer bumps landed.  Umbrella CLOSED, board → Done.
 
 ### What landed
 
@@ -40,8 +40,9 @@ PASSES for #77 scope.  Server orchestrator correctly renders pipeline config and
 - Server: 54fecd3 -> 0f8dc63 (v3.0.0)
 - E2E: 6b3a52a -> f6a9a93 (PR #35)
 - CLI: 77be8be -> c73f99d (PR #57)
-- Worker: awaiting PR #66 merge
+- Worker: 02f18d5 -> 8dd653b (PR #66, dep bump noetl-tools 3.0.0 + noetl-executor 0.5.0)
 - Umbrella page: [Umbrella: Explicit Input Binding](Umbrella-Explicit-Input-Binding)
+- Issue [#77](https://github.com/noetl/ai-meta/issues/77) CLOSED.  Board → Done.
 
 ---
 
