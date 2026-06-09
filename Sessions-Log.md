@@ -14,11 +14,11 @@ pick up where the last one ended.
 
 ---
 
-## 2026-06-08 (noetl-server v2.63.0 — step-level set: + ctx shims MERGED; e2e fixture `_prev` template fixes)
+## 2026-06-08 (noetl-server v2.63.0 — step-level set: + ctx shims MERGED; e2e fixture `_prev` template fixes MERGED; #77 opened)
 
-**Agent:** Claude (direct) · **Repos touched:** `noetl/server` (PR [#168](https://github.com/noetl/server/pull/168) MERGED — v2.63.0), `noetl/e2e` (PR [#34](https://github.com/noetl/e2e/pull/34) OPEN)
+**Agent:** Claude (direct) · **Repos touched:** `noetl/server` (PR [#168](https://github.com/noetl/server/pull/168) MERGED — v2.63.0), `noetl/e2e` (PR [#34](https://github.com/noetl/e2e/pull/34) MERGED)
 
-**Headline.** Server PR #168 merged (v2.63.0) — ctx/workload namespace shims + step-level `set:` mutation support.  Fixed the last 2 e2e fixture failures (`http_to_postgres_simple` + `save_simple_test`) by discovering and applying the `_prev` deferred template pattern for multi-tool steps.
+**Headline.** Server PR #168 merged (v2.63.0) — ctx/workload namespace shims + step-level `set:` mutation support.  Fixed the last 2 e2e fixture failures (`http_to_postgres_simple` + `save_simple_test`) by applying the `_prev` deferred template pattern for multi-tool steps.  E2E PR #34 merged; pointer bumped.  Opened [#77](https://github.com/noetl/ai-meta/issues/77) — explicit `input:` binding for multi-tool step arguments (replaces the positional `_prev` workaround with proper data-binding).
 
 ### What landed
 
@@ -27,19 +27,22 @@ pick up where the last one ended.
   - `set_vars` field on `Step` struct — step-level `set:` mutations applied after each completed step.
   - Kind-validated in prior session; deployed to kind cluster.
 
-- **E2E fixture `_prev` fixes** ([noetl/e2e#34](https://github.com/noetl/e2e/pull/34) OPEN):
+- **E2E fixture `_prev` fixes** ([noetl/e2e#34](https://github.com/noetl/e2e/pull/34) MERGED):
   - `http_to_postgres_simple`: merged separate transform + execute steps into single multi-tool step using `{{ _prev.id_0 }}` etc. (execution 322618534888738816 → COMPLETED).
   - `save_simple_test`: fixed both `postgres_flat_test` (`{{ _prev.data.record_id }}`) and `postgres_nested_test` (`{{ _prev.nested_id }}`) — both previously used tool-name references that resolved to empty server-side (execution 322619363913895936 → COMPLETED, `affected_rows: 1`).
 
+- **[#77](https://github.com/noetl/ai-meta/issues/77) opened** — explicit `input:` binding for multi-tool step arguments.  The `_prev` pattern in PR #34 is a positional workaround; the proper fix is `task_sequence` in noetl-tools extracting each sub-tool's `input:` map and injecting those key-value pairs as template variables for the tool's own `command:`/`query:`.
+
 ### Key discovery — `_prev` deferred template pattern
 
-The Rust server's template engine (`render_value_deferring()` in `jinja.rs`) pre-renders ALL Jinja references **except** `_prev` and `_results` before dispatching `task_sequence` to the worker.  Cross-tool references like `{{ generate_data.data.record_id }}` resolve to empty/null server-side because tool names aren't in the server's context.  The correct pattern for multi-tool steps is `{{ _prev.property }}` — deferred by the server, resolved by the worker's task_sequence at runtime.
+The Rust server's template engine (`render_value_deferring()` in `jinja.rs`) pre-renders ALL Jinja references **except** `_prev` and `_results` before dispatching `task_sequence` to the worker.  Cross-tool references like `{{ generate_data.data.record_id }}` resolve to empty/null server-side because tool names aren't in the server's context.  The correct pattern for multi-tool steps is `{{ _prev.property }}` — deferred by the server, resolved by the worker's task_sequence at runtime.  The long-term fix is [#77](https://github.com/noetl/ai-meta/issues/77) — explicit `input:` blocks on each tool.
 
 ### Pointers
 
 - Server: da867c4 → 54fecd3 (v2.63.0)
-- E2E PR: [noetl/e2e#34](https://github.com/noetl/e2e/pull/34)
+- E2E: 8f807c8 → 6b3a52a (PR #34 merged)
 - New rule: [`agents/rules/no-default-connection.md`](https://github.com/noetl/ai-meta/blob/main/agents/rules/no-default-connection.md)
+- New issue: [#77](https://github.com/noetl/ai-meta/issues/77) — explicit input binding
 
 ---
 
