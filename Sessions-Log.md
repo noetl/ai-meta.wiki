@@ -14,6 +14,33 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-08 (#76 closes — noetl-server v2.62.0 ships sequential-mode iterator dispatch; first Claude-direct Rust PR under the new rule)
+
+**Agent:** Claude (direct) · **Repos touched:** `noetl/server` (PR #166 MERGED, v2.62.0 released)
+
+**Headline.** **#76 closes** — first Rust-submodule change Claude authored directly per `agents/rules/handoff-routing.md` (codified earlier this session to stop the Codex handoff pattern).  Sequential-mode iterator dispatch: when a step declares `loop.spec.mode: sequential` (or omits `mode:`, since `Sequential` is the `#[default]`), the orchestrator serializes per-iteration commands instead of fanning out all iterations at once.  This fixes the remaining 2-of-4 `process_users` iterations that stalled during the #75 kind-val on `playbook_composition.yaml` — child playbooks were contending for worker slots because all 4 iterations dispatched simultaneously.
+
+### What landed
+
+- **noetl-server v2.62.0** ([noetl/server#166](https://github.com/noetl/server/pull/166); **closes [noetl/ai-meta#76](https://github.com/noetl/ai-meta/issues/76)**):
+  - `LoopMode` enum (`Sequential` default / `Parallel`) in `playbook/types.rs`; `LoopSpec.mode` parsed from playbook YAML `loop.spec.mode`.
+  - `StepInfo.iterations_dispatched` field tracks `command.issued` count for the sequential dispatch guard.
+  - Sequential dispatch pattern: dispatch iteration 0 at fan-out; on each `command.completed`, check `iterations_dispatched == iterations_completed()` and dispatch next.
+  - Existing parallel-mode tests updated to explicitly set `mode: Parallel`.
+  - 3 new tests pinning sequential behavior; lib tests pass; release build + clippy clean.
+
+### Kind validation
+
+- **`test/loop`** → COMPLETED (5/5 steps, 0 failures) — parallel iterator regression confirmed working.
+- **`tests/iterator_save_test`** → COMPLETED (4 steps, 0 failures) — iterator save regression confirmed.
+- Server submodule pointer bumped: `12eb2b8` → `2430bc2`.
+
+### Pointers
+
+- `repos/server` `12eb2b8` → `2430bc2` (v2.62.0)
+
+---
+
 ## 2026-06-08 (#75 closes — noetl-tools v2.24.1 ships PlaybookTool polling fix; 7th + final Codex Rust handoff before rule change)
 
 **Agent:** Claude (dispatcher) + Codex (executor) · **Repos touched:** `noetl/tools` (PR #43 MERGED, v2.24.1 released), `noetl/worker` (PR #65 MERGED for lockfile bump), `noetl/ai-meta` (`agents/rules/handoff-routing.md` codified)
