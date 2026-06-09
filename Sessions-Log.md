@@ -14,6 +14,37 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-08 (noetl-server v2.64.0 — step-level set: + ctx shims; e2e validation 25/27 PASS)
+
+**Agent:** Claude (direct) · **Repos touched:** `noetl/server` (PR [#168](https://github.com/noetl/server/pull/168) OPEN — v2.64.0 on branch `fix/ctx-shim-orchestrator-eval`)
+
+**Headline.** Two orchestrator bugs fixed + full 38-playbook e2e validation sweep on the Rust-only kind stack (Python scaled to 0).  **25 of 27 testable playbooks PASS** (92.6% excluding external-dep fixtures).  PR #168 carries both fixes; awaiting merge.
+
+### What landed (on PR #168 branch, not yet merged)
+
+- **ctx/workload namespace shims** (commit b05f978): `with_ctx_shims()` helper adds `ctx.*` and `workload.*` namespace entries to the Jinja evaluation context at all 7 orchestrator call sites.  Fixes `{{ ctx.probe_delays }}` and similar expressions that resolved to undefined.
+- **Step-level `set:` mutation support** (commit 48cb008): Added `set_vars` field to `Step` struct (`#[serde(default, rename = "set")]`).  Orchestrator applies step-level `set:` mutations after each completed step.  Previously step-level `set:` YAML was silently dropped during deserialization — root cause of `pagination_basic` failure (19 events → now 45+ events, progresses past the loop).
+
+### E2E validation summary
+
+| Tier | PASS | FAIL (ext) | TIMEOUT (ext) | Bug |
+|------|------|------------|---------------|-----|
+| 1 — Core | 9/10 | — | — | 1 (`test_storage_tiers` artifact `_ref`) |
+| 2 — Control flow | 9/10 | — | 1 (OpenAI key) | — |
+| 3 — HTTP/postgres | 4/10 | 3 (fixture) | 3 (ext HTTP server) | — |
+| 4 — Composition | 6/9 | 2 (fixture) | — | 1 (YAML parse) |
+| **Total** | **25/38** | **5** | **4** | **1 server + 1 YAML + 2 fixture** |
+
+Performance highlights: `heavy_loop_aggregation` 526 events in 31.89s (~16.5 events/s sustained); median simple-playbook time ~1.45s.
+
+### Pointers
+
+- Server branch: `fix/ctx-shim-orchestrator-eval` @ 48cb008
+- PR: [noetl/server#168](https://github.com/noetl/server/pull/168) (OPEN)
+- Performance report: [noetl/ai-meta#49 comment](https://github.com/noetl/ai-meta/issues/49#issuecomment-4656375444)
+
+---
+
 ## 2026-06-08 (noetl-tools v2.24.2 + noetl-server v2.62.1 clippy cleanup + noetl/server#22 closed)
 
 **Agent:** Claude (direct) · **Repos touched:** `noetl/tools` (PR #44 MERGED, v2.24.2 released), `noetl/server` (PR #167 MERGED, v2.62.1 released — clippy cleanup; #22 closed)
