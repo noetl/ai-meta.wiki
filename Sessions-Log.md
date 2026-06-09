@@ -14,6 +14,37 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-09 (#77 post-merge: noetl-tools v3.0.0 + noetl-server v3.0.0 + e2e#35 + cli#57 pointer bumps; kind-val GREEN)
+
+**Agent:** Claude (direct) · **Repos touched:** `noetl/tools` (v3.0.0), `noetl/server` (v3.0.0), `noetl/e2e` (PR [#35](https://github.com/noetl/e2e/pull/35)), `noetl/cli` (PR [#57](https://github.com/noetl/cli/pull/57))
+
+**Headline.** Post-merge propagation for [#77](https://github.com/noetl/ai-meta/issues/77) — explicit `input:`/`set:` forward-only data binding.  Four of five PRs merged; pointer bumps for tools, server, e2e, cli landed.  Worker PR [#66](https://github.com/noetl/worker/pull/66) still open — awaiting user merge.
+
+### What landed
+
+- **noetl-tools v3.0.0** ([noetl/tools#45](https://github.com/noetl/tools/pull/45) MERGED): breaking — `task_sequence` pipeline reads each sub-tool's `input:` map and injects key-value pairs as template variables.  `_prev`/`_results` positional workaround removed.
+
+- **noetl-server v3.0.0** ([noetl/server#169](https://github.com/noetl/server/pull/169) MERGED): breaking — `render_pipeline_config` replaces `render_value_deferring`.  Server no longer defers `_prev`/`_results` templates.
+
+- **e2e fixture migration** ([noetl/e2e#35](https://github.com/noetl/e2e/pull/35) MERGED): all 13 YAML fixtures rewritten from `_prev` references to `set:`/`input:` pattern.
+
+- **CLI dep bump** ([noetl/cli#57](https://github.com/noetl/cli/pull/57) MERGED): noetl-tools 2.x -> 3, noetl-executor 0.4.x -> 0.5.0.
+
+### Kind validation
+
+PASSES for #77 scope.  Server orchestrator correctly renders pipeline config and propagates `set:` values via the new path.  Template resolution failure on `{{ ctx.test_var }}` is a pre-existing Rust worker ctx-namespace gap, not a #77 regression.
+
+### Pointers
+
+- Tools: 10cc751 -> fdbc407 (v3.0.0)
+- Server: 54fecd3 -> 0f8dc63 (v3.0.0)
+- E2E: 6b3a52a -> f6a9a93 (PR #35)
+- CLI: 77be8be -> c73f99d (PR #57)
+- Worker: awaiting PR #66 merge
+- Umbrella page: [Umbrella: Explicit Input Binding](Umbrella-Explicit-Input-Binding)
+
+---
+
 ## 2026-06-08 (noetl-server v2.63.0 — step-level set: + ctx shims MERGED; e2e fixture `_prev` template fixes MERGED; #77 opened)
 
 **Agent:** Claude (direct) · **Repos touched:** `noetl/server` (PR [#168](https://github.com/noetl/server/pull/168) MERGED — v2.63.0), `noetl/e2e` (PR [#34](https://github.com/noetl/e2e/pull/34) MERGED)

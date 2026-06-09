@@ -7,6 +7,7 @@
 
 ### Active Umbrellas
 
+- **[Explicit Input Binding](Umbrella-Explicit-Input-Binding)** ([#77](https://github.com/noetl/ai-meta/issues/77)) — BREAKING v3.0.0
 - **[Secrets Wallet](Umbrella-Secrets-Wallet)** ([#61](https://github.com/noetl/ai-meta/issues/61)) — SECURITY (design)
 - **[Rust Server Port](Umbrella-Rust-Server-Port)** ([#49](https://github.com/noetl/ai-meta/issues/49)) — PRIMARY
 - **[System Pool Design](Umbrella-System-Pool-Design)** ([#46](https://github.com/noetl/ai-meta/issues/46)) — PRIMARY
