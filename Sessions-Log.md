@@ -14,6 +14,43 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-09 (E2E sweep cleanup — noetl-tools v3.1.0 + noetl-server v3.0.1; tracks #49)
+
+**Agent:** Claude (direct) · **Repos touched:** `noetl/tools` (v3.1.0, PR [#47](https://github.com/noetl/tools/pull/47)), `noetl/server` (v3.0.1, PR [#171](https://github.com/noetl/server/pull/171))
+
+**Headline.** Stripped the diagnostic `tracing::debug!` scaffolding added during the prior-session e2e triage, kept the production fixes, opened + merged the two PRs, bumped pointers.  Tracks the [#49](https://github.com/noetl/ai-meta/issues/49) Rust-server parity umbrella.
+
+### What landed
+
+- **noetl-tools v3.1.0** ([noetl/tools#47](https://github.com/noetl/tools/pull/47) MERGED):
+  - YAML boolean `when: true` in policy rules now checks `as_bool()` before the string-template fallthrough — `Value::Bool(true).as_str()` returns `None`, so the pre-fix code never matched.
+  - `|tojson` fallback: when a single `{{ expr }}` template renders a complex object, minijinja emits Python-style repr (`True`/`None`); the engine retries with `|tojson` appended to produce valid JSON.
+  - `UndefinedBehavior::Chainable` on the tools template engine — matches the server's permissive undefined-variable behaviour so `{{ iter.item }}` returns undefined rather than throwing.
+  - Test hygiene: two tests (`test_render_value_roundtrip_complex_object`, `test_policy_rules_extraction_from_wire_format`) were outside the `mod tests {}` block — moved inside, removed `eprintln!` debug prints.
+
+- **noetl-server v3.0.1** ([noetl/server#171](https://github.com/noetl/server/pull/171) MERGED):
+  - Result-store PUT body limit raised to 64 MB (`DefaultBodyLimit::max(64 * 1024 * 1024)`) — Axum's default 2 MB limit was rejecting 15 MB+ result payloads with HTTP 413.
+  - `render_pipeline_config` stashes `set`/`args`/`spec`/`command` blocks before Tera rendering and restores them after.
+  - `iter` namespace map in `build_iteration_command` so `{{ iter.item }}` resolves during fan-out.
+  - `cmd_render_ctx` uses `command.context.clone().unwrap_or_default()` instead of the raw orchestrator context, so per-command overrides propagate.
+  - Stripped diagnostic `tracing::debug!` blocks from `commands.rs` + `execute.rs`.
+
+### Validation
+
+All 7 e2e sweep playbooks PASS on the Rust-only kind stack (Rust server + Rust worker, Python scaled to 0) — confirmed in the prior session before the cleanup; these PRs are logging-only deltas on top of the validated source trees.
+
+### Pointers + issues
+
+- ai-meta@316048c — `chore(sync): bump tools to d294a6c (v3.1.0)`
+- ai-meta@6590bd6 — `chore(sync): bump server to 33789b0 (v3.0.1)`
+- Commented landing on [#49](https://github.com/noetl/ai-meta/issues/49); corrected the stale `Refs #69` citation the PRs carried (#69 is the closed worker `output_select` bug, not these fixes).
+
+### Deferred
+
+`repos/worker/Cargo.toml` still pins `noetl-tools = { path = "../tools" }` for local testing.  Reverting to `noetl-tools = "3"` (crates.io) is blocked on **noetl-tools v3.1.0 publishing to crates.io** — currently crates.io is at v3.0.0; the v3.1.0 release commit carries `[skip ci]`, so the publish CI didn't fire.  Reverting now would regress the worker to the pre-fix v3.0.0.
+
+---
+
 ## 2026-06-09 (#77 CLOSED — all 5 PRs merged: noetl-tools v3.0.0 + noetl-server v3.0.0 + e2e#35 + cli v4.10.0 + worker#66)
 
 **Agent:** Claude (direct) · **Repos touched:** `noetl/tools` (v3.0.0), `noetl/server` (v3.0.0), `noetl/e2e` (PR [#35](https://github.com/noetl/e2e/pull/35)), `noetl/cli` (v4.10.0, PR [#57](https://github.com/noetl/cli/pull/57)), `noetl/worker` (PR [#66](https://github.com/noetl/worker/pull/66))
