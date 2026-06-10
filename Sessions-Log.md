@@ -14,6 +14,34 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-10 (#79 closed — e2e kind-val runner scripts updated to current noetl CLI surface)
+
+**Agent:** Claude (direct — `repos/e2e` is non-Rust) · **Repos touched:** `noetl/e2e` (PR [#37](https://github.com/noetl/e2e/pull/37)); pointer bump in ai-meta; e2e wiki (new Kind-Val Runners page).
+
+**Headline.** Both `scripts/kind_validate_fanout_reduce.sh` and `scripts/kind_validate_container_callback.sh` aborted immediately on `error: unrecognized subcommand 'playbook'`. They targeted the retired `noetl playbook register/execute` + `noetl execution status/events` verbs. The validation logic and the asserted event taxonomy (`step.enter` / `command.completed` / `node_name` / fan-in barrier) were intact — only the CLI invocation layer had drifted.
+
+**Root cause.** The maintained CLI surface (stable from v2.17.0 through the v4.x `repos/cli` line) is `register playbook` / `exec` / `status` / `query`; the runners were never updated when the old `playbook` / `execution` command groups were removed.
+
+**Fix ([e2e#37](https://github.com/noetl/e2e/pull/37), squashed to `a3594b3`).**
+- `noetl playbook register --file F` → `noetl register playbook --file F`.
+- `noetl playbook execute --path P --output json` → `noetl exec <catalog-path> --runtime distributed --json` (exec by `metadata.path`, not the bare name).
+- `noetl execution status --id ID --output json` → `noetl status ID --json`.
+- `noetl execution events --id ID --output json` → `noetl query "SELECT … FROM noetl.event WHERE execution_id = ID ORDER BY event_id" --format json` (no `events` verb today; rows wrap under `.result`; `noetl.event` has no timestamp column so the barrier-ordering assertion compares `event_id`, replacing the removed `created_at`).
+- Fail-fast CLI-surface guard added to each runner (names the missing verb + installed version).
+- container_callback: default `NOETL_SERVER_DEPLOY` → `noetl-server-rust`; `run_probe` now takes the catalog path explicitly.
+
+**Validation (local kind, server-rust v3.0.1 + worker-rust, :8082).**
+- **fanout_reduce — PASS** start-to-finish, no manual workaround (final COMPLETED; exactly one `step.enter` for `reduce_customer`; reduce `command.completed` after both upstreams).
+- **container_callback** — now drives register → exec → terminal COMPLETED cleanly; stops at the metric-delta assertion because the deployed `noetl-k8s-watcher` image lacks `curl` (`watcher.sh: curl: not found` → callback POST HTTP 000). Cluster-side watcher gap, tracked on [#80](https://github.com/noetl/ai-meta/issues/80); not the CLI surface.
+
+**Version-skew decision.** PATH binary is `noetl 2.17.0`; `repos/cli` submodule is v4.10.0. The targeted surface is identical across both, so the runners work on either. The installed binary lags the submodule by a major-version line — worth refreshing for general parity, but not required for these runners.
+
+**Wiki.** New [Kind-Val Runners](https://github.com/noetl/e2e/wiki/Kind-Val-Runners) page on the e2e wiki documents both runners + the CLI-surface contract; linked from Home.
+
+**Pointer:** e2e → `a3594b3`; e2e wiki → `59413b1`.
+
+---
+
 ## 2026-06-10 (#82 closed — GUI credential View/Edit recovered for pre-wallet records; e2e fixture dedup + dev:kind script landed)
 
 **Agent:** Claude (direct — `repos/gui`/`repos/e2e` are non-Rust) · **Repos touched:** `noetl/gui` (PRs #36, #35; v1.11.0 + v1.11.1), `noetl/e2e` (PR #36); pointer bumps in ai-meta; wiki
