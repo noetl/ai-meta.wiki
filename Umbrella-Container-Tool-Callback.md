@@ -47,7 +47,7 @@ had left latent:
 | Layer | Symptom | Fix |
 | :-- | :-- | :-- |
 | Watcher image | `watcher.sh: curl: not found` → callback POST HTTP 000 (the retired `bitnami/kubectl:1.30.3` + a runtime install that never put curl on PATH) | image → `alpine/k8s:1.30.3` (kubectl + jq + curl baked in); drop the install hack — [ops#168](https://github.com/noetl/ops/pull/168) → `cacc513` |
-| Server insert | every callback 500'd: `column "attempt" of relation "event" does not exist` — the handler inserted `call.done` via a stale query targeting columns the deployed `noetl.event` doesn't have | inline INSERT matching `handlers::events`; outcome in a `chk_event_result_shape`-shaped `result` — [server#173](https://github.com/noetl/server/pull/173) → **v3.0.3** |
+| Server insert | every callback 500'd: `column "attempt" of relation "event" does not exist` — the handler inserted `call.done` via a stale query targeting columns the deployed `noetl.event` doesn't have | inline INSERT matching `handlers::events`; outcome in a `chk_event_result_shape`-shaped `result` — [server#173](https://github.com/noetl/server/pull/173) (sub-issue [server#174](https://github.com/noetl/server/issues/174)) → **v3.0.3** |
 | OOM path | watcher could never emit `failed_oom` (only read Job-level conditions); fixture's `bytes(40MiB)` was calloc-lazy so it never OOM'd; `completed_at` fallback `now` → HTTP 422 | pod-level `OOMKilled`→`failed_oom` classification + RFC3339 `now \| todate` ([ops#168](https://github.com/noetl/ops/pull/168)); fixture dirties pages via `bytearray` ([e2e#38](https://github.com/noetl/e2e/pull/38) → `6aaf06e`) |
 
 Final run:
