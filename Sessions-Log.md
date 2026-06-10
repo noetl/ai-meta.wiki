@@ -16,7 +16,7 @@ pick up where the last one ended.
 
 ## 2026-06-10 (full e2e regression re-sweep — 19→27/36; two orchestrator loop bugs fixed)
 
-**Agent:** Claude (direct — Rust + e2e fixtures) · **Repos touched:** `noetl/server` (PR [#175](https://github.com/noetl/server/pull/175)), `noetl/e2e` (PR [#39](https://github.com/noetl/e2e/pull/39)). PRs in flight (not merged) — no pointer bumps yet.
+**Agent:** Claude (direct — Rust + e2e fixtures) · **Repos touched:** `noetl/server` (PR [#175](https://github.com/noetl/server/pull/175)), `noetl/e2e` (PR [#39](https://github.com/noetl/e2e/pull/39)), `noetl/cli` (PR [#58](https://github.com/noetl/cli/pull/58), doc fix). **Merged + pointer-bumped**: ai-meta → server `480ba72` (v3.0.4), e2e `b0a5c85`, cli `a3e22ef`; issues #83/#84/#86 closed.
 
 **Headline.** Fresh full-platform regression sweep against the local kind cluster after rebuilding noetl-server to **v3.0.3** (the deployed image reported 3.0.2 — missing the #173 container-callback fix; worker already at v5.15.1 `99e2c66`). Config-driven 36-playbook sweep went **19→27/36 PASS** after fixes. Found **three distinct orchestrator/platform bugs**; fixed two, filed the third.
 
