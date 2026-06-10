@@ -14,6 +14,25 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-10 (full e2e regression re-sweep — 19→27/36; two orchestrator loop bugs fixed)
+
+**Agent:** Claude (direct — Rust + e2e fixtures) · **Repos touched:** `noetl/server` (PR [#175](https://github.com/noetl/server/pull/175)), `noetl/e2e` (PR [#39](https://github.com/noetl/e2e/pull/39)). PRs in flight (not merged) — no pointer bumps yet.
+
+**Headline.** Fresh full-platform regression sweep against the local kind cluster after rebuilding noetl-server to **v3.0.3** (the deployed image reported 3.0.2 — missing the #173 container-callback fix; worker already at v5.15.1 `99e2c66`). Config-driven 36-playbook sweep went **19→27/36 PASS** after fixes. Found **three distinct orchestrator/platform bugs**; fixed two, filed the third.
+
+**Bugs found.**
+- **[#83](https://github.com/noetl/ai-meta/issues/83) (FIXED, server#175)** — the fan-in/reduce barrier deadlocked *every* workflow loop. `build_incoming_arcs` counted a loop back-edge (`check_pagination → fetch_page`) as an upstream, so the barrier deferred the loop head forever (`Reduce step 'fetch_page' deferring dispatch — 1 of 2 upstream(s) still pending`). Fix: exclude back-edges via a new `forward_reachable` helper. fanout_reduce barrier unaffected.
+- **[#84](https://github.com/noetl/ai-meta/issues/84) (FIXED, server#175)** — `event.name` was never populated for arc evaluation, so the canonical `when: {{ event.name == "loop.done" }}` gate (10+ fixtures) never matched → in-step `loop:` steps hung after completion. Fix: inject `event.name = "loop.done"` into a completed loop step's next-arc context. Validated: `test_pagination_basic` completes.
+- **[#85](https://github.com/noetl/ai-meta/issues/85) (FILED, deep)** — workflow-arc loops can't re-enter an already-`Completed` step: the pass-2 `is_step_done` dispatch guard suppresses the loop-back, so offset/cursor pagination stall on the 2nd iteration (flaky: pass when 1 page suffices). Needs an event-sourced step-reset — left for follow-up. #83 is what lets such loops run their *first* iteration.
+- **[#86](https://github.com/noetl/ai-meta/issues/86) (FIXED, e2e#39)** — duckdb fixtures used `commands:` (plural); the tool field is `command`/`query`. Renamed across 4 storage/gcs fixtures; `save_all_storage_types` green.
+- **[#87](https://github.com/noetl/ai-meta/issues/87) (FILED)** — multi-tool (workbook-list) step: a later sub-tool can't reference an earlier sibling's output (`{{ generate_large.metadata.record_count }}` renders empty); surfaces in `save_edge_cases` (unquoted SQL position), masked in `save_all_storage_types` (quoted).
+
+**Other setup.** Re-registered all 5 test credentials (the dev cluster uses `NOETL_ALLOW_INSECURE_DEFAULT_KEY` → ephemeral per-pod key, so creds need re-registration after each server restart — by design; the stable fix is a fixed `NOETL_ENCRYPTION_KEY` in `noetl-secret`). Built + deployed the missing `paginated-api` test-server (`ops/ci/manifests/test-server/`) into kind — pagination/retry fixtures depend on it.
+
+**After-matrix (27/36).** Remaining 9 non-passes: 4 external (GCS×2, OpenAI, github-URL), 2 distributed-mode local-file sources (python_file/postgres_file — script not shipped to worker), 1 negative-test harness artifact (`should_error` — server's HTTP 400 reject *is* the expected failure), 2 multi-tool templating (#87). Targeted validators `kind_validate_fanout_reduce.sh` + `kind_validate_container_callback.sh` both PASS.
+
+**Pointers.** server PR [#175](https://github.com/noetl/server/pull/175) (`fix/orchestrator-loop-completion`, 26 orchestrator unit tests + 2 new). e2e PR [#39](https://github.com/noetl/e2e/pull/39). Validated against noetl-server v3.0.3 / noetl-worker v5.15.1.
+
 ## 2026-06-10 (#78 closed — worker pre-dispatch failures emit terminal `call.error`)
 
 **Agent:** Claude (direct — Rust, per `handoff-routing.md`) · **Repos touched:** `noetl/worker` (PR [#68](https://github.com/noetl/worker/pull/68), v5.15.1, sub-issue [worker#67](https://github.com/noetl/worker/issues/67)); worker wiki; ai-meta pointer bumps + wiki.
