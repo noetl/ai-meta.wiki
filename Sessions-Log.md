@@ -14,6 +14,24 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-10 (#78 closed — worker pre-dispatch failures emit terminal `call.error`)
+
+**Agent:** Claude (direct — Rust, per `handoff-routing.md`) · **Repos touched:** `noetl/worker` (PR [#68](https://github.com/noetl/worker/pull/68), v5.15.1, sub-issue [worker#67](https://github.com/noetl/worker/issues/67)); worker wiki; ai-meta pointer bumps + wiki.
+
+**Headline.** Fixed [noetl/ai-meta#78](https://github.com/noetl/ai-meta/issues/78): a command that failed **before tool dispatch** (credential-alias resolution, tool-config deserialization) `?`-propagated out of `CommandExecutor::execute_with_server_url` to the dispatch loop, which only logged `Command execution failed` — no `call.error` reached the server, so the execution hung at `command.started` forever (had to be `noetl cancel`'d by hand).
+
+**What landed.**
+- Typed `CredentialResolutionError` — terminal (`AliasNotFound` / `Invalid`) vs retryable (`Transient`), classified by type / HTTP status, not by string-matching `anyhow` messages.
+- `CredentialHttpError` surfaces the credential-fetch HTTP status so `classify_fetch_error` decides retryability by **code**: terminal for `404/400/401/403/500`, retryable for `408/429/502/503/504` + transport errors.
+- `CommandExecutor::handle_predispatch_failure` emits `call.error` + `command.failed` for terminal failures (and retry-exhausted transients via `MAX_PREDISPATCH_ATTEMPTS=3`); fresh transients emit nothing so the command path's retry runs.
+- Folded in the gated `noetl-tools` dep revert (`path = "../tools"` → `"3"`, Cargo.lock → 3.1.0) — this also unblocks the Docker image build (the path dep can't resolve in the build context).
+
+**Diagnosis correction.** The umbrella framed this as a "clean 404" from `/api/keychain/...`, but the worker has no such call — it resolves aliases via `/api/credentials/{alias}`. The live `pg_noetl_k8s` failure is actually an HTTP **500 "Decryption failed: aead::Error"**. The status-aware classification handles both 404 and the real 500 as terminal.
+
+**Validation.** `cargo build`/`test` (133 lib + 9 integration, +7 new) / `clippy` green. Kind-val on local Rust stack (rebuilt worker image loaded into kind `noetl`): `test/postgres` (`pg_noetl_k8s`) → `call.error` → `command.failed` → `playbook.failed` (no hang; worker log: *"Pre-dispatch failure is terminal; emitted call.error + command.failed ..."*); `hello_world` → `playbook.completed`.
+
+**Pointers.** ai-meta → worker `99e2c66`; worker wiki `987abba` (worker-credentials *Pre-dispatch failure handling*). PR [worker#68](https://github.com/noetl/worker/pull/68); sub-issue [worker#67](https://github.com/noetl/worker/issues/67) (auto-closed). Handoff thread `2026-06-09-worker-predispatch-call-error` completed directly by Claude (not Codex) and archived.
+
 ## 2026-06-10 (#80 closed — container_callback chain green end to end)
 
 **Agent:** Claude (direct — Rust + ops + e2e) · **Repos touched:** `noetl/ops` (PR [#168](https://github.com/noetl/ops/pull/168)), `noetl/server` (PR [#173](https://github.com/noetl/server/pull/173), v3.0.3), `noetl/e2e` (PR [#38](https://github.com/noetl/e2e/pull/38)); three pointer bumps in ai-meta; ai-meta wiki.
