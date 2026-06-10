@@ -33,6 +33,35 @@ the watcher's callback is recorded by
 dashboard signal.  Tracked as a comment on this umbrella issue
 until the worker repo's catalog is ready for a sub-issue.
 
+## Validation closeout (2026-06-10) — chain green end to end
+
+Acceptance criterion #5 (kind validation) is now **GREEN both
+probes**: `repos/e2e/scripts/kind_validate_container_callback.sh`
+asserts happy_path → `succeeded` and oom → `failed_oom`, and both
+counter-delta probes pass on the local kind cluster.
+
+Reaching green past the watcher-deploy point ([#80](https://github.com/noetl/ai-meta/issues/80))
+surfaced and fixed three layered bugs that the Round-1/2/5 wiring
+had left latent:
+
+| Layer | Symptom | Fix |
+| :-- | :-- | :-- |
+| Watcher image | `watcher.sh: curl: not found` → callback POST HTTP 000 (the retired `bitnami/kubectl:1.30.3` + a runtime install that never put curl on PATH) | image → `alpine/k8s:1.30.3` (kubectl + jq + curl baked in); drop the install hack — [ops#168](https://github.com/noetl/ops/pull/168) → `cacc513` |
+| Server insert | every callback 500'd: `column "attempt" of relation "event" does not exist` — the handler inserted `call.done` via a stale query targeting columns the deployed `noetl.event` doesn't have | inline INSERT matching `handlers::events`; outcome in a `chk_event_result_shape`-shaped `result` — [server#173](https://github.com/noetl/server/pull/173) → **v3.0.3** |
+| OOM path | watcher could never emit `failed_oom` (only read Job-level conditions); fixture's `bytes(40MiB)` was calloc-lazy so it never OOM'd; `completed_at` fallback `now` → HTTP 422 | pod-level `OOMKilled`→`failed_oom` classification + RFC3339 `now \| todate` ([ops#168](https://github.com/noetl/ops/pull/168)); fixture dirties pages via `bytearray` ([e2e#38](https://github.com/noetl/e2e/pull/38) → `6aaf06e`) |
+
+Final run:
+```
+kind-val: PASS — happy_path   (state=succeeded  counter delta = 1)
+kind-val: PASS — oom          (state=failed_oom counter delta = 1)
+kind-val: ALL PROBES PASS — Container Tool Callback chain green
+```
+
+The watcher now also classifies `failed_image_pull`
+(`ImagePullBackOff`) via the same pod-status path, matching the
+six-variant `TerminalState` taxonomy the server's Round-2 endpoint
+already accepted.
+
 ## Goal
 
 Design + implement the callback pattern that lets the Rust worker

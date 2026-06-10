@@ -14,6 +14,33 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-10 (#80 closed — container_callback chain green end to end)
+
+**Agent:** Claude (direct — Rust + ops + e2e) · **Repos touched:** `noetl/ops` (PR [#168](https://github.com/noetl/ops/pull/168)), `noetl/server` (PR [#173](https://github.com/noetl/server/pull/173), v3.0.3), `noetl/e2e` (PR [#38](https://github.com/noetl/e2e/pull/38)); three pointer bumps in ai-meta; ai-meta wiki.
+
+**Headline.** The watcher's missing `curl` ([#80](https://github.com/noetl/ai-meta/issues/80)) was the named blocker, but fixing it uncovered two more layered bugs beneath it. With all three fixed, `kind_validate_container_callback.sh` is **green both probes** — happy_path → `succeeded`, oom → `failed_oom` — closing the last blocker on the [#43](https://github.com/noetl/ai-meta/issues/43) container-callback chain.
+
+**Root cause (three layers).**
+1. **Watcher image / curl** — `repos/ops/ci/manifests/k8s-watcher/deployment.yaml` used the retired `bitnami/kubectl:1.30.3` (removed from Docker Hub; the live cluster was patched to the `bitnamilegacy` archive image as a stopgap) with a runtime `apt/apk install jq curl` step that never put `curl` on PATH. Every callback POST hit `curl: not found` → HTTP 000, so `noetl_container_callback_total` never bumped.
+2. **Server insert schema** — once curl worked, the POST reached the server and 500'd: `handlers::container_callback` emitted its resume `call.done` via `db::queries::event::insert_event`, whose SQL targets `attempt` + `id` columns and `RETURNING id` — none of which exist on the deployed `noetl.event` (PK `(execution_id, event_id)`). `column "attempt" of relation "event" does not exist`. The normal ingestion path (`handlers::events`) uses the correct column set; only this handler wired into the stale module.
+3. **OOM path (never functional)** — the watcher's `classify_state()` only read Job-level conditions, so it could emit `succeeded`/`failed`/`failed_timeout` but **never `failed_oom`**; and the e2e fixture's `bytes(40 * 1024 * 1024)` is calloc-backed (mapped to the zero page, never faulted in), so the container exited 0 instead of OOMing. A third bug hid behind those: `build_body`'s `completed_at` fallback for failed Jobs used bare jq `now` (a numeric Unix epoch the server rejects as a `DateTime<Utc>` → HTTP 422).
+
+**Fixes.**
+- **ops [#168](https://github.com/noetl/ops/pull/168)** (→ `cacc513`): image → `alpine/k8s:1.30.3` (kubectl + jq + curl baked in), drop the install hack; add `classify_pod_failure()` reading the backing Pod's status (RBAC already grants pod reads) → `failed_oom` (OOMKilled) / `failed_image_pull` (ImagePullBackOff); `completed_at` fallback → RFC3339 `now | todate`.
+- **server [#173](https://github.com/noetl/server/pull/173)** (v3.0.3 → `5d2cf58`): replace `insert_event` with an inline INSERT matching `handlers::events`; terminal outcome rides in a `chk_event_result_shape`-conforming `result` envelope (`{status, context}`), `node_type` in `meta`. `cargo build`, clippy (no new warnings), 7 container_callback unit tests pass.
+- **e2e [#38](https://github.com/noetl/e2e/pull/38)** (→ `6aaf06e`): fixture uses a written-into `bytearray(64 MiB)` (one byte per 4 KiB page) so the kernel backs every page and the kubelet OOM-kills the pod.
+
+**Validation.** Confirmed the kind cluster enforces memory limits (120 MiB dirty alloc in a 32Mi pod → `OOMKilled` exit 137). Rebuilt the server image + reloaded into kind; restarted the watcher with the new script. Final run:
+```
+kind-val: PASS — happy_path   (state=succeeded  counter delta = 1)
+kind-val: PASS — oom          (state=failed_oom counter delta = 1)
+kind-val: ALL PROBES PASS — Container Tool Callback chain green
+```
+
+**Pointer bumps.** ai-meta@811b3da (ops `cacc513`) + ai-meta@12bb6d6 (server `5d2cf58`, v3.0.3) + ai-meta@649c646 (e2e `6aaf06e`). #80 closed by the ops pointer-bump commit; #43 (closed design issue) got a closing-the-loop note that acceptance #5 (kind validation) is green.
+
+---
+
 ## 2026-06-10 (#79 closed — e2e kind-val runner scripts updated to current noetl CLI surface)
 
 **Agent:** Claude (direct — `repos/e2e` is non-Rust) · **Repos touched:** `noetl/e2e` (PR [#37](https://github.com/noetl/e2e/pull/37)); pointer bump in ai-meta; e2e wiki (new Kind-Val Runners page).
