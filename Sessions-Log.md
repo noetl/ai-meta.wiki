@@ -14,6 +14,33 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-10 (#81 closed — noetl-server v3.0.2 fixes the container-tool `command` type contradiction; kind-val GREEN)
+
+**Agent:** Claude (direct, Rust per `agents/rules/handoff-routing.md`) · **Repos touched:** `noetl/server` (PR #172, v3.0.2); pointer bump in ai-meta; wiki
+
+**Headline.** The `container` tool kind couldn't execute with **any** `command` value — the server and worker disagreed on the type.  Server `ToolSpec.command` was `Option<String>` (scalar): an array `command: ["/bin/sh", "-c"]` failed the `ToolDefinition` untagged-enum match at deserialise time (`400 Bad Request: data did not match any variant of untagged enum ToolDefinition`).  Worker `ContainerConfig.command` is `Option<Vec<String>>` (a sequence): a scalar cleared the server but was then rejected by the worker (`Invalid container config: invalid type: string, expected a sequence`).  No value satisfied both schemas, so the container-callback chain couldn't be exercised — no K8s Job was ever created.
+
+### What landed
+
+- **Fix** (`repos/server/src/playbook/types.rs`, [server#172](https://github.com/noetl/server/pull/172), v3.0.2): typed `ToolSpec.command` as `Option<serde_json::Value>` — the same treatment `args` already gets and which already decoded its array fine.  A scalar stays a JSON string for the shell/db consumers (db tools read it via `query`'s `#[serde(alias = "command")]`); an array passes through unchanged to the worker's `ContainerConfig.command: Option<Vec<String>>`.  `ToolCall::from_spec` now forwards `command` verbatim instead of wrapping it in `serde_json::Value::String(...)`.  Worker side (`noetl-tools`) needed **no** change.
+- **Tests:** 2 new regression tests (`test_container_array_command_decodes_and_passes_through`, `test_scalar_command_stays_a_string`); `cargo test --lib playbook::types` 18/18; clippy clean on the change.
+
+### Validation (kind, manual approach)
+
+Built `localhost/noetl-server-rust:dev` with the fix, loaded into kind via image-archive, rolled `noetl-server-rust` (server only — no full-stack redeploy).  Reproduced the baseline 400 against the pre-fix server, then re-ran `container_callback_happy_path` (`command: ["/bin/sh","-c"]`) against the fixed server:
+
+- Server **accepted** it (no 400); execution `323132934439571456` dispatched.
+- Worker logs: `container.dispatch` → `container.dispatched` (no "expected a sequence").
+- K8s Job `noetl-container-dispatchcontainer-323132934439571456-kdrq7` reached `Complete 1/1`.  Pre-fix `kubectl get jobs` stayed empty.
+
+The chain's terminal-state counter-bump validation (`succeeded` / `failed_oom`) still depends on the resume path + [#79](https://github.com/noetl/ai-meta/issues/79) (runner-CLI refresh) / umbrella [#43](https://github.com/noetl/ai-meta/issues/43).
+
+### Pointers
+
+- Server pointer bumped: `repos/server` → `bd36672` (v3.0.2).
+- Closed [noetl/ai-meta#81](https://github.com/noetl/ai-meta/issues/81); board 3 → Done.
+- Dashboard reconciled: added open [#79](https://github.com/noetl/ai-meta/issues/79) + [#80](https://github.com/noetl/ai-meta/issues/80) to Home's Active-umbrellas table (were missing).
+
 ## 2026-06-09 (Full e2e regression sweep — v3.0.1 server + v3.1.0 tools: regression-clean; filed worker bug #78)
 
 **Agent:** Claude (direct) · **Repos touched:** none (validation + issue filing); credentials registered in the running kind cluster (`pg_k8s`, `pg_local`)
