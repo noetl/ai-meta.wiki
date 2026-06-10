@@ -14,6 +14,29 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-10 (#82 closed — GUI credential View/Edit recovered for pre-wallet records; e2e fixture dedup + dev:kind script landed)
+
+**Agent:** Claude (direct — `repos/gui`/`repos/e2e` are non-Rust) · **Repos touched:** `noetl/gui` (PRs #36, #35; v1.11.0 + v1.11.1), `noetl/e2e` (PR #36); pointer bumps in ai-meta; wiki
+
+**Headline.** After the Secrets Wallet migration ([#61](https://github.com/noetl/ai-meta/issues/61)) the credential section couldn't display some credentials on **View** or **Edit** — they failed with a generic toast.  Root cause is **not** a GUI API-shape change: the wallet moved credential storage to forward-only envelope encryption (`repos/server/src/services/credential.rs` — *"Forward-only — there is no legacy single-master-key path; a pre-wallet record must be re-registered"*).  `GET /api/credentials/{id}?include_data=true` calls `cipher.open_storage_json(&entry.data)`; records sealed under the old static/all-zeros key can't be unwrapped by the new KEK, so the server returns `500 Decryption failed: aead::Error`.  Proven live: all 21 stored (pre-wallet) credentials 500 on `include_data=true`, while a freshly-POSTed credential reads back its `data` exactly as before.  The GUI met that 500 with a dead-end toast — View silently failed, Edit never opened.
+
+### What landed
+
+- **GUI credential recovery** (`repos/gui/src/components/Credentials.tsx` + `styles/Credentials.css`, [gui#36](https://github.com/noetl/gui/pull/36), v1.11.0; **closes [#82](https://github.com/noetl/ai-meta/issues/82)**): **View** surfaces the real reason and points to Edit as the recovery path; **Edit** still opens the modal using the metadata already in the list row (name/type/description/tags) + a warning banner, with an empty-but-required data field — re-entering the secret and saving POSTs it back, re-sealing the record under the current wallet.  Happy path (wallet-era credentials) unchanged.
+- **`dev:kind` convenience script** (`repos/gui`, [gui#35](https://github.com/noetl/gui/pull/35), v1.11.1): `VITE_API_MODE=direct` + skip-auth Vite target that talks straight to the kind server on :8082, plus README.
+- **e2e fixture dedup** (`repos/e2e/.../tooling_non_blocking.yaml`, [e2e#36](https://github.com/noetl/e2e/pull/36)): removed a duplicate `enable_snowflake_probe`/`enable_nats_kv_probe` pair in the same `workload:` mapping (a serde_yaml dup-key defect; last-wins under PyYAML).  Canonical declarations + `{{ workload.* }}` references intact; no behavior change.
+
+### Validation
+
+`npm run type-check` + `npm run build` + `npm test` (4/4) green.  Live against the kind cluster (server :8082) + `npm run dev:kind` UI on :3001 via Playwright: View on a legacy credential → 500 caught → decrypt-specific toast (no silent failure); Edit on a legacy credential → modal opens with the warning banner, name (`pg_local`) + type (`PostgreSQL`) preserved, data field empty + required.  The re-save → re-seal loop confirmed at the API layer (a freshly-POSTed credential reads back its `data`).  e2e fixture: `yaml.safe_load` parses clean, both flags resolve to `False`, references + auth aliases intact.
+
+### Pointers
+
+- ai-meta → gui `8cacc9e` (v1.11.1); ai-meta → e2e `4a9ffbc`.
+- The worker `Cargo.toml` path-dep override (`noetl-tools = { path = "../tools" }`) remains in the working tree, **untouched** — gated on [#78](https://github.com/noetl/ai-meta/issues/78).
+
+---
+
 ## 2026-06-10 (#81 closed — noetl-server v3.0.2 fixes the container-tool `command` type contradiction; kind-val GREEN)
 
 **Agent:** Claude (direct, Rust per `agents/rules/handoff-routing.md`) · **Repos touched:** `noetl/server` (PR #172, v3.0.2); pointer bump in ai-meta; wiki

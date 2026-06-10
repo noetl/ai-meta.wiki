@@ -2,6 +2,10 @@
 
 **Status:** **CLOSED 2026-06-07 — umbrella is feature-complete.**  Every named phase + every queued follow-up + every cloud-specific dynamic-secret provider has shipped.  The platform-side wallet has nothing left to ship; future work would be new product surface (additional providers, additional residency-policy modes) rather than completing the original umbrella scope.
 
+**Downstream follow-ups (post-close, client-side):**
+
+- **2026-06-10 — GUI credential View/Edit recovery for pre-wallet records** ([noetl/gui#36](https://github.com/noetl/gui/pull/36); closes [noetl/ai-meta#82](https://github.com/noetl/ai-meta/issues/82)).  A consequence of Phase 1's **forward-only** storage (no legacy single-master-key path): credentials written before the wallet migration can't be decrypted by the new KEK, so `GET /api/credentials/{id}?include_data=true` returns `500 Decryption failed: aead::Error`.  The server is behaving correctly — this is a client fix.  The noetl-gui credential page now (a) explains the cause on **View** instead of a generic toast, and (b) on **Edit** reopens the modal with the list-row metadata (name/type/description/tags) + a warning banner and an empty-but-required data field, so re-entering the secret and saving re-seals the record under the current wallet — the supported recovery path for `a pre-wallet record must be re-registered`.  Response shape is unchanged; wallet-era credentials View/Edit untouched.
+
 **Feature inventory (all shipped):**
 
 - **1** Envelope encryption — credentials + keychain store per-record-DEK-wrapped-by-KEK self-describing blobs, fail-closed key (v2.19.8 → v2.21.0).
