@@ -14,6 +14,33 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-09 (Full e2e regression sweep — v3.0.1 server + v3.1.0 tools: regression-clean; filed worker bug #78)
+
+**Agent:** Claude (direct) · **Repos touched:** none (validation + issue filing); credentials registered in the running kind cluster (`pg_k8s`, `pg_local`)
+
+**Headline.** Ran the config-driven regression set (`repos/e2e/fixtures/playbook_test_config.yaml`, 36 enabled playbooks) against the Rust-only kind stack (noetl-server-rust `:dev` v3.0.1 code, noetl-worker-rust `:dev` local tools v3.1.0, Python scaled to 0).  Harness: `catalog register` → `POST /api/execute` → poll status → compare to the config's expected `execution_status`.  **Conclusion: no platform regression from the v3.0.1/v3.1.0 cleanup.**
+
+### What landed
+
+- **18 confirmed PASS** covering every code path the cleanup touched: core (`hello_world`, start/end-with-action), control flow / `when:` / tojson (`control_flow_workbook`, `weather_control_flow`), variables (5× `test_vars_*`), retries (`http_retry_*`, `python_retry_exception`, `postgres_retry_connection`, `duckdb_retry_query`), **nested-playbook composition** (`playbook_composition`), **postgres+http** (`http_to_postgres_simple`).
+- Every non-pass root-caused to **environment / fixture / harness**, not the platform:
+  - CLI v2.17.0 path-derivation quirk (bare-basename → 404 when a `<name>.yaml` sibling exists); the server has them registered and `POST /api/execute` runs them.
+  - External mock-HTTP (`api_url` flaky server) / GCS not present in kind (pagination, `retry_simple_config`, `python_http_example`, `python_gcs_example`, `duckdb_gcs_workload_identity`).
+  - Missing worker-FS script file (`python_file_example`).
+  - Missing `pg_local` credential (registered mid-run → postgres fixtures then reach a clean terminal).
+  - Fixture SQL drift (`save_*`: `truncate_tables` expects `simple_test_flat` which `create_tables` doesn't create — surfaced cleanly as `SQLSTATE 42P01`, i.e. the postgres-observability fix works).
+
+### Genuine bug found → filed [#78](https://github.com/noetl/ai-meta/issues/78)
+
+The missing-`pg_local` case exposed a **worker error-propagation gap**: a pre-dispatch failure (credential-alias resolution) `?`-propagates out of `CommandExecutor::execute_with_server_url`; the dispatch loop (`repos/worker/src/worker.rs:306`) only **logs** "Command execution failed" and emits **no** `call.error` → the execution **hangs at `command.started` forever** instead of reaching FAILED.  Violates `agents/rules/no-default-connection.md`.  Confirmed by before/after credential registration (missing → hang; present → clean terminal).  Pre-existing; independent of the v3.0.1/v3.1.0 work.  Labelled `ai-task` + `repo:worker` + `bug`; on roadmap board 3 (Todo).
+
+### Pointers
+
+- Regression result posted on [#49](https://github.com/noetl/ai-meta/issues/49#issuecomment-4666555824).
+- ai-meta `main` pushed earlier this session (`b2e8e83`): tools v3.1.0 + server v3.0.1 + ai-meta-wiki pointer bumps.
+
+---
+
 ## 2026-06-09 (E2E sweep cleanup — noetl-tools v3.1.0 + noetl-server v3.0.1; tracks #49)
 
 **Agent:** Claude (direct) · **Repos touched:** `noetl/tools` (v3.1.0, PR [#47](https://github.com/noetl/tools/pull/47)), `noetl/server` (v3.0.1, PR [#171](https://github.com/noetl/server/pull/171))
