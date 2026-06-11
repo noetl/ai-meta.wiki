@@ -14,6 +14,51 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-11 (RFC #90 Phase 1 shipped — bounded-drain `subscription` tool + source-client abstraction)
+
+**Headline.** Shipped **Phase 1 (Mode A — bounded drain)** of the
+[subscription/listener RFC](https://github.com/noetl/ai-meta/wiki/Umbrella-Subscription-Listener):
+a new atomic `subscription` registry tool plus the reusable source-client
+abstraction the later phases build on. First feature code under #90.
+
+**What landed.**
+- **`noetl-tools` v3.2.0** ([tools#50](https://github.com/noetl/tools/pull/50),
+  closes [tools#49](https://github.com/noetl/tools/issues/49)).  New tool kind
+  `subscription` (`operation: poll`) — a bounded drain that fetches up to
+  `batch` / until empty / until `timeout_ms` (both hard-capped, so the worker
+  slot is never held), acks per policy, and returns the normalized batch.
+- **Source-client abstraction** (`src/tools/source/`): the `SourceClient`
+  trait (`poll(&PollOptions) -> PollOutcome`), `PolledMessage` /
+  `AckMode` types, and shared `decode_payload` / `normalize_headers`
+  (RFC §7.1).  This is the deliverable later phases reuse — a continuous
+  runtime calls `poll` in a loop; a gateway push reuses the normalizers.
+- **Three backends.** NATS (refactors `js_consume` into the shared
+  `drain_pull_consumer`; the `nats` tool now delegates to it), Pub/Sub pull
+  (REST `pull`+`acknowledge` via gcp_auth, emulator support, feature
+  `pubsub`), Kafka poll (pure-Rust `kafka` crate, feature `kafka`; Phase-1
+  limits documented).  Worker dispatches via the generic registry — no
+  dispatch-match change.
+- **ops example** ([ops#169](https://github.com/noetl/ops/pull/169)):
+  `playbooks/examples/subscription_drain.yaml` — a scheduled bounded NATS
+  drain.
+- **Wiki**: [SubscriptionTool](https://github.com/noetl/tools/wiki/subscription-tool)
+  page on the tools wiki; RFC umbrella marked Phase 1 shipped.
+
+**Validation.** 323 lib tests + clippy `-D warnings` clean across
+`--no-default-features` / `--features pubsub` / `--all-features`.  **NATS poll
+path validated live against the in-cluster NATS JetStream broker** (port-forward;
+create stream → publish 3 → drain → ack → second drain returns 0).  Pub/Sub
+emulator path is emulator-gated; Kafka is adapter/unit level (no broker stood
+up this session).  The full in-cluster **playbook-dispatch** E2E rides the
+worker `noetl-tools` bump to v3.2.0 (cascades after the crates.io publish) —
+the worker dispatch is the same generic registry path every tool uses.
+
+**Pointers.** ai-meta pointer bumps: tools → v3.2.0, ops → subscription example,
+ai-meta-wiki.  #90 stays **open** (umbrella; Phases 2–7 remain).  Board: #90
+→ In progress.
+
+---
+
 ## 2026-06-11 (RFC #90 → v3 — header / attribute directive layer: redirect, pool routing, W3C trace)
 
 **Headline.** Revised the [subscription RFC](https://github.com/noetl/ai-meta/wiki/Umbrella-Subscription-Listener)

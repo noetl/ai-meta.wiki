@@ -3,7 +3,7 @@
 **ai-task:** [noetl/ai-meta#90](https://github.com/noetl/ai-meta/issues/90)
 · **Opened:** 2026-06-11
 · **Revised:** 2026-06-11 (v3 — header/attribute-as-instruction directive layer)
-· **Status:** Design / RFC — open for review.  No feature code lands until the model is accepted.
+· **Status:** **Phase 1 shipped (2026-06-11)** — the bounded-drain `subscription` tool (Mode A) landed in `noetl-tools` v3.2.0 ([tools#50](https://github.com/noetl/tools/pull/50), closes [tools#49](https://github.com/noetl/tools/issues/49)) + ops example ([ops#169](https://github.com/noetl/ops/pull/169)).  Phases 2–7 remain design / RFC, open for review.
 · **Primary repo:** `repos/tools` (the tool surface) — spans server / gateway / worker / cli / ops.
 · **Relates to:** [System Pool Design](Umbrella-System-Pool-Design) (#46), [Secrets Wallet](Umbrella-Secrets-Wallet) (#61), [Rust Server Port](Umbrella-Rust-Server-Port) (#49).
 
@@ -939,7 +939,7 @@ Each phase is independently shippable and kind-validated
 
 | Phase | Deliverable | Repos | Depends on |
 |---|---|---|---|
-| **1** | **Bounded-drain `subscription` tool (Mode A).** `tool: kind: subscription, operation: poll` for `nats` (wrap `js_consume`), `pubsub` pull, `kafka` poll. Atomic registry tool, feature-gated source clients. A scheduled-drain example. | `tools` (primary), `cli` (enum), `worker` (dep bump), `ops` (example) | — (reuses worker model) |
+| **1 ✅** | **Bounded-drain `subscription` tool (Mode A).** `tool: kind: subscription, operation: poll` for `nats` (wrap `js_consume`), `pubsub` pull, `kafka` poll. Atomic registry tool, feature-gated source clients. A scheduled-drain example. **Shipped 2026-06-11 — `noetl-tools` v3.2.0 ([tools#50](https://github.com/noetl/tools/pull/50)) + [ops#169](https://github.com/noetl/ops/pull/169).** | `tools` (primary), `worker` (dep bump), `ops` (example) | — (reuses worker model) |
 | **2** | **`kind: Subscription` type + runtime (Mode B) + header-directive engine (§7).** New catalog kind + validation; new run-mode; lifecycle events; `subscription`/`iot` pool segment in server routing + dedicated KEDA pool. **Header normalization + directive allowlist + redirect/pool/idempotency/content + W3C trace into the execution `meta` + child propagation.** | `server` (catalog kind + routing + trace in meta), `worker` (run-mode + directive engine), `tools` (normalizers), `ops` (pool + KEDA), `cli` (parse) | Phase 1; #46 routing |
 | **3** | **Gateway push-ingress (Mode C) + auth-gated directive trust.** `/ingress/{subscription}` routes; `hmac_sha256` / `bearer` / `pubsub_oidc` verifiers; Wallet-alias secrets; **directives parsed only after verification (§7.5)**; ingress + directive audit events. Pub/Sub push + webhook. | `gateway` (primary), `server` (catalog lookup), `ops` (Ingress + cert) | Phase 2; #61 Wallet |
 | **4** | **Store-and-forward spool (§8).** Configurable `spool`; circuit breaker; `gcs`/`s3`/`nats_object` backends; ordered replay; spool event types; spool-state KV. | `tools`/`worker` (spool engine + backends), `server` (event types + circuit-state endpoint/KV), `ops` (bucket + KV) | Phases 2–3 (matters most for push, Phase 3) |
@@ -967,6 +967,7 @@ umbrella closes after Phase 6 (Phase 7 is volume-gated).
 | **2026-06-11** | RFC drafted + filed as [#90](https://github.com/noetl/ai-meta/issues/90); board 3 (Todo); wiki page created. No code. |
 | **2026-06-11 (v2)** | First-class **`kind: Subscription`** catalog type (resolves the trigger-block question — full schematic + operational isolation) + a configurable **store-and-forward spool** layer (§8). 7-phase re-cut (spool = Phase 4). |
 | **2026-06-11 (v3)** | Configurable **header / attribute directive layer** (§7) — per-source metadata normalized into one `headers` map; opt-in allowlist of directives for redirect/pool routing, idempotency key, content hints, and W3C trace/mesh propagation; untrusted by default, push-ingress directive trust gated on auth (§7.5). Engine lands in Phase 2; auth-gated push directives in Phase 3. |
+| **2026-06-11 (Phase 1 shipped)** | **Bounded-drain `subscription` tool (Mode A) landed.** New atomic registry tool `subscription` (`operation: poll`) + the reusable `SourceClient` abstraction (`PolledMessage`/`PollOptions`/`PollOutcome`/`AckMode` + `decode_payload`/`normalize_headers`) with three backends: NATS (refactors `js_consume` into the shared `drain_pull_consumer`), Pub/Sub pull (REST + gcp_auth, emulator support), Kafka poll (pure-Rust, feature-gated). Worker dispatches via the generic registry — no dispatch-match change. **NATS poll path validated live against the in-cluster NATS JetStream broker** (create stream → publish → drain → ack → second-drain-empty); Pub/Sub emulator-gated; Kafka adapter-level. Ships in `noetl-tools` **v3.2.0** ([tools#50](https://github.com/noetl/tools/pull/50), closes [tools#49](https://github.com/noetl/tools/issues/49)) + ops example ([ops#169](https://github.com/noetl/ops/pull/169)). Wiki: [SubscriptionTool](https://github.com/noetl/tools/wiki/subscription-tool). |
 
 ## 13. Next concrete steps
 
@@ -976,8 +977,12 @@ umbrella closes after Phase 6 (Phase 7 is volume-gated).
    allowlisted keys/values.
 2. **Review the spool tradeoff matrix** (§8.2) — confirm `hybrid` (pull)
    / `buffer_and_ack` (push) defaults.
-3. **Confirm Phase 1 scope** — the `subscription` drain tool unifying
-   `js_consume` + Pub/Sub-pull + Kafka-poll. Open `noetl/tools#NN`.
+3. ~~**Confirm Phase 1 scope** — the `subscription` drain tool unifying
+   `js_consume` + Pub/Sub-pull + Kafka-poll. Open `noetl/tools#NN`.~~
+   **Done 2026-06-11** — shipped as `noetl-tools` v3.2.0 ([tools#50](https://github.com/noetl/tools/pull/50), closes [tools#49](https://github.com/noetl/tools/issues/49)).
+   Remaining Phase 1 housekeeping: worker `noetl-tools` dependency bump to
+   v3.2.0 (cascade after the crates.io publish), then a full in-cluster
+   playbook-dispatch E2E on a worker carrying the tool.
 4. **Decide open questions 1, 2, 7, 8, 9, 14** before Phase 2/3/4 — they
    shape the schema (runtime packaging, dedup, directive precedence,
    idempotency-key vs message_id, header-chosen credentials, ack timing).
