@@ -14,6 +14,56 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-11 (#89 shipped — JSON `null` round-trips through `{{ step }}`; root cause was the server renderer, not the worker — server v3.0.6)
+
+**Headline.** Closed [#89](https://github.com/noetl/ai-meta/issues/89),
+the null-serialization bug #88 surfaced.  The cursor pagination fixture
+walked all 4 fetch pages but its 4th `check_pagination` Python step
+crashed on the terminal page: the API returns `next_cursor: null`, and
+re-injecting the whole `{{ fetch_page }}` envelope into the next step's
+input rendered that field as the JS token `undefined` — invalid JSON —
+so the consuming step received `response` as a raw `str` and died with
+`AttributeError: 'str' object has no attribute 'get'`.
+
+**Root cause — server, not worker.** The issue hypothesized the worker.
+Tracing the corrupt `command.issued` `args.response` showed it's emitted
+by the **server** orchestrator, which renders next-step inputs via
+`repos/server/src/template/jinja.rs::render_to_value`.  Two facts
+combined: `json_value_to_minijinja` maps a JSON `null` to
+`Value::UNDEFINED`, and minijinja renders a map with Python-style repr,
+so the field surfaces as the bare token `undefined`.  `render_to_value`
+then failed `serde_json::from_str` and fell through to returning the
+entire envelope as a string.  The noetl-tools `TemplateEngine::render_value`
+already had a `| tojson` retry for exactly this case; the server's
+renderer was a divergent copy that lacked it.
+
+**Fix.** [server#177](https://github.com/noetl/server/pull/177) (**v3.0.6**)
+adds the `| tojson` retry to `render_to_value`: a lone `{{ expr }}` whose
+plain render is container-shaped-but-invalid JSON re-renders with
+`| tojson`, and `minijinja_to_json` maps undefined/none → JSON `null`, so
+a `null` field round-trips as `null` and the downstream step receives a
+parsed object.  5 new regression tests (null in nested + top-level
+objects, null array element, explicit `| tojson` no-double-pipe, scalars
+unchanged); 619 lib + 8 parity tests green; clippy clean.
+
+**Kind validation.** Built `noetl-server-rust:dev`, loaded into the local
+kind cluster (`podman save` → `kind load image-archive`), rolled
+`noetl-server-rust`, re-ran `tests/pagination/cursor/cursor` against the
+live `paginated-api` test-server.  Baseline (unfixed) reproduced the bug:
+4th `check_pagination` → `command.completed error`, `args.response`
+carried `next_cursor": undefined`.  Fixed: all 4 cycles → `success`,
+terminal `args.response` = `next_cursor": null`, execution completed
+through `end`, `validate_results` → `status=success, total_events=35,
+first_id=1, last_id=35` — matching the offset fixture's clean
+full-collection result.  No error events.
+
+**Pointers.** ai-meta → server `8e17fbe` (v3.0.6).  Standing direction
+honored — Claude wrote the Rust directly, no Codex.  Left the unrelated
+uncommitted items (`repos/.dockerignore`, `scripts/start_noetl_ui.command`)
+untouched.
+
+---
+
 ## 2026-06-10 (#88 shipped — pagination fixtures read `response.body.*`; #89 filed — worker null→`undefined` serialization)
 
 **Headline.** Closed the pagination fixture-path follow-up
