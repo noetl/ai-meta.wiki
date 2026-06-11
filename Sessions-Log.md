@@ -49,13 +49,35 @@ abstraction the later phases build on. First feature code under #90.
 path validated live against the in-cluster NATS JetStream broker** (port-forward;
 create stream → publish 3 → drain → ack → second drain returns 0).  Pub/Sub
 emulator path is emulator-gated; Kafka is adapter/unit level (no broker stood
-up this session).  The full in-cluster **playbook-dispatch** E2E rides the
-worker `noetl-tools` bump to v3.2.0 (cascades after the crates.io publish) —
-the worker dispatch is the same generic registry path every tool uses.
+up this session).
 
-**Pointers.** ai-meta pointer bumps: tools → v3.2.0, ops → subscription example,
-ai-meta-wiki.  #90 stays **open** (umbrella; Phases 2–7 remain).  Board: #90
-→ In progress.
+**Full in-cluster playbook-dispatch E2E — green.** Built worker + server
+images carrying the tool, loaded into kind, rolled, ran
+`examples/subscription_e2e`: `subscription` poll drained **count=5,
+acked=true**, the NATS consumer went 5→0 pending, the execution reached
+**COMPLETED** with `call.done`/`command.completed`/`playbook.completed` in the
+event log.  The E2E surfaced **two integration gaps the unit + live-NATS tests
+could not** — both fixed and re-validated end-to-end:
+
+1. **server v3.1.0** ([server#178](https://github.com/noetl/server/pull/178))
+   — the orchestrator validates every step's `tool.kind` against a typed
+   `ToolKind` enum, so `kind: subscription` was rejected at `POST /api/execute`
+   with HTTP 400 until the `Subscription` variant was added.
+2. **worker v5.15.2** ([worker#71](https://github.com/noetl/worker/pull/71))
+   — `apply_credential` only knew postgres/bearer/api_key/basic; a type-`nats`
+   credential errored ("unsupported type 'nats'"), so the no-default-connection
+   `auth:` alias pattern failed for the nats + subscription tools.  Fixed by
+   merging the credential's connection fields into the tool config.
+
+Also re-confirmed the local dev wallet's **ephemeral KEK** behaviour (a server
+roll re-keys, so playbook credentials must be re-registered after — per the
+roll-staleness note).  Cluster **restored to a clean `:dev` build** (validated
+images re-tagged; re-smoke green: drain count=2 acked=true → COMPLETED).
+
+**Pointers.** ai-meta pointer bumps: tools → v3.2.0, worker → v3.2.0 (#70)
+then v5.15.2 (#71), server → v3.1.0, ops → subscription example, ai-meta-wiki
++ noetl-tools-wiki.  #90 stays **open** (umbrella; Phases 2–7 remain).  Board:
+#90 → In progress.
 
 ---
 
