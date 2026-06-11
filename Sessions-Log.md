@@ -14,6 +14,58 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-10 (e2e follow-ups: #87 multi-tool sibling refs shipped; #85 loop re-entry deferred)
+
+Picked up the two open regression-sweep follow-up bugs from the
+2026-06-10 sweep.  Standing direction honored — Claude wrote all
+Rust directly (no Codex handoffs).
+
+**[#87](https://github.com/noetl/ai-meta/issues/87) — multi-tool sibling references — CLOSED.**
+Root cause in `noetl-tools` `TaskSequenceTool::execute` (the
+runtime for `tool: [list]` multi-tool steps): each sub-tool's
+result was stored in `labeled_results` for the aggregated step
+output but **never injected into the running context**, so a later
+sub-tool referencing an earlier sibling via `{{ <label>.<field> }}`
+rendered empty.  Masked wherever the reference sat in a quoted
+position (empty render = valid `''`); surfaced as a
+`syntax error at or near ","` in an unquoted numeric SQL position
+(`save_edge_cases` `test_large_payload`:
+`VALUES ('large_payload_test', {{ generate_large.metadata.record_count }}, ...)`).
+Fix: inject each sub-tool's result under its label after it
+completes, with a synthetic `.data` self-reference (mirrors the
+server's `build_context` shape) so both `{{ label.field }}` and
+`{{ label.data.field }}` resolve.  Also visible to a later python
+sub-tool's stdin `variables`.  2 new unit tests; 300/0 tools lib.
+
+- Ship: [tools#48](https://github.com/noetl/tools/pull/48) → **noetl-tools v3.1.1** (published to crates.io after a transient HTTP2-flake re-run); worker adopts via [worker#69](https://github.com/noetl/worker/pull/69) (Cargo.lock → 3.1.1, `^3` covered it).
+- Validation: built a worker image against the 3.1.1 code (cargo `[patch.crates-io]` to the local tools tree), loaded into the kind cluster, re-registered credentials.  `save_edge_cases` `test_large_payload` → `record_count = 100` with **no** SQL syntax error; `save_delegation_test` completed clean (its unquoted `{{ generate_data.value }}` postgres insert would have failed if the sibling ref rendered empty).
+- Pointers: ai-meta → tools `76f942a` (v3.1.1) + tools-wiki `4962f8b` + worker `b97f642`.  Tools wiki: added a *Multi-tool steps (`task_sequence`)* section.
+
+**[#85](https://github.com/noetl/ai-meta/issues/85) — workflow-arc loop can't re-enter a completed step — DEFERRED (kept open).**
+The filed root cause (the pass-2 `is_step_done` guard suppressing
+the loop back-edge dispatch) is real and fixed by a back-edge
+detector — a matched arc `src → target` where `target` is
+terminal, `target` can forward-reach `src` (cycle), and `src`
+completed strictly after `target` (recency, which disambiguates
+the two arcs of a 2-cycle).  The guard is bypassed for recognized
+back-edges and the target re-dispatched; no state reset (the
+re-dispatch's own `step.enter`/`command.issued` re-activate it).
+608 server lib tests + 5 new pass.
+
+But kind validation found a **second, deeper layer**: the loop
+re-enters and no longer hangs, yet the loop **variable does not
+propagate** across iterations.  `set: ctx.X` mutations are
+recomputed per orchestrator pass from step results and revert to
+the workload default whenever the producing step is re-dispatched.
+A minimal counter-loop driven by `set: ctx.counter: {{ work.next_counter }}`
+thrashes (`work` dispatched with counter `0,0,1,0,1,2,…` instead
+of `0,1,2,3`), so offset/cursor pagination still stall.  This is
+the "event-sourced step re-enter / loop iteration signal" the
+issue body anticipated — the Rust orchestrator has no durable ctx
+state across passes.  Held as **draft [server#176](https://github.com/noetl/server/pull/176)** (not merged — a clean hang is more debuggable than a non-deterministic thrash); detailed next-step proposal (durable `context.set` events reconstructed in `from_events`) recorded on [#85](https://github.com/noetl/ai-meta/issues/85).  Board #85 → In progress.
+
+---
+
 ## 2026-06-10 (full e2e regression re-sweep — 19→27/36; two orchestrator loop bugs fixed)
 
 **Agent:** Claude (direct — Rust + e2e fixtures) · **Repos touched:** `noetl/server` (PR [#175](https://github.com/noetl/server/pull/175)), `noetl/e2e` (PR [#39](https://github.com/noetl/e2e/pull/39)), `noetl/cli` (PR [#58](https://github.com/noetl/cli/pull/58), doc fix). **Merged + pointer-bumped**: ai-meta → server `480ba72` (v3.0.4), e2e `b0a5c85`, cli `a3e22ef`; issues #83/#84/#86 closed.
