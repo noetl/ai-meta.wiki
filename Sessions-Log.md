@@ -14,6 +14,55 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-11 (RFC #90 → v2 — first-class `kind: Subscription` type + store-and-forward spool)
+
+**Headline.** Revised the [subscription RFC](https://github.com/noetl/ai-meta/wiki/Umbrella-Subscription-Listener)
+to v2 with two review refinements. Still design-only.
+
+**1 — `kind: Subscription` first-class catalog type.** Resolves the old
+open question (distinct kind vs `trigger:` block) in favour of a
+**dedicated catalog type** registered alongside `kind: Playbook`. It
+*completely* isolates the class: own type + validation, own dedicated
+runtime + worker pool + command segment (`noetl.commands.subscription`/
+`iot.*`), own lifecycle (register → activate → pause/resume → drain →
+deactivate, each event-logged), own KEDA scaling on source backlog. The
+three prongs (bounded-drain A / continuous runtime B / gateway push C)
+become **activation modes** of this one type. A `trigger:` flag would
+entangle subscription lifecycle into the step orchestrator and default
+the firehose onto the shared stream; a distinct type keeps isolation both
+schematic and operational.
+
+**2 — configurable store-and-forward spool (RFC §7).** When a downstream
+(target storage / DB / produced-to Pub/Sub-Kafka topic) is unavailable, a
+**circuit breaker** trips and incoming messages accumulate in a fallback
+buffer, replayed in order on recovery. The durability tradeoff is the
+explicit `spool.mode` knob — `off` (stop-acking, the source is the
+buffer; cheapest but bounded by source retention + useless for
+non-redelivering webhooks), `buffer_and_ack` (write-to-durable-store
+then ack; survives arbitrary outages + push sources, costs a write/msg),
+`hybrid` (escalate). Backends reuse existing object-store primitives —
+`gcs`/`s3` via the Result-Store `noetl://` payload-ref pattern
+(`repos/server/src/services/result_store.rs`, `repos/tools/src/tools/artifact.rs`),
+`nats_object` via the NATS Object Store ops already in the `nats` tool,
+`local_disk` for CLI. Ordering (`per_key` lanes) + idempotency on
+`message_id` + poison→dead-letter + retention/drain policy. Fully
+event-logged (`subscription.message.spooled` / `circuit.opened` /
+`circuit.closed` / `spool.draining` / `message.replayed` /
+`message.dead_lettered`) so an entire outage is replayable from the log;
+payload bytes → tenant object store (external, keychain-auth per
+data-access-boundary), metadata + ref + SHA-256 → the event log. Works
+across in-cluster (NATS-KV circuit state) / Cloud Run (HTTPS flow-back) /
+CLI-local (file).
+
+**Plan re-cut.** 7 phases — Phase 1 unchanged (bounded-drain tool);
+`kind: Subscription` + runtime = Phase 2; gateway push = Phase 3; **spool
+= Phase 4** (right after push, where `buffer_and_ack` is non-optional);
+Cloud Run 5; CLI local 6; scale-hardening 7. Issue #90 body + a
+[v2 delta comment](https://github.com/noetl/ai-meta/issues/90#issuecomment-4681579943)
+updated. No pointer bump beyond the wiki.
+
+---
+
 ## 2026-06-11 (RFC filed — subscription / listener tool for Pub/Sub, NATS, Kafka, webhooks — #90, design only)
 
 **Headline.** Filed [#90](https://github.com/noetl/ai-meta/issues/90)
