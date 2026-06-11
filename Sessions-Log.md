@@ -14,6 +14,59 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-11 (RFC filed — subscription / listener tool for Pub/Sub, NATS, Kafka, webhooks — #90, design only)
+
+**Headline.** Filed [#90](https://github.com/noetl/ai-meta/issues/90)
+(ai-task, repo:tools, board 3 Todo) with a full RFC on the wiki:
+[Umbrella-Subscription-Listener](https://github.com/noetl/ai-meta/wiki/Umbrella-Subscription-Listener).
+Design deliverable — **no feature code**.
+
+**The tension.** A listener is inherently long-lived; a worker tool is
+inherently atomic. The `nats` tool already encodes this — `js_consume`
+is a *bounded* pull, "not subscriptions," because a long-lived
+subscription would hold a worker slot and violate the execution model
+(`repos/tools/src/tools/nats.rs:8-20`). The RFC resolves it by splitting
+listening from processing across three prongs:
+
+- **A — bounded-drain tool** (`tool: subscription`, op `poll`): atomic,
+  a registry tool like the other 18, a generalized `js_consume` across
+  Pub/Sub-pull / NATS / Kafka. Reuses the worker model wholesale, **no
+  new runtime — ships first** (Phase 1).
+- **B — listener runtime**: a long-lived ingress host that turns each
+  message into a normal `POST /api/execute`. Runs on an in-cluster
+  KEDA-scaled **dedicated pool** *or* out-of-cluster on **Cloud Run**.
+  IoT firehose isolated on a dedicated `iot` command segment + worker
+  pool so the shared stream never degrades (req. 3).
+- **C — gateway push-ingress**: `/ingress/{listener}` for webhooks +
+  Pub/Sub-push; verifies HMAC / bearer / Pub/Sub-OIDC; secrets from the
+  **Secrets Wallet** by alias, never gateway env. Verify-and-forward;
+  never touches domain data.
+
+**Traceability.** Same event envelope in local (CLI `noetl listen` +
+a `FileEventSink` reusing the executor's pluggable
+`EventSink`), in-cluster, and out-of-cluster (Cloud Run emits via HTTPS,
+holds no DB connection per `data-access-boundary`). The event log is the
+single traceability story regardless of where the listener ran.
+
+**Grounding.** Built on a parallel code study citing real files: tool
+trait/registry (`repos/tools/src/registry.rs:132`,
+`tools/mod.rs:56-79`), worker pull loop + `pending_callback` async path
+(`worker/src/worker.rs:234`, `executor/command.rs:205-457`), container
+callback precedent (`server/.../container_callback.rs`), command publish
++ pool routing (`server/.../execute.rs:684-742`), KEDA scalers
+(`ops/ci/manifests/keda/scaledobject-worker-*.yaml`), gateway auth +
+callback ingress (`gateway/src/main.rs:230-288`,
+`auth/middleware.rs`), Secrets Wallet envelope
+(`server/src/crypto/envelope.rs`), CLI local mode + `EventSink`
+(`cli/src/playbook_runner.rs`, `cli/executor/src/events.rs`).
+
+**Plan.** 6 phases (tools → worker/server → gateway → cloud-run → cli →
+scale-hardening). Reuses #46 system-pool primitives, #61 Wallet, #49
+server API surface. Next: review the three-prong model + confirm Phase 1
+scope. No pointer bump (wiki-only + ai-task issue).
+
+---
+
 ## 2026-06-11 (#89 shipped — JSON `null` round-trips through `{{ step }}`; root cause was the server renderer, not the worker — server v3.0.6)
 
 **Headline.** Closed [#89](https://github.com/noetl/ai-meta/issues/89),
