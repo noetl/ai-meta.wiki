@@ -14,6 +14,54 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-11 (RFC #90 → v3 — header / attribute directive layer: redirect, pool routing, W3C trace)
+
+**Headline.** Revised the [subscription RFC](https://github.com/noetl/ai-meta/wiki/Umbrella-Subscription-Listener)
+to v3 (new §7). Still design-only.
+
+**Header-as-instruction, configurable + allowlisted.** Each source's
+metadata channel — Pub/Sub attributes, Kafka record headers, NATS
+headers, HTTP headers (webhook/push) — is normalized into one uniform
+`message.headers` map so playbooks + the runtime see the same shape
+regardless of source. An opt-in `headers.directives` **allowlist** in the
+`kind: Subscription` spec declares which keys act as instructions:
+
+- **redirect** (`dispatch.playbook`) — run a different target playbook
+  than the subscription default;
+- **pool routing** (`dispatch.execution_pool`) — land the run on a
+  different worker pool / command segment (`noetl.commands.<override>`,
+  the `pool_segment` seam at `repos/server/src/handlers/execute.rs:705-709`);
+- `priority` (map→pool), `idempotency_key` (feeds dedup + spool key),
+  `content_type`/`schema_hint`;
+- **W3C trace / mesh propagation** — there is **no** trace propagation
+  today (only `request_id` at `gateway/src/sse.rs:266` + `execution_id`);
+  the layer extracts `traceparent`/`tracestate`/allowlisted-baggage on
+  ingest, stamps it into event `meta.trace` (`execute.rs:630` threads
+  `meta`) + span, and propagates it on the `command.issued` NATS message
+  and into child executions — so a message is traceable upstream-mesh →
+  gateway/runtime → execution → child runs → event log.
+
+**Security — untrusted by default.** Only allowlisted keys are honored as
+instructions (rest are data); `allowed:`/`map:` constrain even allowlisted
+headers so they can't pick an arbitrary target; **push/webhook directive
+trust is gated on auth** — directives are parsed only *after*
+HMAC/bearer/OIDC verification (§6 flow step 4 after step 3), so an
+unauthenticated caller can't drive routing; a header may name a credential
+alias only if the alias is itself allowlisted (Secrets Wallet boundary).
+Applied directives event-logged (`subscription.message.directives_applied`),
+honored across in-cluster / Cloud Run (post-auth) / CLI-local.
+
+**Plan.** No new phase — the directive engine (normalization + allowlist +
+redirect/pool/idempotency/content + W3C trace into execution) lands in
+**Phase 2** (dispatch-layer); auth-gated push directive trust in
+**Phase 3** (gateway ingress). New open questions OQ7–OQ10 (directive
+precedence/conflict, idempotency-key vs message_id, header-chosen
+credentials [default off, needs security review], trace depth). Issue #90
+body + a [v3 delta comment](https://github.com/noetl/ai-meta/issues/90#issuecomment-4681744189)
+updated. No pointer bump beyond the wiki.
+
+---
+
 ## 2026-06-11 (RFC #90 → v2 — first-class `kind: Subscription` type + store-and-forward spool)
 
 **Headline.** Revised the [subscription RFC](https://github.com/noetl/ai-meta/wiki/Umbrella-Subscription-Listener)

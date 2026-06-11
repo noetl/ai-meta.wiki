@@ -2,7 +2,7 @@
 
 **ai-task:** [noetl/ai-meta#90](https://github.com/noetl/ai-meta/issues/90)
 · **Opened:** 2026-06-11
-· **Revised:** 2026-06-11 (v2 — `kind: Subscription` first-class type + store-and-forward spool layer)
+· **Revised:** 2026-06-11 (v3 — header/attribute-as-instruction directive layer)
 · **Status:** Design / RFC — open for review.  No feature code lands until the model is accepted.
 · **Primary repo:** `repos/tools` (the tool surface) — spans server / gateway / worker / cli / ops.
 · **Relates to:** [System Pool Design](Umbrella-System-Pool-Design) (#46), [Secrets Wallet](Umbrella-Secrets-Wallet) (#61), [Rust Server Port](Umbrella-Rust-Server-Port) (#49).
@@ -12,13 +12,18 @@
 > [Execution Model](Execution-Model) and [Data Access Boundary](Data-Access-Boundary)
 > pages first; the design is constrained by both.
 >
-> **v2 delta (2026-06-11):** two refinements from review — (1) a
-> first-class catalog type **`kind: Subscription`** that completely
-> isolates this workload class (own type, runtime, command segment,
-> lifecycle, scaling) instead of a `trigger:` block on an ordinary
-> playbook; (2) a configurable **store-and-forward spool** layer so a
-> subscription can buffer incoming data when a downstream dependency is
-> down and replay it in order on recovery.  See §2, §4.1, §7.
+> **Revision history:**
+> - **v2** — (1) a first-class catalog type **`kind: Subscription`** that
+>   completely isolates this workload class (own type, runtime, command
+>   segment, lifecycle, scaling); (2) a configurable **store-and-forward
+>   spool** layer (§8). See §2.1, §4.1, §8.
+> - **v3** — a configurable **header / attribute directive layer** (§7):
+>   per-source metadata (Pub/Sub attributes, Kafka/NATS headers, HTTP
+>   headers) normalized into one `headers` map and, via an opt-in
+>   allowlist, honored as instructions — header-driven redirect/pool
+>   routing, idempotency key, content hints, and W3C trace/mesh
+>   propagation. Untrusted by default; push-ingress directive trust is
+>   gated on auth.
 
 ---
 
@@ -46,7 +51,7 @@ operation that takes more than a few seconds" (callback/hook rule).
 So there is no first-class way for a playbook to say *"subscribe to this
 Google Pub/Sub subscription / NATS stream / Kafka topic / inbound
 webhook, and run this playbook for every message"*.  Users want exactly
-that, plus five hard requirements that a naive "just add a subscribe
+that, plus six hard requirements that a naive "just add a subscribe
 tool" design fails:
 
 1. **Push and pull both.** Pull = a runtime actively fetches + acks.
@@ -73,7 +78,14 @@ tool" design fails:
    topic it produces to) is unavailable, the workload must be able to
    **accumulate incoming data in a fallback buffer** (object store, or
    local disk in CLI mode) and **replay it in order** when the
-   dependency recovers — all configurable. See §7.
+   dependency recovers — all configurable. See §8.
+6. **Header / attribute directives** *(v3)*. Each source carries a
+   metadata channel (Pub/Sub attributes, Kafka/NATS headers, HTTP
+   headers). When present, these can act as **instructions** that
+   influence handling — redirect/routing, priority/pool, idempotency
+   key, content hint, distributed-trace/mesh context — and it must be
+   **configurable and allowlisted**, never implicit trust of arbitrary
+   headers. See §7.
 
 ## 2. The core model
 
@@ -92,19 +104,19 @@ home that matches its lifetime:
    │ Pub/Sub pull  │──┐
    │ NATS stream   │  │   ┌──────────────────────┐      ┌──────────────────────┐
    │ Kafka topic   │──┼──►│  Subscription runtime│ per  │  Normal NoETL         │
-   └───────────────┘  │   │  (holds the sub,     │ msg  │  execution on a       │
-                      │   │   fetches + acks,    │─────►│  DEDICATED pool:      │
-   ┌───────────────┐  │   │   spools on outage)  │      │  POST /api/execute    │
+   └───────────────┘  │   │  normalize headers → │ msg  │  execution on a       │
+                      │   │  directives (§7) →   │─────►│  DEDICATED pool:      │
+   ┌───────────────┐  │   │  fetch + ack + spool │      │  POST /api/execute    │
    │ Pub/Sub push  │  │   └──────────────────────┘      │  → noetl.commands.    │
-   │ Webhook POST  │──┴──►┌──────────────────────┐      │      subscription.*   │
+   │ Webhook POST  │──┴──►┌──────────────────────┐      │      <pool>.<eid>      │
    └───────────────┘      │  Gateway push-ingress│─────►│  → dedicated worker   │
-                          │  (auth, verify, map) │ per  │  → tool dispatch      │
+                          │  (auth → directives) │ per  │  → tool dispatch      │
                           └──────────────────────┘ msg  │  → call.done event    │
                                                         └──────────────────────┘
                               ▲ spool on downstream-down │
                               │                          ▼
                           ┌────────────────────────────────────┐
-                          │  Store-and-forward spool (§7)       │
+                          │  Store-and-forward spool (§8)       │
                           │  object store / local disk;         │
                           │  noetl://spool/... refs; ordered     │
                           │  replay on recovery; event-logged   │
@@ -115,7 +127,7 @@ home that matches its lifetime:
 
 This RFC's recommended model is a **dedicated catalog entry type**,
 `kind: Subscription`, registered alongside the ordinary `kind: Playbook`.
-This is the answer to open question #6 (was: distinct kind vs a
+This is the answer to the old open question (distinct kind vs a
 `trigger:` block) — **distinct kind wins**, because the two workload
 classes differ on every axis that matters:
 
@@ -127,7 +139,7 @@ classes differ on every axis that matters:
 | **Runtime** | Shared worker pool (`noetl.commands.shared`) | **Dedicated** pool + command segment (`noetl.commands.subscription` / a per-subscription segment) |
 | **Scaling** | KEDA on shared-command lag | KEDA on **source backlog** (Pub/Sub undelivered / Kafka lag) + a dedicated execution pool |
 | **Lifecycle ops** | execute / cancel | register → **activate** → pause / resume → **drain** → deactivate |
-| **Validation** | step/tool DAG schema | source + mode + dispatch + spool schema (no `workflow:` DAG required) |
+| **Validation** | step/tool DAG schema | source + mode + dispatch + headers + spool schema (no `workflow:` DAG required) |
 | **RBAC** | per-execution | activation is a privileged op (it opens a long-lived ingress) |
 
 Modelling it as a flag on an ordinary playbook would entangle this
@@ -137,12 +149,12 @@ default. A distinct type keeps the isolation **schematic** (different
 catalog kind, different validation) *and* **operational** (different
 runtime, pool, segment, scaler) — exactly requirement 4.
 
-A `kind: Subscription` entry lives in the catalog
-(`noetl.catalog`) like any other, but the control plane treats it
-differently: it is never dispatched as a one-shot DAG. Instead a
-**subscription runtime** *activates* it (pull/continuous) or the
-**gateway** *registers its ingress route* (push). The three prongs below
-are the **activation modes** of one `kind: Subscription` type.
+A `kind: Subscription` entry lives in the catalog (`noetl.catalog`) like
+any other, but the control plane treats it differently: it is never
+dispatched as a one-shot DAG. Instead a **subscription runtime**
+*activates* it (pull/continuous) or the **gateway** *registers its
+ingress route* (push). The three prongs below are the **activation
+modes** of one `kind: Subscription` type.
 
 ### 2.2 Three activation modes (prongs), each reusing existing primitives
 
@@ -152,16 +164,13 @@ are the **activation modes** of one `kind: Subscription` type.
   modelled byte-for-byte on `js_consume` — driven on a cadence by the
   orchestrator (the `system/projector` pattern,
   [System Pool Design](Umbrella-System-Pool-Design)). Fits the worker
-  slot contract with **zero new runtime**. Good for low/medium-volume
-  pull. **Ships first** (Phase 1); it is the incremental on-ramp that
-  later modes reuse.
+  slot contract with **zero new runtime**. **Ships first** (Phase 1).
 - **Mode B — continuous (dedicated runtime).** `mode: pull`,
   `activation: continuous`. A long-lived **subscription runtime** (a new
   run-mode of the worker workspace, like the system pool reused the
   worker binary) holds the subscription open and turns each message into
   a normal `POST /api/execute`. Runs on an in-cluster KEDA-scaled
-  **dedicated pool** *or* out-of-cluster on **Cloud Run**. For high
-  volume / true streaming where a poll cadence is too coarse.
+  **dedicated pool** *or* out-of-cluster on **Cloud Run**.
 - **Mode C — push (gateway-fronted).** `mode: push`. Webhooks and
   Pub/Sub *push* land on the gateway, which already is the authenticated
   ingress edge (`repos/gateway/src/main.rs:230-288`). The gateway
@@ -211,9 +220,11 @@ whose body is:
 loop {
     let batch = source.fetch(batch_size, timeout).await?;   // Pub/Sub / NATS / Kafka client
     for msg in batch {
-        match dispatch(msg) {                               // POST /api/execute (dedicated pool)
+        let env = normalize_headers(msg);                   // §7.1 — uniform headers map
+        let route = resolve_directives(env, spec.headers);  // §7.2 — allowlisted instructions
+        match dispatch(env, route) {                        // POST /api/execute (target pool from route)
             Ok(_)            => source.ack(msg).await?,      // ack only after server 202s
-            Err(downstream)  => spool_or_stop(msg, downstream).await?,   // §7
+            Err(downstream)  => spool_or_stop(msg, downstream).await?,   // §8
         }
     }
 }
@@ -223,8 +234,8 @@ Crucially the runtime **does not execute playbook logic** and **does not
 touch `noetl.*` tables** — it calls the server API
 (`agents/rules/data-access-boundary.md`). It is an ingress producer. The
 actual work runs on the subscription's **dedicated** pool via
-`noetl.commands.subscription.<eid>` (extending the `pool_segment` routing
-at `repos/server/src/handlers/execute.rs:705-709`, which today maps
+`noetl.commands.<pool>.<eid>` (extending the `pool_segment` routing at
+`repos/server/src/handlers/execute.rs:705-709`, which today maps
 `system/` → `system`, else `shared`).
 
 ### 3.3 Gateway push-ingress (Mode C) extends the existing callback edge
@@ -233,8 +244,9 @@ The gateway already terminates inbound async callbacks
 (`POST /api/internal/callback`, `repos/gateway/src/main.rs:237`) and runs
 per-request auth middleware (`repos/gateway/src/auth/middleware.rs:20-114`).
 A webhook/push endpoint is the same pattern with a different verifier
-(§6). The gateway never touches domain data — it authenticates and
-forwards, exactly its charter (gateway = gatekeeper only,
+(§6) — and directive trust is gated on that verification (§7.5). The
+gateway never touches domain data — it authenticates and forwards,
+exactly its charter (gateway = gatekeeper only,
 [Execution Model](Execution-Model)).
 
 ### 3.4 Event-sourcing: the message's life is the execution's event log
@@ -242,24 +254,25 @@ forwards, exactly its charter (gateway = gatekeeper only,
 Every ingested message produces an `execution_id`
 (`repos/server/src/handlers/execute.rs:84-88`, snowflake at the
 application boundary per `agents/rules/observability.md` Principle 3) and
-a `playbook.started` event. The source message id + attributes ride in
-the event `meta`. From there it is an ordinary run: `command.issued` →
-`command.claimed` → `call.done` → `playbook.completed`
-(`repos/server/src/db/models/event.rs:10-53`). Subscription lifecycle and
-spool operations get their own event types (§4.2, §7.4). **The event log
-is the traceability story** — the same in local, in-cluster, and
-out-of-cluster modes, because all three emit the same envelope. An
-out-of-cluster Cloud Run runtime emits via `POST /api/events` /
-`POST /api/execute` over HTTPS, never via a private DB connection.
+a `playbook.started` event. The source message id, normalized headers,
+applied directives, and trace context ride in the event `meta`. From
+there it is an ordinary run: `command.issued` → `command.claimed` →
+`call.done` → `playbook.completed`
+(`repos/server/src/db/models/event.rs:10-53`). Subscription lifecycle,
+directive, and spool operations get their own event types (§4.3, §7.6,
+§8.4). **The event log is the traceability story** — the same in local,
+in-cluster, and out-of-cluster modes, because all three emit the same
+envelope. An out-of-cluster Cloud Run runtime emits via `POST /api/events`
+/ `POST /api/execute` over HTTPS, never via a private DB connection.
 
 ## 4. Catalog + playbook-facing schema (YAML)
 
 ### 4.1 `kind: Subscription` — the recommended shape
 
 One catalog type carries all three activation modes. The `dispatch`
-block names the ordinary playbook to run per message (or an inline
-`workflow:` for trivial cases). `runtime`, `pool`, `spool`, and `scaling`
-are the isolation + resilience knobs.
+block names the ordinary playbook to run per message. `runtime`, `pool`,
+`headers`, `spool`, and `scaling` are the isolation + routing +
+resilience knobs.
 
 ```yaml
 # Continuous pull on a dedicated in-cluster pool (Mode B) — IoT scale.
@@ -284,42 +297,41 @@ spec:
   dispatch:
     playbook: domain/ingest_sensor_reading
     payload_from: message.json            # message.body | message.json | message.attributes
-    execution_pool: iot                   # downstream commands → noetl.commands.iot.<eid>
+    execution_pool: iot                   # default downstream segment → noetl.commands.iot.<eid>
 
-  spool:                                  # §7 — store-and-forward (all fields optional; default off)
+  headers:                                # §7 — header-directive layer (optional; default off)
+    normalize: true
+    directives:                           # the ALLOWLIST — only these keys act as instructions
+      - header: "x-noetl-pool"
+        controls: dispatch.execution_pool
+        allowed: ["iot", "priority"]
+      - header: "x-idempotency-key"
+        controls: idempotency_key
+    trace:
+      propagate: w3c                      # honor traceparent / tracestate / baggage
+      baggage_allowlist: ["tenant"]
+    passthrough: data                     # non-allowlisted headers → message.headers (data only)
+
+  spool:                                  # §8 — store-and-forward (optional; default off)
     mode: hybrid                          # off | buffer_and_ack | hybrid
     backend: gcs                          # gcs | s3 | nats_object | local_disk
     bucket: "gs://acme-noetl-spool/iot"
-    auth: "gcs_spool"                     # Wallet alias for the bucket
-    circuit:
-      trip_after: 5                       # consecutive downstream failures → open
-      probe_after_ms: 30000               # half-open probe interval
-    ordering: per_key                     # global | per_key | none
-    ordering_key: "device_id"             # for per_key lanes
-    retention:
-      max_age_hours: 72
-      max_bytes: "50Gi"
-      on_full: stop_acking                # stop_acking | drop_to_dlq | alert_only
-    drain:
-      on_recovery: ordered_then_live      # ordered_then_live | interleave
-      rate_per_sec: 200
-      max_replay_attempts: 10             # exceed → dead-letter the item
+    auth: "gcs_spool"
+    circuit: { trip_after: 5, probe_after_ms: 30000 }
+    ordering: per_key
+    ordering_key: "device_id"
+    retention: { max_age_hours: 72, max_bytes: "50Gi", on_full: stop_acking }
+    drain: { on_recovery: ordered_then_live, rate_per_sec: 200, max_replay_attempts: 10 }
 
   scaling:
-    keda:
-      trigger: pubsub                     # source-backlog scaler
-      min: 1                              # a pull subscription always holds ≥1 runtime
-      max: 20
-      lag_threshold: 500
+    keda: { trigger: pubsub, min: 1, max: 20, lag_threshold: 500 }
 ```
 
 ```yaml
 # Scheduled bounded drain (Mode A) — ships first, no new runtime.
 apiVersion: noetl.io/v1
 kind: Subscription
-metadata:
-  name: orders-drain
-  path: subscriptions/orders-drain
+metadata: { name: orders-drain, path: subscriptions/orders-drain }
 spec:
   source: nats
   mode: pull
@@ -328,25 +340,17 @@ spec:
   auth: "nats_main"
   stream: "ORDERS"
   consumer: "orders-drain"                # durable consumer must already exist
-  runtime:
-    target: dedicated-pool
-    pool: subscription
-    batch: 50
-    timeout_ms: 3000
-  dispatch:
-    playbook: domain/process_order
-    payload_from: message.json
-  # spool omitted → defaults to off; a scheduled drain naturally
-  # stop-acks (the source holds the backlog) — see §7.5.
+  runtime: { target: dedicated-pool, pool: subscription, batch: 50, timeout_ms: 3000 }
+  dispatch: { playbook: domain/process_order, payload_from: message.json }
+  # headers + spool omitted → defaults off; a scheduled drain naturally
+  # stop-acks (the source holds the backlog) — see §8.5.
 ```
 
 ```yaml
 # Push: Pub/Sub push fronted by the gateway (Mode C).
 apiVersion: noetl.io/v1
 kind: Subscription
-metadata:
-  name: billing-events
-  path: subscriptions/billing-events
+metadata: { name: billing-events, path: subscriptions/billing-events }
 spec:
   source: pubsub
   mode: push
@@ -371,9 +375,7 @@ spec:
 # Push: generic inbound webhook (Mode C), HMAC-verified.
 apiVersion: noetl.io/v1
 kind: Subscription
-metadata:
-  name: stripe-webhook
-  path: subscriptions/stripe-webhook
+metadata: { name: stripe-webhook, path: subscriptions/stripe-webhook }
 spec:
   source: webhook
   mode: push
@@ -383,23 +385,15 @@ spec:
       type: hmac_sha256                   # signature over the raw body
       header: "Stripe-Signature"
       secret: "stripe_webhook_secret"     # Wallet alias — NOT an env var
-  dispatch:
-    playbook: domain/handle_stripe_event
-    payload_from: message.body
-  spool:
-    mode: buffer_and_ack
-    backend: gcs
-    bucket: "gs://acme-noetl-spool/stripe"
-    auth: "gcs_spool"
+  dispatch: { playbook: domain/handle_stripe_event, payload_from: message.body }
+  spool: { mode: buffer_and_ack, backend: gcs, bucket: "gs://acme-noetl-spool/stripe", auth: "gcs_spool" }
 ```
 
 ```yaml
 # Kafka continuous pull on Cloud Run (Mode B, out-of-cluster).
 apiVersion: noetl.io/v1
 kind: Subscription
-metadata:
-  name: edge-clickstream
-  path: subscriptions/edge-clickstream
+metadata: { name: edge-clickstream, path: subscriptions/edge-clickstream }
 spec:
   source: kafka
   mode: pull
@@ -409,25 +403,18 @@ spec:
   group: "noetl-edge"
   runtime:
     target: cloud-run                     # runs OUTSIDE the main k8s cluster
-    server_url: "https://api.noetl.acme"  # how the out-of-cluster runtime reaches the control plane
+    server_url: "https://api.noetl.acme"
     concurrency: 80                       # Cloud Run per-instance concurrency = backpressure knob
     max_instances: 50
-  dispatch:
-    playbook: domain/ingest_click
-    payload_from: message.json
-    execution_pool: shared
-  spool:
-    mode: hybrid
-    backend: gcs                          # Cloud Run reaches GCS directly (external system, keychain-auth)
-    bucket: "gs://acme-noetl-spool/clicks"
-    auth: "gcs_spool"
+  dispatch: { playbook: domain/ingest_click, payload_from: message.json, execution_pool: shared }
+  spool: { mode: hybrid, backend: gcs, bucket: "gs://acme-noetl-spool/clicks", auth: "gcs_spool" }
 ```
 
 ### 4.2 The bounded-drain `tool: subscription` (Mode A internals)
 
 `activation: scheduled` compiles to a normal playbook step using a new
-atomic tool kind — the unit Phase 1 ships. It is also usable standalone
-inside any ordinary playbook for ad-hoc bounded fetches:
+atomic tool kind — the unit Phase 1 ships. Also usable standalone inside
+any ordinary playbook:
 
 ```yaml
 - step: drain_telemetry
@@ -449,10 +436,9 @@ inside any ordinary playbook for ad-hoc bounded fetches:
 Activation is a state machine, recorded in the event log so the operator
 can replay "when did this subscription go down / drain / pause":
 `subscription.registered`, `subscription.activated`,
-`subscription.paused`, `subscription.resumed`,
-`subscription.draining`, `subscription.deactivated`. These are new
-`event_type` values alongside the existing taxonomy
-(`repos/server/src/db/models/event.rs:10-53`).
+`subscription.paused`, `subscription.resumed`, `subscription.draining`,
+`subscription.deactivated`. New `event_type` values alongside the
+existing taxonomy (`repos/server/src/db/models/event.rs:10-53`).
 
 ## 5. Architecture per execution target
 
@@ -464,20 +450,22 @@ pool, NATS-JetStream consumer-lag trigger
 Two complementary scalers:
 
 - **Subscription runtime pool** scales on **source backlog** (Pub/Sub
-  `num_undelivered_messages`, Kafka consumer lag, NATS consumer lag) via
-  the matching KEDA scaler for that source. min 1 (a pull runtime must
-  always have ≥1 instance holding the subscription); max sized to source
-  partitions / Pub/Sub flow-control.
+  `num_undelivered_messages`, Kafka consumer lag, NATS consumer lag).
+  min 1 (a pull runtime must always hold the subscription); max sized to
+  source partitions / Pub/Sub flow-control.
 - **Dedicated execution pool** for the subscription's runs scales on the
-  `noetl.commands.<pool>` JetStream consumer lag — identical to the
-  existing `scaledobject-worker-system-pool.yaml` but a new `iot` /
-  `subscription` segment via the same `pool_segment` routing.
+  `noetl.commands.<pool>` JetStream consumer lag — identical to
+  `scaledobject-worker-system-pool.yaml` but a new `iot` / `subscription`
+  segment via the same `pool_segment` routing.
 
 **Isolation boundary:** the firehose lands on `noetl.commands.iot.*`,
 consumed by `noetl_worker_pool_iot`, scaled independently. A backlog on
 IoT traffic scales the IoT pool, never touching `noetl_worker_pool_shared`.
-The shared command stream and shared worker pool are unaffected — this is
-the in-cluster answer to requirements 2 + 4.
+The shared command stream and shared worker pool are unaffected — the
+in-cluster answer to requirements 2 + 4. Header-driven `x-noetl-pool`
+routing (§7.3) lands a message on whichever allowlisted segment the
+directive selects, so even *within* a subscription, priority traffic can
+land on a separate pool.
 
 ### 5.2 Out-of-cluster (Cloud Run)
 
@@ -486,12 +474,11 @@ runtime runs as a Cloud Run service:
 
 - **Pull mode:** Cloud Run service with `min-instances ≥ 1` holding the
   Pub/Sub/Kafka subscription, fetching + dispatching via HTTPS to the
-  control-plane `server_url`. Scales on Cloud Run's own
-  request/CPU/concurrency autoscaler.
+  control-plane `server_url`. Scales on Cloud Run's own autoscaler.
 - **Push mode:** Cloud Run is the natural push target — Pub/Sub push or a
-  webhook hits the Cloud Run URL directly (or via the gateway). Scales
-  0→N on request rate; `--concurrency` is per-instance backpressure;
-  `--max-instances` is the ceiling.
+  webhook hits the URL directly (or via the gateway). Scales 0→N on
+  request rate; `--concurrency` is per-instance backpressure;
+  `--max-instances` the ceiling.
 
 **Isolation boundary:** out-of-cluster means the firehose never enters
 the cluster network until it is already a well-formed execution request.
@@ -500,10 +487,9 @@ bearer token (the `NOETL_INTERNAL_API_TOKEN` shape the system pool uses,
 [System Pool Design](Umbrella-System-Pool-Design) "Auth flow").
 
 **Event flow back:** the Cloud Run runtime emits `POST /api/execute`
-(plus subscription/spool audit events via `POST /api/events`) over HTTPS.
-It holds **no** DB connection (`agents/rules/data-access-boundary.md`).
-The event log on the control plane is complete regardless of where the
-runtime ran.
+(plus subscription/directive/spool audit events via `POST /api/events`)
+over HTTPS. It holds **no** DB connection
+(`agents/rules/data-access-boundary.md`).
 
 ### 5.3 CLI local mode
 
@@ -515,21 +501,17 @@ CLI, `NatsEventSink` for the worker, same event shape, different sink
 
 Extend local mode with `noetl subscribe <subscription.yaml>`:
 
-- Holds the subscription **in-process** (the same source-client code the
-  runtime uses).
+- Holds the subscription **in-process**.
 - For each message runs the `dispatch.playbook` in-process (reusing the
   local `PlaybookRunner`), or posts to a configured `server_url`.
-- Emits **event-sourced records** via the `EventSink`: a
-  `StdoutEventSink` (pretty, dev) or a new `FileEventSink` that appends
-  one event per line to a local file — same stream a server run produces,
-  just to a file instead of `noetl.event`.
-- **Spool backend = `local_disk`** (§7.6): the same store-and-forward
-  layer, writing spooled messages to a local directory instead of an
-  object store.
+- Honors the same **header directives** (§7) and emits **event-sourced
+  records** via the `EventSink`: `StdoutEventSink` (pretty) or a new
+  `FileEventSink` (one event/line JSONL).
+- **Spool backend = `local_disk`** (§8.6).
 
-This satisfies requirement 3: the *same event model* in local,
-in-cluster, and out-of-cluster — only the sink (`stdout` / `file` /
-`POST /api/events`) and the spool backend (`local_disk` / `gcs`) vary.
+Same event model in local, in-cluster, and out-of-cluster — only the sink
+(`stdout` / `file` / `POST /api/events`), the spool backend, and the
+trace target vary.
 
 ## 6. Gateway auth + secret design (push / webhook)
 
@@ -559,8 +541,9 @@ POST /ingress/{subscription}  (no session auth — a source, not a user)
   2. resolve verify secret from the Wallet (alias → decrypted value)
   3. verify per the table above
        fail → 401/403, log subscription.message.rejected, source retries
-  4. success → POST {server}/api/execute  (or spool, if downstream circuit open — §7)
-  5. return 2xx so the source acks
+  4. ON SUCCESS ONLY: parse header directives (§7) — never before
+  5. forward POST {server}/api/execute  (or spool, if circuit open — §8)
+  6. return 2xx so the source acks
 ```
 
 Observability triad: span `gateway.ingress.{subscription}`, counters
@@ -568,9 +551,190 @@ Observability triad: span `gateway.ingress.{subscription}`, counters
 `noetl_ingress_rejected_total{subscription,reason}`, `execution_id` on the
 forward.
 
-## 7. Resilience — store-and-forward spool *(v2)*
+## 7. Header / attribute directives *(v3)*
 
-The default backpressure model (§8) is **stop-acking → source
+Every source carries a metadata channel alongside the payload — Pub/Sub
+message **attributes**, Kafka record **headers**, NATS **headers**, and
+HTTP **headers** for webhook/push ingress. These can act as
+**instructions** that influence handling — route the message elsewhere,
+raise its priority, supply an idempotency key, carry a trace context.
+This must be **opt-in and allowlisted**: NoETL never trusts arbitrary
+inbound headers to drive routing.
+
+### 7.1 Normalization — one uniform `headers` map
+
+Regardless of source, the runtime normalizes the metadata channel into a
+single `message.headers` map on the ingested envelope (lowercased keys,
+string values; multi-value headers arrayed). The raw per-source map is
+preserved as `message.attributes` for round-trips.
+
+| Source | Channel | Normalized into |
+|---|---|---|
+| Pub/Sub | `PubsubMessage.attributes` (map) | `message.headers` |
+| Kafka | record headers (key → bytes) | `message.headers` (utf-8 decoded) |
+| NATS | message headers (multi-value) | `message.headers` |
+| Webhook / Pub/Sub push | HTTP request headers | `message.headers` |
+
+`payload_from` (§4.1) selects the body; `message.headers` is always
+available to the dispatched playbook and to the directive engine.
+
+### 7.2 Directive mapping (configurable allowlist)
+
+A `headers:` block declares which keys are recognized as instructions and
+what each controls. **Only keys in this allowlist act as directives; all
+other headers pass through as data** into `message.headers` and can never
+influence routing/pool/dedup.
+
+```yaml
+headers:
+  normalize: true                         # build message.headers from the source channel
+  directives:                             # the ALLOWLIST — only these keys are instructions
+    - header: "x-noetl-route"
+      controls: dispatch.playbook          # header-driven redirect to a different target playbook
+      allowed: ["domain/handle_billing", "domain/handle_fraud", "domain/handle_event"]
+    - header: "x-noetl-pool"
+      controls: dispatch.execution_pool    # route to a different worker pool / command segment
+      allowed: ["iot", "priority", "shared"]
+    - header: "x-priority"
+      controls: priority
+      map: { high: priority, normal: shared }
+    - header: "x-idempotency-key"
+      controls: idempotency_key            # feeds the dedup window (§10 OQ2) + spool item key
+    - header: "content-type"
+      controls: content_type               # parse hint for the playbook
+  trace:
+    propagate: w3c                          # honor traceparent / tracestate / baggage
+    baggage_allowlist: ["tenant", "request_id"]
+  passthrough: data                         # non-allowlisted headers → message.headers (data only)
+```
+
+Directive categories (the `controls` a header may bind to):
+
+| `controls` | Effect | Value constraint |
+|---|---|---|
+| `dispatch.playbook` | **Redirect** — run a different target playbook than the subscription default | `allowed:` list (no arbitrary playbooks) |
+| `dispatch.execution_pool` | Route the run to a different worker pool / command segment | `allowed:` list |
+| `priority` | Map to a pool/segment by priority class | `map:` value→pool |
+| `idempotency_key` | Feed the dedup window (§10 OQ2) + the spool item key | free (a key, not a target) |
+| `content_type` / `schema_hint` | Tell the playbook how to parse the body | free (hint only) |
+| trace (§7.4) | W3C trace context + allowlisted baggage | `baggage_allowlist` |
+
+### 7.3 Redirect — header-driven dynamic dispatch
+
+The runtime / gateway resolves the **effective** `dispatch.playbook` +
+`execution_pool` from the directives *before* calling `POST /api/execute`.
+An `execution_pool` override changes the `pool_segment` so the run lands
+on `noetl.commands.<override>.<eid>` — the same routing seam the
+subscription/system segments use (`repos/server/src/handlers/execute.rs:705-709`).
+So one subscription can fan messages to different playbooks **and**
+different pools based on a trusted header, while the `allowed:` value list
+prevents routing to anything not pre-approved.
+
+```yaml
+# Redirect example — one subscription, header-driven targets.
+apiVersion: noetl.io/v1
+kind: Subscription
+metadata: { name: events, path: subscriptions/events }
+spec:
+  source: pubsub
+  mode: push
+  ingress:
+    gateway_path: /ingress/events
+    verify: { type: pubsub_oidc, audience: "https://gw.noetl.acme/ingress/events", service_account: "pubsub-push@acme.iam.gserviceaccount.com" }
+  dispatch:
+    playbook: domain/handle_event           # DEFAULT target
+    payload_from: message.json
+    execution_pool: shared                   # DEFAULT pool
+  headers:
+    directives:
+      - header: "x-noetl-route"
+        controls: dispatch.playbook
+        allowed: ["domain/handle_billing", "domain/handle_fraud", "domain/handle_event"]
+      - header: "x-noetl-pool"
+        controls: dispatch.execution_pool
+        allowed: ["priority", "shared"]
+    trace: { propagate: w3c }
+  # A push carrying  x-noetl-route: domain/handle_fraud,  x-noetl-pool: priority
+  # — on a request that PASSED pubsub_oidc — runs handle_fraud on the priority
+  # pool instead of the default, and ONLY because both values are allowlisted.
+```
+
+### 7.4 Service-mesh / distributed-trace propagation
+
+Today NoETL correlates with `request_id` (gateway,
+`repos/gateway/src/sse.rs:266`) and `execution_id` (rides every wire
+format, `agents/rules/observability.md` Principle 4). There is **no** W3C
+trace propagation yet (no `traceparent`/`opentelemetry` in the Rust
+tree). This layer adds it:
+
+- On ingest, if `trace.propagate: w3c` and a `traceparent` header is
+  present, the runtime extracts the W3C trace context (`traceparent` +
+  `tracestate` + allowlisted `baggage`).
+- It is stamped onto the execution's event `meta.trace`
+  (`repos/server/src/db/models/event.rs` `meta` JSONB;
+  `repos/server/src/handlers/execute.rs:630` already threads `meta`) and
+  set as a span attribute, then **propagated on the `command.issued` NATS
+  message and into any child executions** the playbook spawns
+  (sub-playbook dispatch carries the same trace context). So a message is
+  traceable from the upstream mesh hop → gateway/runtime → execution →
+  child runs → event log, joining NoETL's spans to the caller's
+  distributed trace.
+- Mesh routing metadata (e.g. `x-mesh-*`) can be carried as baggage and
+  surfaced to the playbook, but only allowlisted baggage keys cross the
+  boundary.
+
+`execution_id` remains the **primary** NoETL trace key; `traceparent` is
+the **external** join so cross-system traces stitch together. (Per
+Observability Principle 4, neither rides a Prometheus metric label —
+cardinality stays bounded; trace context lives in `meta` + spans.)
+
+### 7.5 Security — untrusted by default
+
+- **Allowlist only.** Only `directives[].header` keys are honored as
+  instructions; everything else is data. No implicit trust of arbitrary
+  headers.
+- **Value allowlists.** `allowed:` / `map:` constrain even an allowlisted
+  header so it can't pick an arbitrary playbook / pool / credential.
+- **Push/webhook: directive trust is gated on auth.** A push/webhook
+  request's headers are honored as directives **only after** the request
+  passes HMAC / bearer / OIDC verification (§6). Verification runs first
+  (§6 flow step 3); a request that fails is rejected **before any
+  directive is parsed** (step 4), so an unauthenticated caller can never
+  drive routing. For pull sources (Pub/Sub/Kafka/NATS) the channel is
+  authenticated by the subscription's own Wallet credential, so its
+  attributes/headers are trusted to the same degree as the stream itself
+  — still constrained to the allowlist.
+- **Secrets Wallet boundary.** Directive *values* are not secrets. A
+  directive may name a credential **alias** (e.g. redirect to a
+  downstream that needs auth) only if the alias is itself allowlisted — a
+  header can never select an arbitrary credential. The alias resolves
+  through the Wallet as usual; the decrypted value never rides a header
+  or the event log.
+
+### 7.6 Directives in the event log
+
+Which directives were applied is recorded so handling is auditable: a
+`subscription.message.directives_applied` event (or the ingest event's
+`meta`) carries `{ message_id, applied: [{header, controls,
+effective_value}], route_override: {playbook, pool}, trace: {traceparent,
+tracestate} }`. The normalized `message.headers` ride in the execution's
+`meta`. An auditor can see exactly how a header changed routing, which
+pool a message landed on, and the external trace it belongs to.
+
+### 7.7 Across the three runtimes
+
+The normalization + directive engine lives in the shared ingest path:
+
+- **In-cluster runtime / Cloud Run:** same engine; pull-source headers
+  trusted via the subscription credential.
+- **Gateway push:** the engine runs **after** auth verification (§6,
+  §7.5); only then are directives honored.
+- **CLI local:** same engine; headers from the local source client;
+  directives + trace recorded to the `FileEventSink`.
+
+## 8. Resilience — store-and-forward spool *(v2)*
+
+The default backpressure model (§9) is **stop-acking → source
 redelivers**: cheapest and most durable, because the source (Pub/Sub /
 Kafka / JetStream) is the durable buffer. But it has two gaps:
 
@@ -586,7 +750,7 @@ gaps: when a downstream the subscription depends on is unavailable,
 accumulate incoming messages in a durable fallback buffer and replay them
 in order on recovery.
 
-### 7.1 What "downstream" means + circuit-breaker trip
+### 8.1 What "downstream" means + circuit-breaker trip
 
 "Downstream" = whatever the `dispatch.playbook` ultimately depends on to
 make progress: a target object store / DB it writes to, or a Pub/Sub /
@@ -602,106 +766,83 @@ downstream dependency:
   subscription transitions to `spooling`: new messages go straight to the
   spool instead of attempting the failing downstream.
 - After `circuit.probe_after_ms` the breaker goes **half-open** — one
-  probe dispatch. Success → **closed** → drain (§7.3). Failure → re-open.
+  probe dispatch. Success → **closed** → drain (§8.3). Failure → re-open.
 
 Circuit state is persisted (NATS KV in-cluster, a small server endpoint
 or KV for Cloud Run, a local file in CLI) so it survives a runtime
 restart mid-outage.
 
-### 7.2 Buffer-and-ack vs stop-acking — the durability tradeoff (configurable)
+### 8.2 Buffer-and-ack vs stop-acking — the durability tradeoff (configurable)
 
-This is the crux, exposed as `spool.mode`:
+The crux, exposed as `spool.mode`:
 
 | `spool.mode` | Behaviour when downstream is down | Durability owner | Cost | Use when |
 |---|---|---|---|---|
 | `off` (default) | **Stop-acking.** Don't ack; let the source redeliver later. | The source | None | Pull sources with generous retention; short blips |
 | `buffer_and_ack` | Write the message to the spool backend, **then ack** the source. | The spool backend (e.g. GCS 11-nines) | 1 object write / msg | Push/webhooks (can't redeliver); long outages; short-retention sources |
-| `hybrid` | Stop-acking first (absorb short blips on the source); escalate to buffer-and-ack only when the source nears its redelivery/retention limit, or always-buffer for push sources. | Source, then spool | Writes only during sustained outage | The general recommendation for pull at scale |
+| `hybrid` | Stop-acking first (absorb short blips on the source); escalate to buffer-and-ack when the source nears its redelivery/retention limit, or always-buffer for push. | Source, then spool | Writes only during sustained outage | The general recommendation for pull at scale |
 
-The tradeoff is explicit: `buffer_and_ack` survives arbitrarily long
-outages and non-redelivering sources, but moves durability from the
-battle-tested source to the spool backend (and adds a write per message).
-`off` is free and leans on the source. `hybrid` gets the best of both.
+`buffer_and_ack` survives arbitrarily long outages and non-redelivering
+sources, but moves durability from the battle-tested source to the spool
+backend (and adds a write per message). `off` is free and leans on the
+source. `hybrid` gets the best of both.
 
-### 7.3 Spool backend, ordering, retention, drain
+### 8.3 Spool backend, ordering, retention, drain
 
-**Backend (configurable).** Reuses existing object-store primitives — no
+**Backend (configurable)** reuses existing object-store primitives — no
 new storage subsystem:
 
-- `gcs` / `s3`: the spool object is written via the tenant's bucket
-  credential (an **external system** → keychain-resolved, direct access
-  allowed, `agents/rules/data-access-boundary.md`). Mirrors how the
-  `artifact` / `result_fetch` tools and the Result Store stage payloads
-  under `noetl://` refs (`repos/server/src/services/result_store.rs`,
+- `gcs` / `s3`: spool object written via the tenant's bucket credential
+  (an **external system** → keychain-resolved, direct access allowed,
+  `agents/rules/data-access-boundary.md`). Mirrors how the `artifact` /
+  `result_fetch` tools and the Result Store stage payloads under
+  `noetl://` refs (`repos/server/src/services/result_store.rs`,
   `repos/tools/src/tools/artifact.rs`).
 - `nats_object`: the NATS Object Store ops already in the `nats` tool
-  (`object_put` / `object_get` / `object_list`,
-  `repos/tools/src/tools/nats.rs`) — good for in-cluster, no extra cloud
-  dependency.
+  (`object_put` / `object_get` / `object_list`).
 - `local_disk`: a directory, for CLI mode.
 
-Each spooled item is one object with metadata: `{ subscription, source,
-message_id, recv_seq (snowflake), sha256, ordering_key, attempts }`. The
-payload is the raw message body; the metadata + a `noetl://spool/...` ref
-go in the event log (§7.4) — the same payload-ref split the Result Store
-already uses (payload in object store, ref + SHA-256 in the event).
+Each spooled item is one object with metadata `{ subscription, source,
+message_id, recv_seq (snowflake), sha256, ordering_key, attempts }`.
+Payload bytes go to the object store; the metadata + a `noetl://spool/...`
+ref go to the event log (§8.4) — the same payload-ref split the Result
+Store already uses.
 
-**Ordering on replay.** `spool.ordering`:
-- `global` — strict receive-order replay (kills parallelism; only for
-  low-volume critical streams).
-- `per_key` — per `ordering_key` lanes (per `device_id`, per Kafka
-  partition, per Pub/Sub ordering key). Order preserved within a lane,
-  lanes drain in parallel. **Recommended default for IoT.**
-- `none` — replay in any order (max throughput; only when the playbook is
-  order-independent).
+**Ordering on replay.** `spool.ordering`: `global` (strict receive order,
+serialises the drain), `per_key` (per `ordering_key` lanes — per
+`device_id`, Kafka partition, Pub/Sub ordering key; **recommended for
+IoT**), `none` (any order, max throughput).
 
-**Retention.** `spool.retention`: `max_age_hours` + `max_bytes`. On
-`on_full`: `stop_acking` (fall back to source-redelivery — the spool is
-full, stop taking ownership), `drop_to_dlq` (move oldest to a
-dead-letter prefix + alert), or `alert_only`.
+**Retention.** `max_age_hours` + `max_bytes`; `on_full`: `stop_acking`
+(fall back to source-redelivery), `drop_to_dlq`, or `alert_only`.
 
-**Drain on recovery.** Circuit closes → a drain pass replays the spool in
-`ordering` order at `drain.rate_per_sec`. `drain.on_recovery`:
-`ordered_then_live` (drain the backlog fully before resuming live
-dispatch — preserves global order) or `interleave` (resume live + drain
-concurrently — lower latency, only safe with `per_key`/`none` ordering).
-An item that fails `drain.max_replay_attempts` times is a **poison
-message** → dead-lettered (so one bad message can't wedge the drain
-forever).
+**Drain on recovery.** Circuit closes → drain replays in `ordering` order
+at `drain.rate_per_sec`. `drain.on_recovery`: `ordered_then_live` (drain
+backlog fully before resuming live — preserves global order) or
+`interleave` (resume live + drain concurrently — lower latency, safe only
+with `per_key`/`none`). An item failing `drain.max_replay_attempts` times
+is a **poison message** → dead-lettered.
 
-### 7.4 Spool + the event log (traceability)
+### 8.4 Spool + the event log (traceability)
 
-Every spool operation is event-sourced, so the spool is fully auditable
-and replayable from the event log — consistent with NoETL's event
-sourcing:
+Every spool operation is event-sourced:
+`subscription.message.spooled` `{ message_id, recv_seq, spool_ref:
+"noetl://spool/...", reason, sha256 }`, `subscription.circuit.opened` /
+`subscription.circuit.closed`, `subscription.spool.draining`,
+`subscription.message.replayed` `{ message_id, recv_seq, execution_id }`,
+`subscription.message.dead_lettered`. A reviewer can reconstruct an entire
+outage from the log; payload bytes live in the object store under the ref,
+metadata in `noetl.event` (same discipline as the Result Store).
 
-- `subscription.message.spooled` — `{ message_id, recv_seq, spool_ref:
-  "noetl://spool/...", reason, sha256 }`
-- `subscription.circuit.opened` / `subscription.circuit.closed` — `{
-  downstream, failure_count }`
-- `subscription.spool.draining` — `{ pending_count, pending_bytes }`
-- `subscription.message.replayed` — `{ message_id, recv_seq,
-  execution_id }` (links the spooled item to the run it finally drove)
-- `subscription.message.dead_lettered` — `{ message_id, recv_seq,
-  attempts, dlq_ref }`
+### 8.5 Interaction with the scheduled bounded drain (Mode A)
 
-A reviewer can reconstruct an entire outage from the log: when the
-circuit opened, how many messages spooled, when it drained, which items
-poisoned. The payload bytes live in the object store under the ref; the
-metadata lives in `noetl.event` — never the payload itself in the DB
-(same discipline as the Result Store).
+Mode A **naturally stop-acks** — it fetches a bounded batch, and if the
+downstream is down the batch simply isn't acked and the next cadence
+re-fetches it. So Mode A defaults to `spool: off` (the source is the
+buffer). It only needs a spool for a non-redelivering / short-retention
+source, where `buffer_and_ack` applies identically.
 
-### 7.5 Interaction with the scheduled bounded drain (Mode A)
-
-Mode A (scheduled bounded drain) **naturally stop-acks** — it fetches a
-bounded batch, and if the downstream is down the batch simply isn't
-acked and the next cadence re-fetches it from the source. So for Mode A
-the spool defaults to `off` and the source is the buffer. Mode A only
-needs a spool if its source is a non-redelivering push (it isn't — push
-is Mode C) or has very short retention; in that edge case `buffer_and_ack`
-applies identically.
-
-### 7.6 Spool across the three runtimes
+### 8.6 Spool across the three runtimes
 
 | Runtime | Spool backend | Circuit state | Event sink |
 |---|---|---|---|
@@ -709,92 +850,89 @@ applies identically.
 | Cloud Run (out-of-cluster) | `gcs` / `s3` (keychain-auth, external) | NATS KV or a server KV endpoint | `POST /api/events` over HTTPS |
 | CLI local | `local_disk` | local file | `FileEventSink` (JSONL) |
 
-The model is identical everywhere; only the backend + state store + sink
-differ — the same "vary the sink, keep the event model" principle as the
-rest of the RFC.
-
-## 8. Scaling + backpressure
+## 9. Scaling + backpressure
 
 | Mode | Scale signal | Backpressure mechanism |
 |---|---|---|
-| **Bounded-drain (A)** | Orchestrator cadence + `batch` | Bounded by construction; slow downstream → deeper backlog next drain (or spool, §7.5). No unbounded buffer. |
-| **In-cluster runtime (B)** | KEDA on **source backlog** | `max_in_flight` caps outstanding un-acked/un-spooled messages; runtime stops fetching at the cap. Downstream down → stop-ack or spool (§7). |
-| **In-cluster execution pool (B)** | KEDA on `noetl.commands.<pool>` lag | Dedicated pool absorbs the firehose independently of `shared`. |
+| **Bounded-drain (A)** | Orchestrator cadence + `batch` | Bounded by construction; slow downstream → deeper backlog next drain (or spool, §8.5). No unbounded buffer. |
+| **In-cluster runtime (B)** | KEDA on **source backlog** | `max_in_flight` caps outstanding un-acked/un-spooled messages; runtime stops fetching at the cap. Downstream down → stop-ack or spool (§8). |
+| **In-cluster execution pool (B)** | KEDA on `noetl.commands.<pool>` lag | Dedicated pool absorbs the firehose independently of `shared`; header `x-noetl-pool` can split priority traffic further (§7.3). |
 | **Cloud Run runtime (B)** | Cloud Run autoscaler (req/CPU/concurrency) | `--concurrency` bounds per-instance in-flight; `--max-instances` the ceiling. |
-| **Gateway push (C)** | Source push rate; gateway scales as a stateless deployment | Reject 429/503 when downstream saturated → source backs off + retries; OR buffer_and_ack to spool (§7.2) for non-redelivering sources. |
+| **Gateway push (C)** | Source push rate; gateway scales as a stateless deployment | Reject 429/503 when downstream saturated → source backs off; OR buffer_and_ack to spool (§8.2) for non-redelivering sources. |
 | **CLI local** | n/a (single process) | In-process `max_in_flight`; loop blocks fetching at the cap. |
 
 Unifying principle: **NoETL never buffers an unbounded firehose in
 process memory.** Un-acked messages stay in the source (the durable
 buffer built for it); when the source can't be the buffer (long outage,
-non-redelivering push), the **spool** (§7) is the durable buffer instead.
+non-redelivering push), the **spool** (§8) is the durable buffer instead.
 Every mode's backpressure is "stop acking / stop fetching / return
 non-2xx / spool-and-ack" — at-least-once delivery, idempotency handled by
-the playbook keying on `message_id` (carried in event `meta`, and on
-every spooled item).
+the playbook keying on `message_id` (carried in event `meta`, on every
+spooled item, and feedable via the `idempotency_key` header directive,
+§7.2).
 
-## 9. Open questions / risks
+## 10. Open questions / risks
 
-**Resolved in v2:**
+**Resolved:**
 
-- ~~**OQ6 — catalog `kind: Subscription` vs a `trigger:` block.**~~
-  **Resolved: distinct `kind: Subscription`** (§2.1) — complete schematic
-  + operational isolation is the requirement.
+- ~~**Catalog `kind: Subscription` vs a `trigger:` block.**~~
+  **Resolved: distinct `kind: Subscription`** (§2.1).
 
 **Still open:**
 
 1. **Runtime packaging: new run-mode of `noetl/worker` or new binary?**
-   The runtime's loop (produces executions, doesn't consume commands) is
-   different enough that a `noetl subscribe` run-mode in the worker
-   workspace is probably cleaner than overloading the worker. **Lean:**
-   new run-mode, shared client + source crates. Decide at Phase 2.
+   **Lean:** new `noetl subscribe` run-mode in the worker workspace,
+   shared client + source crates. Decide at Phase 2.
 2. **Exactly-once vs at-least-once — now sharper because the spool
-   *replays*.** All sources are at-least-once, and a spool drain
-   deliberately re-delivers. Do we offer an opt-in server-side dedup
-   window (`noetl.ingest_dedup(message_id, subscription, seen_at)` behind
-   `/api/internal/ingest`)? Adds a DB write per message — costly at IoT
-   scale. **Lean:** document the idempotency contract (key on
-   `message_id`); offer dedup as an opt-in only for low-volume critical
-   streams.
-3. **Circuit-breaker scope.** Per-downstream-dependency vs
-   per-subscription? A playbook may have several downstreams; one being
-   down shouldn't spool traffic that doesn't touch it. **Lean:**
-   per-declared-downstream, with a per-subscription default for the
-   simple single-downstream case.
-4. **Spool ordering vs throughput.** `global` ordering serialises the
-   drain; `per_key` is the compromise. Default? **Lean:** `per_key` with
-   a documented `ordering_key`, `none` when the playbook is
-   order-independent.
-5. **Spool object lifecycle, GC, and cost.** A long outage at IoT volume
-   can write a lot of object-store data; who GCs drained items, and
-   what's the cost ceiling? **Lean:** drained items deleted immediately;
-   `retention.max_bytes` + `on_full` is the cost ceiling; surface
-   `noetl_subscription_spool_bytes` as a gauge.
-6. **Poison messages.** A message that always fails downstream must not
-   wedge an `ordered_then_live` drain forever — handled by
-   `drain.max_replay_attempts` → dead-letter, but for `global` ordering a
-   dead-lettered item creates a gap. Acceptable? **Lean:** yes, with a
+   *replays* AND a header can supply an `idempotency_key`.** All sources
+   are at-least-once; spool drain re-delivers. Do we offer an opt-in
+   server-side dedup window (`noetl.ingest_dedup(idempotency_key |
+   message_id, subscription, seen_at)` behind `/api/internal/ingest`)?
+   Costs a DB write per message. **Lean:** document the idempotency
+   contract (prefer the header `idempotency_key`, fall back to
+   `message_id`); offer dedup opt-in for low-volume critical streams.
+3. **Circuit-breaker scope** — per-downstream-dependency vs
+   per-subscription. **Lean:** per-declared-downstream, per-subscription
+   default for the single-downstream case.
+4. **Spool ordering vs throughput.** **Lean:** `per_key` default with a
+   documented `ordering_key`; `none` when order-independent.
+5. **Spool object lifecycle, GC, cost ceiling** at IoT volume. **Lean:**
+   drained items deleted immediately; `retention.max_bytes` + `on_full`
+   the ceiling; `noetl_subscription_spool_bytes` gauge.
+6. **Poison messages** under `global` ordering create a gap when
+   dead-lettered. **Lean:** acceptable, with a
    `subscription.message.dead_lettered` event so the gap is auditable.
-7. **Source-client dependency weight.** Pub/Sub + Kafka + NATS Rust
-   clients are heavy; feature-gate per source (mirrors the feature-flag
-   discipline in `rust-analyzer.md`).
-8. **Pub/Sub push needs a public, TLS, OIDC-verifying endpoint.**
-   In-cluster that's an Ingress in front of the gateway; Cloud Run gives
-   it free. Document the GKE Ingress + cert requirement in `repos/ops`.
-9. **`/api/execute` per message at IoT scale.** One execute per message
-   may overwhelm the server. Options: `POST /api/execute/batch`, or the
-   runtime publishes directly to a NATS ingress subject the server
-   projects. **Lean:** add batch execute in the scale-hardening phase;
-   start per-message.
-10. **Ack timing under the spool.** With `spool.mode: off`,
-    ack-after-dispatch (server 202s); with `buffer_and_ack`,
-    ack-after-spool-write. Ack-after-`playbook.completed` (needs a
-    callback join) stays an opt-in for low-volume critical streams.
-11. **`/ingress/*` attack surface.** Mandatory per-subscription
+7. **Header-directive precedence + conflicts** *(v3)*. If a header
+   redirects to a pool whose downstream circuit is open, does the
+   redirected target get spooled, or the default? **Lean:** the
+   spool/circuit decision happens on the **resolved** target, after the
+   directive applies. Multi-value headers (Kafka allows duplicate keys):
+   last-wins for directives, arrayed for data.
+8. **`idempotency_key` directive vs `message_id`** *(v3)*. When both
+   exist, which keys the dedup window + spool item? **Lean:** the
+   explicit header wins; `message_id` is the fallback.
+9. **Letting a header select among credential aliases** *(v3)*. Even
+   allowlisted, is header-chosen auth acceptable? Needs a security review
+   before it ships; default off — a header may pick a *target*, not a
+   *credential*, in v1.
+10. **Trace propagation depth** *(v3)*. Propagating `traceparent` into
+    child executions is bounded by playbook nesting; confirm no unbounded
+    fan-out of trace context and that it never becomes a metric label
+    (Observability P4).
+11. **Source-client dependency weight.** Feature-gate per source.
+12. **Pub/Sub push needs a public TLS OIDC endpoint.** GKE Ingress in
+    front of the gateway, or Cloud Run. Document in `repos/ops`.
+13. **`/api/execute` per message at IoT scale.** **Lean:** add
+    `POST /api/execute/batch` in the scale-hardening phase; start
+    per-message.
+14. **Ack timing** depends on `spool.mode` (ack-after-dispatch /
+    ack-after-spool-write); ack-after-completion stays opt-in.
+15. **`/ingress/*` attack surface.** Mandatory per-subscription
     verification (no `verify: none`), strict body-size limits,
-    per-subscription rate limits. Threat-model before Phase 3.
+    per-subscription rate limits, **directive parsing only post-auth**
+    (§7.5). Threat-model before Phase 3.
 
-## 10. Phased implementation plan
+## 11. Phased implementation plan
 
 Each phase is independently shippable and kind-validated
 (`agents/rules/deployment-validation.md`) before the next.
@@ -802,56 +940,59 @@ Each phase is independently shippable and kind-validated
 | Phase | Deliverable | Repos | Depends on |
 |---|---|---|---|
 | **1** | **Bounded-drain `subscription` tool (Mode A).** `tool: kind: subscription, operation: poll` for `nats` (wrap `js_consume`), `pubsub` pull, `kafka` poll. Atomic registry tool, feature-gated source clients. A scheduled-drain example. | `tools` (primary), `cli` (enum), `worker` (dep bump), `ops` (example) | — (reuses worker model) |
-| **2** | **`kind: Subscription` catalog type + subscription runtime (Mode B, in-cluster pull).** New catalog kind + validation; new run-mode; lifecycle events; `subscription`/`iot` pool segment in server routing + a dedicated KEDA pool. | `server` (catalog kind + routing), `worker` (run-mode), `ops` (pool + KEDA), `cli` (parse) | Phase 1; #46 routing |
-| **3** | **Gateway push-ingress (Mode C).** `/ingress/{subscription}` routes; `hmac_sha256` / `bearer` / `pubsub_oidc` verifiers; Wallet-alias secret resolution; ingress audit events. Pub/Sub push + webhook. | `gateway` (primary), `server` (catalog lookup), `ops` (Ingress + cert) | Phase 2; #61 Wallet |
-| **4** | **Store-and-forward spool (§7).** Configurable `spool` block; circuit breaker; `gcs`/`s3`/`nats_object` backends (reuse Result-Store / object-store primitives); ordered replay; spool event types; spool-state KV. | `tools`/`worker` (spool engine + backends), `server` (event types + circuit-state endpoint/KV), `ops` (bucket + KV) | Phases 2–3 (spool matters most for push, Phase 3) |
-| **5** | **Out-of-cluster Cloud Run target.** Container + Cloud Run deploy recipe for the runtime; service-account bearer auth; HTTPS event + spool flow-back. | `ops` (primary), `worker` (run-mode parity), `docs` | Phase 2; Phase 4 for spool-on-CloudRun |
-| **6** | **CLI local `noetl subscribe` + `FileEventSink` + `local_disk` spool.** In-process subscription; event-sourced JSONL; local-disk spool; Pub/Sub-emulator dev recipe. | `cli` (primary), `tools` (shared source + spool) | Phases 1, 4 |
-| **7** | **Scale hardening (optional, volume-driven).** `POST /api/execute/batch`; opt-in server-side dedup window; per-subscription rate limits. | `server`, `gateway` | Phases 2–3; real volume data |
+| **2** | **`kind: Subscription` type + runtime (Mode B) + header-directive engine (§7).** New catalog kind + validation; new run-mode; lifecycle events; `subscription`/`iot` pool segment in server routing + dedicated KEDA pool. **Header normalization + directive allowlist + redirect/pool/idempotency/content + W3C trace into the execution `meta` + child propagation.** | `server` (catalog kind + routing + trace in meta), `worker` (run-mode + directive engine), `tools` (normalizers), `ops` (pool + KEDA), `cli` (parse) | Phase 1; #46 routing |
+| **3** | **Gateway push-ingress (Mode C) + auth-gated directive trust.** `/ingress/{subscription}` routes; `hmac_sha256` / `bearer` / `pubsub_oidc` verifiers; Wallet-alias secrets; **directives parsed only after verification (§7.5)**; ingress + directive audit events. Pub/Sub push + webhook. | `gateway` (primary), `server` (catalog lookup), `ops` (Ingress + cert) | Phase 2; #61 Wallet |
+| **4** | **Store-and-forward spool (§8).** Configurable `spool`; circuit breaker; `gcs`/`s3`/`nats_object` backends; ordered replay; spool event types; spool-state KV. | `tools`/`worker` (spool engine + backends), `server` (event types + circuit-state endpoint/KV), `ops` (bucket + KV) | Phases 2–3 (matters most for push, Phase 3) |
+| **5** | **Out-of-cluster Cloud Run target.** Container + Cloud Run recipe; service-account bearer auth; HTTPS event/directive/spool flow-back. | `ops` (primary), `worker` (run-mode parity), `docs` | Phase 2; Phase 4 for spool-on-CloudRun |
+| **6** | **CLI local `noetl subscribe` + `FileEventSink` + `local_disk` spool.** In-process subscription honoring directives; event-sourced JSONL; local-disk spool; Pub/Sub-emulator dev recipe. | `cli` (primary), `tools` (shared source + spool + normalizers) | Phases 1, 2, 4 |
+| **7** | **Scale hardening (optional, volume-driven).** `POST /api/execute/batch`; opt-in server-side dedup window (keyed on `idempotency_key`/`message_id`); per-subscription rate limits. | `server`, `gateway` | Phases 2–4; real volume data |
 
 **Phase 1 is the minimum cut** — real value (unified bounded subscription
 fetch across Pub/Sub/NATS/Kafka) using only the existing
-worker/dispatch/event model, no new runtime, no new gateway surface. It
-validates the YAML schema + source-client abstraction every later phase
-reuses. **The spool (Phase 4) lands right after push-ingress (Phase 3),**
-because push/webhooks are where `buffer_and_ack` is non-optional (they
-can't redeliver).
+worker/dispatch/event model, no new runtime/gateway/header surface. The
+**header-directive engine lands in Phase 2** (it is a dispatch-layer
+feature: routing/pool/idempotency/content + W3C trace into the
+execution); **auth-gated directive trust for push lands in Phase 3** with
+the gateway ingress. The spool (Phase 4) lands right after push, where
+`buffer_and_ack` is non-optional.
 
 When each phase is dispatched, open per-submodule sub-issues per
-[issue-tracking.md](Issue-Tracking) Tier 2 (e.g.
-`noetl/server#NN — Round 02 (Phase 2: kind: Subscription catalog type)`),
-each linking up to #90; the umbrella closes after Phase 6 (Phase 7 is
-volume-gated and may spin into its own umbrella).
+[issue-tracking.md](Issue-Tracking) Tier 2, each linking up to #90; the
+umbrella closes after Phase 6 (Phase 7 is volume-gated).
 
-## 11. Recent activity
+## 12. Recent activity
 
 | Date | Event |
 |---|---|
 | **2026-06-11** | RFC drafted + filed as [#90](https://github.com/noetl/ai-meta/issues/90); board 3 (Todo); wiki page created. No code. |
-| **2026-06-11 (v2)** | Two review refinements folded in: first-class **`kind: Subscription`** catalog type (resolves OQ6 — full schematic + operational isolation) and a configurable **store-and-forward spool** layer (§7 — circuit breaker, buffer-and-ack vs stop-acking, ordered replay, object-store/local-disk backends, event-logged). Phase plan re-cut to 7 phases (spool = Phase 4). |
+| **2026-06-11 (v2)** | First-class **`kind: Subscription`** catalog type (resolves the trigger-block question — full schematic + operational isolation) + a configurable **store-and-forward spool** layer (§8). 7-phase re-cut (spool = Phase 4). |
+| **2026-06-11 (v3)** | Configurable **header / attribute directive layer** (§7) — per-source metadata normalized into one `headers` map; opt-in allowlist of directives for redirect/pool routing, idempotency key, content hints, and W3C trace/mesh propagation; untrusted by default, push-ingress directive trust gated on auth (§7.5). Engine lands in Phase 2; auth-gated push directives in Phase 3. |
 
-## 12. Next concrete steps
+## 13. Next concrete steps
 
-1. **Review the `kind: Subscription` model** (§2.1) — confirm the
-   distinct-type isolation over a playbook flag.
-2. **Review the spool tradeoff matrix** (§7.2) — confirm `hybrid` as the
-   pull default and `buffer_and_ack` as the push default.
+1. **Review the `kind: Subscription` model** (§2.1) and the **header
+   directive allowlist + security model** (§7.2, §7.5) — confirm
+   directives are honored only post-auth for push and only for
+   allowlisted keys/values.
+2. **Review the spool tradeoff matrix** (§8.2) — confirm `hybrid` (pull)
+   / `buffer_and_ack` (push) defaults.
 3. **Confirm Phase 1 scope** — the `subscription` drain tool unifying
-   `js_consume` + Pub/Sub-pull + Kafka-poll. Open `noetl/tools#NN` when
-   dispatched.
-4. **Decide open questions 1, 2, 3, 4, 10** before Phase 2/4 — they shape
-   the schema (runtime packaging, dedup, circuit scope, ordering default,
-   ack timing).
+   `js_consume` + Pub/Sub-pull + Kafka-poll. Open `noetl/tools#NN`.
+4. **Decide open questions 1, 2, 7, 8, 9, 14** before Phase 2/3/4 — they
+   shape the schema (runtime packaging, dedup, directive precedence,
+   idempotency-key vs message_id, header-chosen credentials, ack timing).
 5. **Consider an `agents/rules/streaming-isolation.md`** rule if the
-   dedicated-pool + out-of-cluster + spool boundary is accepted as
-   durable convention (parallels `data-access-boundary.md`).
+   dedicated-pool + out-of-cluster + spool + directive-allowlist boundary
+   is accepted as durable convention (parallels `data-access-boundary.md`).
 
-## 13. Related
+## 14. Related
 
 - [Execution Model](Execution-Model) — the atomic-block + callback rules this RFC is constrained by.
-- [Data Access Boundary](Data-Access-Boundary) — why out-of-cluster runtimes call the API (and why the spool's *payload* goes to the tenant object store while its *metadata* flows through the event log).
+- [Data Access Boundary](Data-Access-Boundary) — why out-of-cluster runtimes call the API (and why the spool's *payload* goes to the tenant object store while its *metadata*/directives flow through the event log).
+- [Observability](Observability) — `execution_id` as the primary trace key; the v3 header layer adds the external W3C `traceparent` join (§7.4).
 - [System Pool Design](Umbrella-System-Pool-Design) (#46) — the dedicated-pool + bearer-token-auth primitives reused here.
-- [Secrets Wallet](Umbrella-Secrets-Wallet) (#61) — where push/webhook verification secrets and spool-bucket credentials live.
-- [Rust Server Port](Umbrella-Rust-Server-Port) (#49) — owns the new `kind: Subscription` catalog type + any `/api/internal/*` ingest/circuit endpoints.
+- [Secrets Wallet](Umbrella-Secrets-Wallet) (#61) — push/webhook verification secrets, spool-bucket credentials, and the directive-alias boundary (§7.5).
+- [Rust Server Port](Umbrella-Rust-Server-Port) (#49) — owns the `kind: Subscription` catalog type, trace-in-`meta`, and `/api/internal/*` ingest/circuit endpoints.
 - `repos/tools/src/tools/nats.rs:8-20` — the bounded-`js_consume`-not-subscriptions anchor.
 - `repos/server/src/services/result_store.rs` + `repos/tools/src/tools/artifact.rs` — the `noetl://` payload-ref staging the spool reuses.
+- `repos/gateway/src/sse.rs:266` + `repos/server/src/handlers/execute.rs:630` — the `request_id` correlation + `meta` threading the trace layer builds on.
