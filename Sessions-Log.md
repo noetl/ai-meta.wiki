@@ -14,6 +14,52 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-10 (#88 shipped — pagination fixtures read `response.body.*`; #89 filed — worker null→`undefined` serialization)
+
+**Headline.** Closed the pagination fixture-path follow-up
+[#88](https://github.com/noetl/ai-meta/issues/88) that #85 anticipated.
+The offset/cursor e2e fixtures read the HTTP response at
+`response.get('data', {})`, but the Rust `http` tool nests the parsed
+JSON payload under `body` — `{{ fetch_page }}` resolves to
+`{body, headers, status_code}`.  So `response.data` had no
+`users`/`events`/`has_more`/`next_cursor`, the loop saw `has_more=False`
+and exited after **page 1** even though the post-#85 loop machinery is
+correct.
+
+**Root cause confirmed against a live http-tool response** (not guessed):
+`call.done fetch_page → result.context.data = { body: { users:[…],
+has_more, offset, limit, total }, headers, status_code }`.  Switched both
+`check_pagination` steps to `response.get('body', {})`.
+
+**Fixtures changed.** `repos/e2e/fixtures/playbooks/pagination/offset/test_pagination_offset.yaml`
+and `.../cursor/test_pagination_cursor.yaml` (`'data'`→`'body'` +
+clarifying comments).  Other pagination fixtures (`retry`,
+`max_iterations`, `pipeline*`, `loop_with_pagination`) share the same
+envelope-key assumption (`http_response.get('data')` over
+`/api/v1/assessments|flaky`, which return `{data, paging}`) — flagged on
+the umbrella, left out of scope.
+
+**Kind validation** (live paginated-api test-server, Rust server/worker
+`:dev` carrying the #85 fix):
+- **offset** — exec `323345262938427392`: offsets `0→10→20→30`,
+  `has_more` T/T/T/F, users 10/10/10/5, `validate_results` success **35**
+  (first_id=1, last_id=35), `playbook.completed COMPLETED`.  Fully green.
+- **cursor** — exec `323345263580155904` / `323346678553776128`
+  (deterministic): cursors `Mg==→Mw==→NA==→null`, 35 events fetched,
+  collected 10→20→30, then the 4th `check_pagination` crashed
+  (`'str' object has no attribute 'get'`) — the worker re-injected the
+  terminal `next_cursor: null` as JS `undefined`, invalid JSON, so the
+  Python step received an unparseable `str`.  **Filed
+  [#89](https://github.com/noetl/ai-meta/issues/89)** (repo:worker) for
+  the serialization bug; not a response-path issue, so out of scope for
+  #88.
+
+**Shipped.** [e2e#40](https://github.com/noetl/e2e/pull/40) (squash-merged,
+author kadyapam) → e2e `72a7525`; ai-meta pointer bumped; #88 closed +
+moved to Done on roadmap board 3; #89 opened (Todo) + added to board 3.
+
+---
+
 ## 2026-06-10 (#85 deep fix shipped — durable loop-ctx propagation + loop-exit hang, server v3.0.5)
 
 Picked up the deferred deep layer of [#85](https://github.com/noetl/ai-meta/issues/85)
