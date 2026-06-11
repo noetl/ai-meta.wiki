@@ -14,6 +14,69 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-10 (#85 deep fix shipped — durable loop-ctx propagation + loop-exit hang, server v3.0.5)
+
+Picked up the deferred deep layer of [#85](https://github.com/noetl/ai-meta/issues/85)
+on the existing draft [server#176](https://github.com/noetl/server/pull/176)
+(dispatch-guard re-entry already on the branch).  Claude wrote all
+Rust directly per `handoff-routing.md`.
+
+**Root cause (two layers).**  The dispatch-guard layer made the loop
+re-enter, but kind validation had shown loop variables thrashing
+(`0,0,1,0,1,2,…`).  Diagnosed two distinct bugs:
+1. **Loop-ctx not durable.**  Step-level `set: ctx.*` was recomputed
+   every orchestrator pass from the workload default + step results.
+   The per-pass *“apply every completed step’s set”* loop re-fired
+   `start`’s initializer `set: ctx.offset: {{ workload.offset }}` (= 0)
+   on **every** pass, competing non-deterministically (random HashMap
+   order) with `check_pagination`’s advancing `set: ctx.offset`.
+2. **Loop-exit hang.**  Once the variable advanced, the exit branch
+   (`validate_results`) was marked `step.skipped` on a pass triggered
+   by the loop **body** completing — the recency-based branch-point
+   detector saw the body as newer than the branch point — turning the
+   exit branch terminal so the `is_step_done` guard later suppressed
+   the exit dispatch.
+
+**Fix ([server#176](https://github.com/noetl/server/pull/176), v3.0.5).**
+(1) Persist each completing step’s rendered `set:` values to the event
+log as a `ctx.updated` event; `WorkflowState` folds them latest-wins
+into a durable `ctx` map that `build_context` overlays.  Emission is
+**once per completion**, keyed by the completion event’s `event_id`
+(`StepInfo.completed_event_id`) — **not** `completed_at`, which the
+event loader fills with `Utc::now()` when the row’s `created_at` is
+unreadable (observed live: `start` re-emitting `counter=0` every pass,
+oscillating the fold).  (2) Protect the exit branch with a
+**structural** loop-branch-point test (a step with any back-edge arc),
+independent of completion timing.
+
+**Tests.**  614 lib tests (+6 new for this change; 2 verified to fail
+without their guard): end-to-end counter loop advances `0→1→2` and
+terminates through a real exit step; `ctx.updated` emission +
+once-per-completion idempotency; durable-ctx fold + `build_context`
+overlay; exit branch not skipped on a body-completion pass.  Clippy-clean.
+
+**Kind validation** (rebuilt + rolled `noetl-server-rust`, context
+`kind-noetl`):
+- Counter-loop repro: `ctx.updated` emits `start=0, gate=1,2,3` (once
+  each, no thrash), `work` dispatched `0,1,2`, zero `step.skipped`,
+  `validate.final_counter=3 success=True`, COMPLETED.
+- Real-http offset pagination (test-server, 35 users / 10 per page):
+  `fetch_page` completes 4×, offset `0→10→20→30→40`, collected
+  `0→10→20→30→35`, `has_more` flips false only at the end, zero skips,
+  `validate_results: total_users=35 success=True`, COMPLETED.
+
+**Separate finding (not #85, follow-up filed):** the e2e offset/cursor
+fixtures’ `check_pagination` reads the HTTP response as
+`response.data.users`; the Rust http tool nests it at
+`response.body.users`, so the fixtures exit after page 1 (loop ctx
+still propagates correctly — confirmed offset `0→10`).
+
+Merged + released: server [#176](https://github.com/noetl/server/pull/176)
+→ **v3.0.5** (`e519fdc`).  ai-meta pointer → server `e519fdc`.
+[#85](https://github.com/noetl/ai-meta/issues/85) closed; roadmap board 3 → Done.
+
+---
+
 ## 2026-06-10 (e2e follow-ups: #87 multi-tool sibling refs shipped; #85 loop re-entry deferred)
 
 Picked up the two open regression-sweep follow-up bugs from the
