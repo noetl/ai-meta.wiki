@@ -14,6 +14,60 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-11 (RFC #90 — Pub/Sub + Kafka brought to live-E2E parity with NATS)
+
+**Headline.** Closed the Phase-1 validation gap: the `subscription`
+tool's **Pub/Sub-pull** and **Kafka-poll** backends were proven **live
+end-to-end on kind**, the same bar NATS met. (Phase 1 had proven NATS
+live; Pub/Sub was emulator-gated unit-only and Kafka was adapter-level.)
+
+**What landed.**
+- **Brokers in kind** ([ops#170](https://github.com/noetl/ops/pull/170)) —
+  `ci/manifests/pubsub-emulator/` (gcloud SDK `:emulators` image,
+  `gcloud beta emulators pubsub start` on 8085) and `ci/manifests/kafka/`
+  (single-broker **KRaft** `apache/kafka:3.9.1`, advertised on the
+  in-cluster Service DNS; retired bitnami images avoided). Same PR fixes
+  the `subscription_drain.yaml` example's `.output.` accessor.
+- **E2E fixtures + runners** ([e2e#41](https://github.com/noetl/e2e/pull/41)) —
+  `subscription_{pubsub,kafka}_drain.yaml` + `{pubsub,kafka}_e2e.json.example`
+  credential aliases (cluster DNS only, no secret) +
+  `scripts/kind_validate_subscription_{pubsub,kafka}.sh`. The runners
+  provision the broker (topic/sub + publish/produce N), register +
+  execute the playbook (`--set` unique names per run), then assert
+  source/count=N/acked=true on the drain result, execution COMPLETED, and
+  the event trail.
+
+**Live results** (server v3.1.0 + worker v5.15.2 + tools v3.2.0 on kind):
+
+| Backend | Result |
+|---|---|
+| **Pub/Sub** | publish 5 → drain **count=5 acked=true** → **COMPLETED** → `call.done`/`command.completed`/`playbook.completed` ✓ |
+| **Kafka** | produce 5 → drain **count=5 acked=true** → **COMPLETED** → same trail ✓ |
+
+Re-ran at N=4 against the final committed form — both green.
+
+**Adapter fixes.** None needed — both backends worked as-is against real
+brokers (the pure-Rust `kafka` crate speaks to Kafka 3.9 KRaft; the
+Pub/Sub REST backend works against the emulator; the worker's v5.15.2
+`nats|pubsub|kafka` credential arm merged `endpoint`/`brokers` correctly).
+The only bug was a **playbook accessor**: `{{ <step>.output.<field> }}`
+never resolved (both `when:` arcs evaluated false → the drain stalled
+after the subscription step), corrected to `{{ <step>.<field> }}` in both
+fixtures and the latent ops example.
+
+**Cluster note.** Rebuilt server `:dev` from the v3.1.0 tree (the running
+image had been an earlier `:dev` reporting 3.0.6, pre the version-bump
+commit) + worker `:dev` from v5.15.2; rolled both. Cluster left on this
+clean released stack; Pub/Sub-emulator + Kafka brokers left deployed as
+first-class e2e infra.
+
+**Pointers.** ai-meta → ops `568a4ac` + e2e `8d21e7a`. Wikis: tools
+[SubscriptionTool](https://github.com/noetl/tools/wiki/subscription-tool)
+(new *Live validation* section), this log, Home, Releases,
+[Umbrella: Subscription / Listener](Umbrella-Subscription-Listener).
+Board 3: #90 stays **In progress** (Phases 2–7 remain). Standing direction
+honored — Claude authored the ops/e2e changes directly.
+
 ## 2026-06-11 (RFC #90 Phase 1 shipped — bounded-drain `subscription` tool + source-client abstraction)
 
 **Headline.** Shipped **Phase 1 (Mode A — bounded drain)** of the
