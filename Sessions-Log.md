@@ -14,6 +14,74 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-12 (RFC #90 Phase 6 SHIPPED — CLI local `noetl subscribe` + `FileEventSink` + `local_disk` spool, live local proof green)
+
+**Headline.** `noetl subscribe <spec.yaml>` runs a `kind: Subscription`
+listener **standalone in local mode** — no Kubernetes, no NATS-dispatch
+server is required for the listening itself. It reuses the **same**
+`noetl_tools::tools::source` clients + header-directive engine +
+`noetl_tools::spool` engine the in-cluster worker runtime uses, and emits the
+**same** `ExecutorEvent` envelope — to a local **`FileEventSink`** (one event
+per line, JSONL) — so a local run produces a replayable event-sourced log
+identical in shape to the in-cluster / Cloud Run trail. This completes RFC
+[#90](https://github.com/noetl/ai-meta/issues/90) Phases 1–6.
+
+**What shipped.** cli **v4.11.0** ([cli#60](https://github.com/noetl/cli/pull/60),
+closes [cli#59](https://github.com/noetl/cli/issues/59)) — new
+`src/subscribe/{mod,spec,sink,dispatch,runtime,spool}.rs` + `examples/subscribe/`:
+
+- **`sink.rs`** — `FileEventSink` (JSONL, flushed per emit → crash-safe trail)
+  implementing the shared `noetl_events::EventSink`; app-side snowflake id
+  generator (observability.md Principle 3, hostname+pid machine id).
+- **`dispatch.rs`** — the **local dispatch model (RFC §5.3)**: `LocalDispatcher`
+  runs the target playbook **in-process** via `PlaybookRunner` (the pure-local
+  default); `ServerDispatcher` POSTs `/api/execute` (`--dispatch server`). Plus
+  the message→workload envelope (mirrors the worker's `build_payload`).
+- **`spec.rs`** — parse a `kind: Subscription` for local mode; forces the spool
+  backend to `local_disk` (RFC §8.6) so a spec authored for the in-cluster
+  `nats_object`/`gcs` backend runs locally unchanged.
+- **`spool.rs`** — local spool runtime over `noetl_tools::spool::LocalDiskBackend`:
+  circuit breaker + buffer + ordered replay + idempotency + dead-letter;
+  circuit state in a local `control/` file; the six spool/circuit events to the
+  FileEventSink; in-process replay.
+- **`runtime.rs`** — the continuous drain loop: lifecycle
+  (registered/activated/drained/deactivated) + per-message
+  `received`→`playbook.started`→`completed`/`failed` + `directives_applied`;
+  `--once` / `--max-messages` stop conditions; Ctrl-C/SIGTERM drain.
+
+**`cli`-only.** The source clients + spool engine already ship in `noetl-tools`
+v3.5.0 (Phases 1–5), so **no tools change / crate cascade** was needed — the
+PR bumps the `noetl-tools` lock 3.0.0 → 3.5.0 (the executor's `"3"` constraint).
+
+**Tests.** 12 subscribe unit/integration tests; full bin suite **53 passed**;
+clippy-clean. Includes a deterministic local outage → `local_disk` spool →
+ordered replay → idempotency proof exercising the real `noetl_tools::spool`
+engine (a TCP downstream probe toggled in-test).
+
+**Live proof (local mode, against the in-cluster NATS broker on kind).**
+(1) **Drain + in-process dispatch + event-sourced JSONL:** created a JetStream
+stream + durable consumer, published 5 messages → `received=5 dispatched=5
+failed=0`; the JSONL trail held 19 events (lifecycle×4 + received×5 +
+playbook.started×5 + playbook.completed×5), every line round-tripping as
+`ExecutorEvent`. (2) **`local_disk` spool outage → recovery:** a tcp downstream
+probe pointed at a closed port → `subscription.circuit.opened` → **6
+`subscription.message.spooled`** to the local_disk dir (recv_seq-ordered object
+keys on disk), **0 dispatched** (no loss); bind the port (downstream up) →
+`subscription.circuit.closed` → `subscription.spool.draining` → **6
+`subscription.message.replayed`** in receive order → spool drained to 0
+(`pending_spooled=0`). The whole outage is reconstructable from the JSONL trail.
+
+**Finding.** The NATS source connects via async-nats `ConnectOptions`, which
+does **not** honor `user:pass` embedded in the URL — the spec uses explicit
+`user`/`password` fields (or `auth: <alias>` + `--credential`). Documented in
+the example specs.
+
+**Pointers + wiki.** ai-meta → cli `2fb3fb0` (v4.11.0). Wiki: new cli page
+[`subscribe`](https://github.com/noetl/cli/wiki/subscribe); umbrella
+[Subscription / Listener](Umbrella-Subscription-Listener) Phase 6 row + recent
+activity. **#90 stays open for Phase 7** (scale hardening — batch execute,
+opt-in dedup window, rate limits — volume-gated).
+
 ## 2026-06-12 (RFC #90 Phase 5 SHIPPED — out-of-cluster Cloud Run target + `gcs` spool backend, live out-of-cluster proof green)
 
 **Headline.** The subscription/listener runtime now runs **out-of-cluster
