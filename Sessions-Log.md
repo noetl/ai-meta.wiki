@@ -14,6 +14,30 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-12 (RFC #90 Phase 5 SHIPPED — out-of-cluster Cloud Run target + `gcs` spool backend, live out-of-cluster proof green)
+
+**Headline.** The subscription/listener runtime now runs **out-of-cluster
+on Google Cloud Run** (RFC §5.2): a Pub/Sub firehose is consumed off-cluster
+and dispatched to the NoETL server **over HTTPS**, never entering the cluster
+network until it is a well-formed execution. The `gcs` store-and-forward
+spool backend landed alongside.
+
+**What landed.**
+- **tools v3.5.0** ([tools#56](https://github.com/noetl/tools/pull/56), closes [tools#55](https://github.com/noetl/tools/issues/55)) — `noetl_tools::spool::GcsBackend`, the GCS impl of the Phase-4 `SpoolBackend` trait over the JSON API, reusing the existing `GcpAuth` (ADC) + `reqwest` (no new dependency); prefix-shared bucket, live+dlq split, recv_seq-ordered keys, idempotent put/delete; `gcs` feature (default-on). Live GCS round-trip proven.
+- **worker v5.18.0** ([worker#77](https://github.com/noetl/worker/pull/77), closes [worker#76](https://github.com/noetl/worker/issues/76)) — `spool.backend: gcs` wired into the `WORKER_MODE=subscription` run-loop (ADC/Workload Identity; in-memory circuit out-of-cluster); optional `NOETL_INTERNAL_API_TOKEN` bearer auth to the control plane; `$PORT`-aware metrics/health bind (Cloud Run startup probe, no new HTTP code).
+- **server v3.4.2** ([server#187](https://github.com/noetl/server/pull/187), closes [server#186](https://github.com/noetl/server/issues/186)) — gcs/s3 spool `credential` made optional (absent → ADC/Workload Identity for the Cloud Run platform bucket; present → tenant-bucket keychain alias); `bucket` stays required. A real Phase-5 finding: the Phase-4 validation wrongly rejected the Cloud Run bucket.
+- **ops** ([ops#175](https://github.com/noetl/ops/pull/175), closes [ops#174](https://github.com/noetl/ops/issues/174)) — `automation/cloud-run/`: least-priv SA + spool bucket + Pub/Sub `setup-gcp.sh`, Cloud Build + `gcloud run deploy` `deploy.sh` (min=1 `--no-cpu-throttling` singleton), `teardown.sh`, declarative `service.yaml`, README.
+- **docs** ([docs#179](https://github.com/noetl/docs/pull/179)) — the Cloud Run runtime architecture page.
+- **e2e** ([e2e#47](https://github.com/noetl/e2e/pull/47), closes [e2e#46](https://github.com/noetl/e2e/issues/46)) — Pub/Sub-source + gcs-spool fixture + hybrid Cloud Run validation driver.
+
+**Live proof (`noetl-demo-19700101`, server reached via a cloudflared tunnel to the kind cluster).** Live: the GCS backend round-trip; the Cloud Run service deploying + running (`$PORT` health bound, startup probe green); the out-of-cluster runtime **activating against the server over HTTPS** (register+activate in the event log); `spool runtime active backend=gcs`; **6/6 Pub/Sub messages → one `POST /api/execute` each over HTTPS → COMPLETED** on the `subscription` pool; **GCS spool under a live outage** — killing the tunnel opened the circuit and a message buffered durably to the **real GCS bucket** (`…/spool/000…001-<id>`, sha256 + `reason=circuit_open`). Not auto-triggered: cross-restart GCS drain (the documented in-memory-circuit limitation — drain+replay+idempotency was proven live in Phase 4 with the same engine). Finding: the `pubsub` source's synchronous pull (emulator-validated in Phase 1) needs `timeout_ms ≥ 10s` against real Pub/Sub — the 2s NATS default stalls; filed [tools#57](https://github.com/noetl/tools/issues/57).
+
+**GCP setup.** Dedicated least-privilege runtime SA `noetl-subscription-runtime` (objectAdmin on the one spool bucket + subscriber on the one Pub/Sub subscription; no project-wide roles, no exported key — Workload Identity / ADC). All test resources torn down at the end (Cloud Run service deleted, tunnels killed, spool bucket + Pub/Sub topic/sub + throwaway AR image deleted) — **no cost-bearing resources left**; the runtime SA kept (free).
+
+**Pointer bumps.** ai-meta → tools `0f29c57` (v3.5.0) + server `67669ba` (v3.4.2) + worker `e1a74ce` (v5.18.0) + ops `14c5bf1` + docs `cb48772` + e2e `99cda2b`. **#90 stays open** (Phases 6–7 remain).
+
+---
+
 ## 2026-06-12 (RFC #90 Phase 4 SHIPPED — store-and-forward spool + per-downstream circuit breaker, live outage proof green)
 
 **Headline.** Phase 4 of the subscription/listener RFC ([#90](https://github.com/noetl/ai-meta/issues/90)) shipped + was **live-validated on kind under a simulated outage**: when a downstream a subscription depends on goes offline, incoming messages are durably **buffered** (`buffer_and_ack`) and **replayed in order on recovery** — proven **no data loss**.
