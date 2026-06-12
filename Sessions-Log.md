@@ -14,6 +14,27 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-11 (RFC #90 Phase 2 SHIPPED — kind:Subscription + continuous runtime + header-directive engine, live E2E green)
+
+**Headline.** Phase 2 of the subscription/listener RFC ([#90](https://github.com/noetl/ai-meta/issues/90)) shipped across five repos and validated **live end-to-end on kind (13/13 assertions)**. `kind: Subscription` is now a first-class catalog type; the **continuous listener runtime** (Mode B) turns each received message into one execution on a **dedicated pool segment**; and the **header-directive engine** (redirect / pool / idempotency / content + W3C trace, untrusted by default) lands.
+
+**What shipped.**
+- **tools v3.3.0** ([tools#52](https://github.com/noetl/tools/pull/52), closes [tools#51](https://github.com/noetl/tools/issues/51)) — `source/directives.rs` header-directive engine (`DirectiveSpec`→`DispatchPlan`: allowlisted redirect/pool/priority/idempotency/content + W3C trace extraction; value-allowlists enforced at parse; multi-value last-wins; `applied[]` audit) + public `build_source(cfg, ctx)` factory. 12 new tests.
+- **server v3.2.0** ([server#180](https://github.com/noetl/server/pull/180), closes [server#179](https://github.com/noetl/server/issues/179)) — `kind: Subscription` catalog validation (source/mode/dispatch, no step-DAG); event-sourced lifecycle endpoints `/api/subscriptions` (register→activate→pause/resume→drain→deactivate, idempotent register, GET list/get); `execution_pool` override on `/api/execute` → `noetl.commands.<pool>.<eid>` across the whole execution (persisted in `playbook_started` meta, orchestrator reads back); W3C `trace` into `meta.trace` + command notification + child inheritance.
+- **worker v5.16.0** ([worker#73](https://github.com/noetl/worker/pull/73), closes [worker#72](https://github.com/noetl/worker/issues/72)) — `WORKER_MODE=subscription` continuous runtime: build SourceClient via the tools factory, register+activate, loop `poll()`→one `POST /api/execute` per message on the dedicated pool, apply directives + emit `subscription.message.directives_applied`, drain+deactivate on **SIGTERM**. Observability triad (`noetl_subscription_*` counters).
+- **ops** ([ops#171](https://github.com/noetl/ops/pull/171)) — dedicated `noetl-worker-rust-subscription-pool` (filter `noetl.commands.subscription.>`) + `noetl-subscription-runtime` (Recreate strategy) + KEDA scaler.
+- **e2e** ([e2e#42](https://github.com/noetl/e2e/pull/42)) — `kind_validate_subscription_runtime.sh` + a `kind: Subscription` fixture + two target playbooks + the NATS credential.
+
+**Live E2E (kind).** 6 NATS messages → **6 child executions, all COMPLETED** on the dedicated `subscription` pool (`playbook_started.meta.execution_pool=subscription`); **2 header-redirected** (`x-noetl-route` → a different allowlisted playbook), 4 default; **W3C `traceparent` propagated into all 6 children's `meta.trace`**; 6 `directives_applied` audit events; full lifecycle **`registered→activated→paused→resumed→draining→deactivated`** event-logged; invalid transitions rejected (422). **13/13 assertions PASS.**
+
+**Three integration gaps the E2E surfaced + fixed in-PR** (same pattern Phase 1 hit): (1) `noetl.catalog.kind → noetl.resource(name)` FK lacked a `subscription` row → server startup seed (`ensure_builtin_kinds`); (2) `noetl.event.created_at` is `TIMESTAMP`, decoded as `TIMESTAMPTZ` → `NaiveDateTime`; (3) the runtime drained only on SIGINT but K8s sends SIGTERM → select on both. Plus idempotent register (reuse per path) + Recreate strategy (singleton drain handoff).
+
+**Decisions.** OQ1 resolved — new `WORKER_MODE=subscription` run-mode of the worker binary (not a new artifact). OQ7 resolved — explicit `dispatch.execution_pool` wins over a `priority` map; multi-value headers last-wins. **CLI parse deferred to Phase 6** (the `noetl subscribe` local mode owns it; Phase-2 registration is a thin server POST). Ack-after-dispatch + durable spool is **Phase 4**; gateway push (Mode C) is **Phase 3**.
+
+**Pointers.** ai-meta → server `ebd2944` (v3.2.0) + worker `1f74992` (v5.16.0) + tools `4995692` (v3.3.0) + ops `242e420` + e2e `32df918`. Cluster left on the clean `:dev` stack (brokers kept). **#90 stays open** (Phases 3–7).
+
+---
+
 ## 2026-06-11 (RFC #90 — Pub/Sub + Kafka brought to live-E2E parity with NATS)
 
 **Headline.** Closed the Phase-1 validation gap: the `subscription`
