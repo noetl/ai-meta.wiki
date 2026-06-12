@@ -14,6 +14,21 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-11 (RFC #90 Phase 3 SHIPPED — gateway push-ingress (Mode C) + auth-gated directive trust, live E2E green)
+
+**Headline.** Phase 3 of the subscription/listener RFC ([#90](https://github.com/noetl/ai-meta/issues/90)) shipped: the gateway gains **`POST /ingress/{listener}`** — it terminates untrusted webhook / Pub-Sub-push traffic as a **verify-and-forward gatekeeper** (no DB on the ingress path), and the **auth-gated directive trust** the Phase-2 directive engine was designed for lands. The gateway **verifies** a delivery (HMAC / bearer / Pub-Sub OIDC, secret resolved from the Secrets Wallet by alias) and **only then** applies the header directives and forwards one `POST /api/execute` per delivery on the dedicated pool. The auth gate is a **structural invariant** (`verify_then_plan`): a failed verification yields no dispatch plan, so an unauthenticated caller can never drive routing (RFC §7.5).
+
+**What shipped.**
+- **noetl-gateway v3.3.0** ([gateway#28](https://github.com/noetl/gateway/pull/28), closes [gateway#27](https://github.com/noetl/gateway/issues/27)) — `src/ingress/`: `verify.rs` (HMAC-SHA256 over the raw body, constant-time; bearer, constant-time; Google Pub/Sub OIDC — RS256 vs Google JWKS, `aud`+`email`/`service_account`+`email_verified`+`exp`); `directives.rs` (serde-only **vendored** port of the tools v3.3.0 engine — the internet-facing edge must not pull `duckdb`/`kube`); `mod.rs` (`verify_then_plan` fuses verify + directive resolution; Pub/Sub-push envelope unwrap → attributes channel; auth headers stripped from the forwarded workload; first `/metrics` surface). 25 ingress + verify unit tests incl. every negative + `directives_applied_only_after_verification_passes`.
+- **noetl-server v3.3.0** ([server#182](https://github.com/noetl/server/pull/182), closes [server#181](https://github.com/noetl/server/issues/181)) — push catalog validation (`ingress.verify` required, `none` rejected) + `GET /api/internal/ingress/{listener}` (service-account-gated) resolving the verify-secret alias via the Wallet + idempotent subscription registration. `subscription::ensure_registered` extracted + reused. 9 push-validation unit tests.
+- **ops** ([ops#172](https://github.com/noetl/ops/pull/172)) — gateway `NOETL_INTERNAL_API_TOKEN` env. **e2e** ([e2e#43](https://github.com/noetl/e2e/pull/43)) — `kind_validate_subscription_push.sh` + HMAC/bearer push fixtures.
+
+**Validation (live on kind).** Built + loaded + rolled server v3.3.0 (+ internal token) and gateway v3.3.0 (ns `gateway`, matching token); deployed the dedicated subscription pool. `kind_validate_subscription_push.sh`: **HMAC 12/12 + bearer 12/12** green — N signed deliveries → one execution per delivery on the `subscription` pool → COMPLETED; allowlisted `x-noetl-route` redirect honored **only after** verification; **the auth gate** — a tampered (bad-signature) and an unsigned/unauth delivery (both carrying the redirect header) → **401, no execution, no directive applied**. Pub/Sub-push path proven live (bearer-verified pubsub-source subscription, base64 `message.data` decoded → order_id, redirect via the **attribute** `x-noetl-route`). OIDC signature path unit-proven (every negative: bad-sig / expired / wrong-aud / wrong-SA / unknown-kid).
+
+**Pointers.** ai-meta → server `fa1ff3f` (v3.3.0) + gateway `38f024b` (v3.3.0) + ops `54f2d65` + e2e `1421267` + gateway-wiki (push-ingress page). **#90 stays open** — Phases 4–7 (spool, Cloud Run, CLI local, scale-hardening) remain. Fast-follow tracked: extract a lean shared `noetl-directives` crate so the gateway + tools consume one engine instead of the vendored copy.
+
+---
+
 ## 2026-06-11 (RFC #90 Phase 2 SHIPPED — kind:Subscription + continuous runtime + header-directive engine, live E2E green)
 
 **Headline.** Phase 2 of the subscription/listener RFC ([#90](https://github.com/noetl/ai-meta/issues/90)) shipped across five repos and validated **live end-to-end on kind (13/13 assertions)**. `kind: Subscription` is now a first-class catalog type; the **continuous listener runtime** (Mode B) turns each received message into one execution on a **dedicated pool segment**; and the **header-directive engine** (redirect / pool / idempotency / content + W3C trace, untrusted by default) lands.
