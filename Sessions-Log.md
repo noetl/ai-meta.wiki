@@ -14,6 +14,48 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-12 (#91 — live Google OIDC signature validation for push ingress)
+
+**Headline.** The gateway push-ingress `pubsub_oidc` verifier is now
+proven against the **real Google JWKS** — closing the one positive-path
+gap #90 Phase 3 deferred for lack of a real Google-signed token.
+
+**What landed.**
+- A genuinely Google-signed OIDC token was minted by impersonating the
+  #90 Phase 5 least-privilege runtime SA
+  (`noetl-subscription-runtime@noetl-demo-19700101.iam.gserviceaccount.com`)
+  with `--audiences` + `--include-email`, so it carries the exact claims a
+  Pub/Sub push subscription with OIDC auth sends (`iss=accounts.google.com`,
+  custom `aud`, `email=<SA>`, `email_verified=true`, RS256 + real Google
+  `kid`).
+- `#[ignore]`d live test `oidc_live_google_token_against_real_jwks` in
+  `repos/gateway/src/ingress/verify.rs` fetches the **live** JWKS via the
+  gateway's own `fetch_google_jwks` and validates the token: valid →
+  verified; wrong-aud → `oidc_wrong_audience`; wrong-SA → `oidc_wrong_sa`;
+  tampered → `oidc_bad_signature`. ([gateway#30](https://github.com/noetl/gateway/pull/30), test-only)
+- Reproducible runner `scripts/live_validate_oidc_verify.sh` in noetl/e2e
+  mints the token + runs the test; no secret printed or committed.
+  ([e2e#50](https://github.com/noetl/e2e/pull/50))
+
+**Live HTTP gold-standard (kind-noetl).** Ran the gateway binary against
+the in-cluster server (NATS + server port-forwarded) with a registered
+`pubsub_oidc` subscription, then POSTed the real token in a Pub/Sub-push
+body to `/ingress/oidcbilling`: **4 received → 1 dispatched** (valid token
+→ HTTP 202 + one COMPLETED child execution `323957201221718016` on the
+`subscription` pool) → **3 rejected** (tampered 401, wrong-aud 403, missing
+401), **zero executions** from the rejected deliveries. Metrics confirm:
+`noetl_ingress_dispatched_total{oidcbilling}=1`.
+
+**GCP hygiene.** No cost-bearing resources created (no Pub/Sub
+topics/subscriptions, no Cloud Run, no buckets) — only an ephemeral token.
+The scoped `roles/iam.serviceAccountTokenCreator` binding added to mint the
+token was **removed** at the end.
+
+**Status.** #91 validation complete + proven live. Remaining: merge
+gateway#30 + e2e#50, then bump pointers. Board → In progress.
+
+---
+
 ## 2026-06-12 (#92 — shared `noetl-directives` crate extracted, gateway de-vendored)
 
 **Headline.** The header-directive engine is extracted into a standalone, lean
