@@ -14,6 +14,24 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-12 (RFC #90 Phase 4 SHIPPED — store-and-forward spool + per-downstream circuit breaker, live outage proof green)
+
+**Headline.** Phase 4 of the subscription/listener RFC ([#90](https://github.com/noetl/ai-meta/issues/90)) shipped + was **live-validated on kind under a simulated outage**: when a downstream a subscription depends on goes offline, incoming messages are durably **buffered** (`buffer_and_ack`) and **replayed in order on recovery** — proven **no data loss**.
+
+**What landed.**
+- **tools v3.4.0** ([tools#54](https://github.com/noetl/tools/pull/54), closes [tools#53](https://github.com/noetl/tools/issues/53)) — `noetl_tools::spool`: a pure per-downstream **circuit breaker** (trip-after-N / half-open probe / close; NATS-KV-serializable; one breaker per declared downstream → resolves OQ2), the **SpoolItem** envelope (SHA-256 + `noetl://spool/<sub>/<recv_seq>/<id>` ref + recv_seq-ordered object keys so a lexical list == receive order), a **SpoolBackend** trait + `nats_object` + `local_disk` backends, and the **engine** (ordering global/per_key/none + idempotency + poison→dead-letter + retention max_age/max_bytes/on_full + GC) + http/tcp/nats probes. **44 unit tests** under simulated outage + a real-NATS `nats_object` integration test.
+- **worker v5.17.0** ([worker#75](https://github.com/noetl/worker/pull/75), closes [worker#74](https://github.com/noetl/worker/issues/74)) — wires the spool into the `WORKER_MODE=subscription` run-loop: probe→circuit→spool-or-dispatch→ack, NATS-KV circuit persistence (survives a restart mid-outage), drain-on-recovery, 6 spool/circuit events + `noetl_subscription_spool_bytes` gauge.
+- **server v3.4.1** ([server#184](https://github.com/noetl/server/pull/184) + [server#185](https://github.com/noetl/server/pull/185), closes [server#183](https://github.com/noetl/server/issues/183)) — `spool:` block validation + the **lifecycle-status fix** (spool/circuit events share the subscription's execution_id but must not corrupt its lifecycle status; surfaced + fixed during live validation when an open circuit 500'd `activate`).
+- **ops** ([ops#173](https://github.com/noetl/ops/pull/173)) — toggleable `spool-downstream-echo` + runtime NATS env. **e2e** ([e2e#44](https://github.com/noetl/e2e/pull/44) + [e2e#45](https://github.com/noetl/e2e/pull/45)) — `kind_validate_subscription_spool.sh`.
+
+**Live proof (kind, 6 messages).** Scale the downstream to 0 → `subscription.circuit.opened` → publish 6 → **6 `subscription.message.spooled`** (recv_seq 1-6, each with the `noetl://spool` ref + sha256), **0 dispatched** while open (no loss); scale back to 1 → `subscription.circuit.closed` + `subscription.spool.draining` → **6 `subscription.message.replayed`** → **6 child executions COMPLETED** on the `subscription` pool → spool drained to 0 → exactly 6 distinct children (**idempotency held**). The entire outage is reconstructable from `noetl.event`.
+
+**Decisions / deferred.** OQ2 per-downstream scope; OQ3 immediate-GC + max_bytes ceiling + gauge; OQ8 idempotency_key wins over message_id; OQ14 ack-after-dispatch stop-ack tracked (buffer_and_ack/hybrid loss-safe). Deferred/tracked: gcs/s3 backends (same trait), gateway edge spool + shared `noetl-directives`/`noetl-spool` crate, hybrid stop-ack-blip optimisation.
+
+**Pointers.** ai-meta → tools `02110a5` (v3.4.0) + server `51dc0d1` (v3.4.1) + worker `65fb27d` (v5.17.0) + ops `ab9af34` + e2e `2d0ad0a`. **#90 stays open** (Phases 5–7 remain).
+
+---
+
 ## 2026-06-11 (RFC #90 Phase 3 SHIPPED — gateway push-ingress (Mode C) + auth-gated directive trust, live E2E green)
 
 **Headline.** Phase 3 of the subscription/listener RFC ([#90](https://github.com/noetl/ai-meta/issues/90)) shipped: the gateway gains **`POST /ingress/{listener}`** — it terminates untrusted webhook / Pub-Sub-push traffic as a **verify-and-forward gatekeeper** (no DB on the ingress path), and the **auth-gated directive trust** the Phase-2 directive engine was designed for lands. The gateway **verifies** a delivery (HMAC / bearer / Pub-Sub OIDC, secret resolved from the Secrets Wallet by alias) and **only then** applies the header directives and forwards one `POST /api/execute` per delivery on the dedicated pool. The auth gate is a **structural invariant** (`verify_then_plan`): a failed verification yields no dispatch plan, so an unauthenticated caller can never drive routing (RFC §7.5).
