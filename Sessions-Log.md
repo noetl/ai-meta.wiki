@@ -51,8 +51,10 @@ topics/subscriptions, no Cloud Run, no buckets) — only an ephemeral token.
 The scoped `roles/iam.serviceAccountTokenCreator` binding added to mint the
 token was **removed** at the end.
 
-**Status.** #91 validation complete + proven live. Remaining: merge
-gateway#30 + e2e#50, then bump pointers. Board → In progress.
+**Status.** **#91 CLOSED.** gateway#30 + e2e#50 merged (test-only; gateway
+stays v3.4.0 — no release cut); ai-meta pointers bumped (gateway `f175a87` +
+e2e `f7a24de`). Board → Done. Full HTTP run this round also added the
+wrong-SA negative at the HTTP layer (→ 403 `oidc_wrong_sa`).
 
 ---
 
