@@ -14,6 +14,38 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-12 (#49 Phase F R5 — cutover prep: image + manifest + operator runbook)
+
+**Headline.** Following the NO-GO readiness review (same day, below), all
+**safe, non-traffic-affecting** cutover prep is built and merged.
+**Production is still 100% Python** — the cutover is operator-gated and fully
+scripted. #49 stays open; board In progress.
+
+**What landed.**
+- **Prod amd64 image** pushed to the prod Artifact Registry:
+  `server-rust:4644c49` / `:v3.5.0`, digest
+  `sha256:78cce8f3…b929fa` (Cloud Build `00a26c26`, linux/amd64).
+- **[noetl/server#190](https://github.com/noetl/server/pull/190)** MERGED
+  (`55d2dfc`) — `time =0.3.47` build-fix pin. The v3.5.0 release commit
+  `7b217d8` doesn't compile (`time 0.3.48` × `async-nats 0.38` E0119); server
+  was the last Rust repo missing the pin that tools/worker/gateway already had.
+- **[noetl/ops#178](https://github.com/noetl/ops/pull/178)** MERGED (`dd5ede7`)
+  — prod-shaped `server-rust-deployment-prod.yaml` (image pinned by digest,
+  encryption key + internal-api-token REQUIRED/fail-closed, pgbouncer DB, NATS
+  prod auth; does NOT touch the `noetl` Service) + the operator runbook
+  [`runbooks/noetl-server-rust-cutover.md`](https://github.com/noetl/ops/blob/main/runbooks/noetl-server-rust-cutover.md)
+  + the amd64 Cloud Build asset.
+
+**Operator-pending** (in the runbook): provision `NOETL_ENCRYPTION_KEY`
+(+ re-enter the plaintext-stored prod credentials under the Rust AES-GCM
+scheme) and `noetl-internal-api-token`; verify pgbouncer session mode + the
+port-8083 Flight caveat; apply → canary → selector flip → scale Python to 0;
+one-command rollback on standby.
+
+ai-meta pointers bumped: server `7b217d8`→`55d2dfc`, ops `85bfc1f`→`dd5ede7`.
+
+---
+
 ## 2026-06-12 (#49 Phase F R5 — production cutover readiness: **NO-GO**)
 
 **Headline.** Stage-1 readiness review for flipping production GKE
