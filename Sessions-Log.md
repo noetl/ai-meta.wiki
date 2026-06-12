@@ -14,6 +14,34 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-12 (RFC #90 Phase 7 SHIPPED — scale hardening; **#90 CLOSED — all 7 phases complete**, live proof green)
+
+**Headline.** The subscription/listener RFC's final phase lands and **#90
+is closed**: all seven phases (bounded-drain tool → `kind: Subscription`
+continuous runtime + header directives → gateway push-ingress + auth-gated
+trust → store-and-forward spool + circuit breaker → out-of-cluster Cloud
+Run + gcs spool → CLI local `noetl subscribe` → **scale hardening**) are
+shipped and live-proven on kind / Cloud Run.
+
+**What shipped (Phase 7).**
+- **server v3.5.0** ([server#189](https://github.com/noetl/server/pull/189), closes [server#188](https://github.com/noetl/server/issues/188)) — `POST /api/execute/batch` (N→N executions in one round-trip, **partial-failure contained**, reuses the single-execute `execute_one` path so per-message routing/trace/dedup are intact; server still owns every DB write) + the **opt-in exactly-once dedup window** (RFC §10 OQ1): `noetl.subscription_dedup` (idempotent startup DDL, **bounded by age**, cluster-pool authority), `execute` takes `dedup: { key, window_secs }` scoped by `parent_execution_id` (the subscription), a duplicate within the window collapses to the existing execution + a `subscription.message.deduplicated` audit event, **race-safe** via `INSERT … ON CONFLICT`, **default off**; validation of the new `dispatch.batch_dispatch`/`batch_max`/`dedup`/`limits` blocks; `noetl_execute_outcomes_total` + `noetl_execute_batch_size`.
+- **worker v5.19.0** ([worker#79](https://github.com/noetl/worker/pull/79), closes [worker#78](https://github.com/noetl/worker/issues/78)) — batch dispatch (`dispatch.batch_dispatch` → `execute_batch` in chunks of `batch_max`, each item its own playbook/pool/trace/dedup); opt-in dedup stamps the block (idempotency_key→message_id, OQ8); **per-subscription rate limits** (RFC §9) via a new deterministic token-bucket `RateGovernor` (`src/ratelimit.rs`) enforced on the **fetch side** — over the cap the runtime stops fetching (source keeps the backlog, redelivers — **no loss**) + a `subscription.rate_limited` event; new batch/rate-limit counters.
+- **ops** ([ops#176](https://github.com/noetl/ops/pull/176)) — `subscription_scale_hardened.yaml` example. **e2e** ([e2e#48](https://github.com/noetl/e2e/pull/48)) — `kind_validate_subscription_scale.sh` + 3 fixtures.
+- **No tools change → no crate cascade.**
+
+**Live proof (kind, server v3.5.0 + worker v5.19.0).**
+- *batch* — 12 pre-loaded → `children=12 completed=12 pooled=12 traced=12` (12→12, all COMPLETED on the subscription pool, **per-message traceparent preserved**), runtime used `execute_batch` (server handled 5 batch calls).
+- *dedup* — a duplicate (same `x-idempotency-key`) + a distinct key → `children=2 deduplicated_events=1` (the dup **collapsed to one execution**); direct-curl proved within-window→duplicate, outside-window→allowed, dedup-off→no-collapse, batch partial-failure containment.
+- *rate-limit* — burst of 10 at `max_dispatch_per_sec=2` → `rate_limited_events=1 children=10 completed=10` (limit **engaged**, **every message became an execution — no loss**).
+
+**Unit.** server batch/dedup/validation tests; worker `RateGovernor` (throttle→recover no-loss, clamp, combined caps), Phase-7 spec parse, dedup-key resolution, batch client shapes. Full server + worker suites green; clippy clean.
+
+**Pointers.** ai-meta → server `7b217d8` (v3.5.0) + worker `7531f4a` (v5.19.0) + ops `6db69b9` + e2e `203593b`.
+
+**#90 closed; refinement follow-ups spun out as separate ai-task issues** (none a planned phase or a load-bearing gap): [#91](https://github.com/noetl/ai-meta/issues/91) (live OIDC signature), [#92](https://github.com/noetl/ai-meta/issues/92) (shared `noetl-directives`/`noetl-spool` crates), [#93](https://github.com/noetl/ai-meta/issues/93) (cross-restart spool drain auto-trigger), [#94](https://github.com/noetl/ai-meta/issues/94) (s3 spool backend wiring), [tools#57](https://github.com/noetl/tools/issues/57) (real-Pub/Sub pull default).
+
+---
+
 ## 2026-06-12 (RFC #90 Phase 6 SHIPPED — CLI local `noetl subscribe` + `FileEventSink` + `local_disk` spool, live local proof green)
 
 **Headline.** `noetl subscribe <spec.yaml>` runs a `kind: Subscription`
