@@ -14,6 +14,48 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-12 (#49 Phase F R5 — production cutover readiness: **NO-GO**)
+
+**Headline.** Stage-1 readiness review for flipping production GKE
+(`gke_noetl-demo-19700101_us-central1_noetl-cluster`) from the Python
+`noetl-server` (FastAPI) to the Rust `noetl/server` crate. **Verdict:
+NO-GO — no production traffic was flipped; prod is untouched and still
+serving on Python.**
+
+**What was found.** Prod read-access confirmed. Routing is the
+`gateway` LoadBalancer → `noetl` ClusterIP Service (selector
+`app=noetl-server`), not a K8s Ingress. The prod baseline is Python
+only: `noetl-server` 1/1 on image `noetl:coalesce-20260529230422`
+(cmd `["python"]`), `noetl-worker` 3/3. **No `noetl-server-rust`
+Deployment, Service, pods, or image exist in prod** — the Rust server
+has never been deployed to GKE; it runs only on the kind stack
+(healthy at runtime v3.4.2). Submodule pointer `repos/server` =
+`7b217d8` (`v3.2.0-10-g7b217d8`).
+
+**Hard blockers (beyond "not deployed").**
+- `noetl-secret` in prod holds only `NOETL_PASSWORD` +
+  `POSTGRES_PASSWORD` — **no `NOETL_ENCRYPTION_KEY`**; the Rust manifest
+  references it `optional: true`, so a Rust pod would boot on the
+  insecure default key (prereq 3b FAIL).
+- `noetl-internal-api-token` secret absent — Rust manifest references
+  it as a **non-optional** `secretKeyRef` → pod fails to start (3c FAIL).
+- Named gate `validate-shard-routing-n2.sh` is kind-scoped; fresh
+  re-run blocked on a kind Postgres `CREATEDB` harness-privilege gap
+  (shard routing previously passed at Phase F R4). Not unblocked
+  (out of authorized scope).
+
+**Outcome.** Full GO/NO-GO with per-prerequisite pass/fail, the exact
+selector-flip cutover + one-command rollback, blast radius, and the
+operator action list (build/push amd64 image → provision the two
+secrets → deploy + canary → flip) recorded on
+[#49](https://github.com/noetl/ai-meta/issues/49#issuecomment-4696382398).
+No PR opened (applying a Rust prod Deployment before the secrets exist
+would crashloop or silently use the insecure default key). **#49 stays
+open; board stays In progress.** Unrelated uncommitted items
+(`repos/.dockerignore`, `scripts/start_noetl_ui.command`) left untouched.
+
+---
+
 ## 2026-06-12 (#91 — live Google OIDC signature validation for push ingress)
 
 **Headline.** The gateway push-ingress `pubsub_oidc` verifier is now
