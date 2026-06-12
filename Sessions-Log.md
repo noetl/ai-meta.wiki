@@ -14,6 +14,35 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-12 (#92 — shared `noetl-directives` crate extracted, gateway de-vendored)
+
+**Headline.** The header-directive engine is extracted into a standalone, lean
+**`noetl-directives`** crate (serde+thiserror only) so the security-sensitive
+allowlist (RFC §7.5) has **one** implementation — the internet-facing
+`noetl-gateway` de-vendors its former serde-only copy (`src/ingress/directives.rs`)
+and depends on the shared crate instead, eliminating the drift risk.
+
+- **noetl-directives 0.1.0** published to crates.io (new crate). tools **v3.8.0**
+  ([tools#61](https://github.com/noetl/tools/pull/61)) makes `repos/tools` a workspace
+  (root `noetl-tools` + `directives/` member), re-exports every symbol from
+  `tools::source` so the worker's call sites are unchanged, and publishes the
+  member before the root in `release.yml`.
+- **gateway v3.4.0** ([gateway#29](https://github.com/noetl/gateway/pull/29)) drops the
+  vendored copy for `noetl-directives = "0.1"`.
+- **Scope:** extracted `noetl-directives` (the drift-risk fix); **deferred**
+  `noetl-spool` (single consumer → no drift; couples to `PolledMessage`) — #92 notes it.
+
+**Validation.** 13 noetl-directives tests + 376 noetl-tools tests + 69 gateway tests
+green; clippy clean. **Gateway stays lean** — `cargo tree` shows no
+duckdb/kube/tokio-postgres/noetl-tools creep (the whole point). Directive behavior
+is byte-identical (the engine + its full suite moved verbatim) and was already
+exercised live by the #93/#94 e2e earlier today. Also pinned `time =0.3.47` across
+tools/worker/gateway (0.3.48 broke async-nats 0.38 with E0119 under rustc 1.92).
+
+**Pointers.** ai-meta → tools `d8bef36` (v3.8.0) + gateway `2c48c26` (v3.4.0). Closes [#92](https://github.com/noetl/ai-meta/issues/92).
+
+---
+
 ## 2026-06-12 (Spool refinements — **#94 s3 backend + #93 cross-restart drain SHIPPED**, live proof green)
 
 **Headline.** Two of the three spool/directives refinements spun out of the
