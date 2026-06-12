@@ -14,6 +14,42 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-12 (Spool refinements — **#94 s3 backend + #93 cross-restart drain SHIPPED**, live proof green)
+
+**Headline.** Two of the three spool/directives refinements spun out of the
+closed subscription RFC (#90) land, both **live-proven on kind**:
+
+- **#94 — s3 spool backend.** New `noetl_tools::spool::S3Backend` (hand-rolled
+  AWS SigV4 over reqwest + `hmac`/`sha2` — no AWS SDK; S3/MinIO/R2/B2) +
+  worker wiring (`SpoolBackendKind::S3`, keychain-auth credential). tools
+  **v3.7.1** ([tools#58](https://github.com/noetl/tools/pull/58)), worker
+  **v5.20.0** ([worker#80](https://github.com/noetl/worker/pull/80)).
+- **#93 — cross-restart drain.** `recv_seq` high-water recovery +
+  `SpoolRuntime::recover_on_startup`: on boot, list the durable spool and
+  auto-drain (closes the gcs/s3 in-memory-circuit gap where a restart
+  mid-outage otherwise forgot the backlog). tools recovery helpers
+  ([tools#59](https://github.com/noetl/tools/pull/59)) + the same worker PR.
+
+**Build unblock.** `time` 0.3.48 (published 2026-06-12) breaks `async-nats`
+0.38 with E0119 under rustc 1.92 — it failed the 3.6.0/3.7.0 crate publishes.
+Pinned `time =0.3.47` in tools ([tools#60](https://github.com/noetl/tools/pull/60))
++ worker → **noetl-tools 3.7.1 published**. Revisit when async-nats ships a fix.
+
+**Live proof (kind, MinIO).** `kind_validate_subscription_spool_s3.sh`
+([e2e#49](https://github.com/noetl/e2e/pull/49), MinIO via [ops#177](https://github.com/noetl/ops/pull/177)):
+outage → **6 buffered to MinIO** (s3 SigV4) → kill+restart runtime → **startup
+auto-drain** (`subscription.spool.recovered` fired) → **6 replayed in order, 6
+COMPLETED, idempotent (no dups), no loss**. Also: the `s3` backend's
+put/list/get/delete proven directly against MinIO (`s3_live` test).
+
+**Pointers.** ai-meta → tools `f362aa1` (v3.7.1) + worker `7b8a09a` (v5.20.0)
++ ops `85bfc1f` + e2e `1ea7bd0`. Closes [#94](https://github.com/noetl/ai-meta/issues/94)
++ [#93](https://github.com/noetl/ai-meta/issues/93). Remaining refinement:
+[#92](https://github.com/noetl/ai-meta/issues/92) (shared `noetl-directives`/`noetl-spool`
+crate extraction).
+
+---
+
 ## 2026-06-12 (RFC #90 Phase 7 SHIPPED — scale hardening; **#90 CLOSED — all 7 phases complete**, live proof green)
 
 **Headline.** The subscription/listener RFC's final phase lands and **#90
