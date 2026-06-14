@@ -55,6 +55,8 @@ from the endpoint.
 
 **Pointers bumped.** server@9f399f7 + ops@7b02727.
 
+**Also this session — Rust regression baseline.** Added a Rust-stack regression runner ([noetl/e2e#52](https://github.com/noetl/e2e/pull/52), `scripts/rust_regression_run.sh`) that drives the server's `/api/execute` directly and ships a green 10-fixture `core` baseline verified on kind (basic python, loops, control-flow routing, fanout/parallelism, sub-playbook composition, large-result extraction, output selection). Browser e2e on the Rust-only prod stack also green (login → `run tests/e2e_probe` → `playbook.completed`). Growing the baseline / migrating the Python-era suite tracked in [#98](https://github.com/noetl/ai-meta/issues/98).
+
 ---
 
 ## 2026-06-14 (#49 Phase F R5 — production login RESTORED through the full Rust stack)
