@@ -14,6 +14,49 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-14 (#96 Rust system worker pool live: scheduled cleanup + Python-era legacy removed)
+
+**Headline.** Stood up the Rust-native system worker pool. The Rust server
+publishes commands directly to NATS and writes events inline, so the Python-era
+outbox-publisher/projector system playbooks are obsolete — the system pool's
+real job is **scheduled retention/cleanup** of the transient `noetl.*` tables
+(nothing did this after the cutover). Deployed + verified in prod; Python-era
+legacy removed.
+
+**What landed.**
+
+- **[noetl/server#193](https://github.com/noetl/server/pull/193)** (v3.6.0) —
+  `POST /api/internal/cleanup/purge`, service-account-gated. Purges terminal
+  `noetl.command` rows + dead `noetl.runtime` worker registrations; `noetl.event`
+  retention is opt-in (default off — append-only source of truth). Ships span +
+  `noetl_cleanup_rows_purged_total{table}` metric + structured log. Prod image
+  `server-rust:v3.5.4` (`sha256:2bb06d5a…`).
+- **[noetl/ops#185](https://github.com/noetl/ops/pull/185)** —
+  `system/scheduled_cleanup` playbook (calls the endpoint via the system pool,
+  per data-access-boundary.md), prod system-pool deployment
+  (`NOETL_COMMANDS_RUST` stream, `noetl_worker_system_rust` consumer), hourly
+  CronJob trigger. **Deleted** the obsolete Python `outbox_publisher` playbook +
+  `outbox-publisher-deployment` + `configmap-outbox-publisher` +
+  `projector-statefulset`.
+
+**Python-era legacy removed.** Deleted the dead prod `noetl-server` +
+`noetl-worker` Python deployments (orphaned — the `noetl` Service already selects
+`app: noetl-server-rust`; gateway health stayed 200). Prod now runs Rust only
+(server-rust + worker-rust + system-pool). The remaining entangled refactor
+(Python `server-deployment`/`worker-deployment`/`subscription-runtime` manifests,
+the kind redeploy automation that hardcodes Python deployment names, the **stale
+helm release** `noetl` rev 185 from before the cutover) is tracked in
+[#97](https://github.com/noetl/ai-meta/issues/97).
+
+**Validation.** Kind end-to-end (`/api/execute` → system pool → `cleanup/purge`
+200, purged 30 dead runtime rows), then prod: server rolled to v3.5.4, system
+pool 1/1, CronJob hourly; a trigger run reached `playbook.completed` with a 200
+from the endpoint.
+
+**Pointers bumped.** server@9f399f7 + ops@7b02727.
+
+---
+
 ## 2026-06-14 (#49 Phase F R5 — production login RESTORED through the full Rust stack)
 
 **Headline.** Browser-driven Auth0 login at `https://mestumre.dev/login` now
