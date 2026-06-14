@@ -14,6 +14,46 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-14 (#49 Phase F R5 — production login RESTORED through the full Rust stack)
+
+**Headline.** Browser-driven Auth0 login at `https://mestumre.dev/login` now
+authenticates and redirects to the dashboard; the `auth0_login` playbook runs
+to `playbook.completed`. Login had been down since the cutover; root-caused and
+fixed forward (no Python back-compat) per standing guidance.
+
+**What landed.**
+
+- **[noetl/worker#81](https://github.com/noetl/worker/pull/81)** (worker@9ce4d6d,
+  released v5.20.1) — `SOURCE_FIELD_MAP` maps `nats_url`/`nats_user`/`nats_password`
+  credential fields to the flat `url`/`user`/`password` the NATS tool
+  deserializes. The shipped `nats_credential` used the prefixed names, which
+  `apply_source_credential` injected verbatim → dropped as serde-unknown → no
+  `url` → `cache_and_callback`'s NATS `kv_put` failed (`503 auth backend is
+  busy` at the gateway). Mirrors the existing `POSTGRES_FIELD_MAP` pattern.
+  Prod image rolled to `sha256:61278cb6…f524658` ([ops#184](https://github.com/noetl/ops/pull/184)).
+- **[noetl/e2e#51](https://github.com/noetl/e2e/pull/51)** (e2e@1c2a0b5) — migrated
+  `auth0_login.yaml` to Rust execution conventions (prod catalog v102): python
+  `libs:`→explicit `import`; `context.get()`→`input:`+`args.get()`; http callback
+  body `data:`→`json:`; dropped Python-era `.context` step-result wrapper;
+  carried the session token as the non-sensitive `sess_ref` (the server + worker
+  `[REDACTED]`-redact any `*token*` field when persisting step results, which
+  destroyed the real token before downstream steps read it); `expires_at::text`
+  cast (the Rust postgres tool returned null for the raw timestamptz column).
+
+**Validation.** Full browser Auth0 login through the prod Rust stack →
+authenticated `/catalog` dashboard; execution reached `playbook.completed`
+across start → create_user_session → prepare_session_cache → cache_and_callback
+→ send_success_callback.
+
+**Pointers bumped.** worker@690ef1d + e2e@1c2a0b5 + ops@19d7f84.
+
+**Follow-ups filed.** [#95](https://github.com/noetl/ai-meta/issues/95) — postgres
+`pg_value_to_json` returns null for timestamptz/`NaiveDateTime`. Noted in #49:
+event-log `*token*` redaction corrupts inter-step propagation (favor
+response-boundary redaction per the data-access-boundary rule).
+
+---
+
 ## 2026-06-13 (#49 — post-cutover edge refresh: gateway v3.4.0 + SPAs on Cloudflare Pages + Rust worker KEDA)
 
 **Headline.** On top of the full Rust-stack cutover, refreshed the edge and
