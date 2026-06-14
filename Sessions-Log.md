@@ -14,6 +14,37 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-13 (#49 Phase F R5 — live pre-flight: pgbouncer transaction-mode fix)
+
+**Headline.** Ran the read-only pre-flight against **live prod** with the
+operator. Surfaced one real blocker and corrected two assumptions; fixed the
+blocker. **Production still 100% Python — no traffic moved.**
+
+**Findings.**
+- 🔧 **DB is Cloud SQL behind transaction-mode pgbouncer.** Prod has no direct
+  postgres Service — `pgbouncer.postgres.svc` runs `POOL_MODE=transaction`
+  (cloud-sql-proxy → `noetl-shared-pg`). sqlx's named prepared-statement cache
+  fails intermittently under transaction pooling. **Fixed:** added
+  `NOETL_PG_STATEMENT_CACHE_CAPACITY` to the server (default 100 unchanged; set
+  `0` behind a transaction pooler → one-shot unnamed statements) —
+  [noetl/server#191](https://github.com/noetl/server/pull/191) MERGED (`0577cc6`,
+  v3.5.1). Prod manifest sets it to `0`. Rust stays behind pgbouncer like Python.
+- ✅ **Decision C N/A.** Prod `noetl` Service exposes `8082/TCP` only — no
+  8083/Flight port (that's kind-only). Nothing to break on flip.
+- **Image repinned** to the rebuilt digest `sha256:c3783281…964984`
+  (`server-rust:e7df366` / `:v3.5.0`, Cloud Build `94cc199e`) carrying both the
+  `time` pin and the statement-cache fix.
+- [noetl/ops#179](https://github.com/noetl/ops/pull/179) MERGED (`1164270`):
+  manifest env + repin + runbook corrections (Decision B RESOLVED, C N/A).
+  Server-wiki deployment-spec env catalogue updated (`a17cf50`).
+
+ai-meta pointers: server `55d2dfc`→`0577cc6`, ops `dd5ede7`→`1164270`,
+server-wiki `a17cf50`. **Operator-pending:** provision the two secrets →
+apply → canary (query-heavy playbook proves the pgbouncer fix) → flip → scale
+Python to 0. #49 open; board In progress.
+
+---
+
 ## 2026-06-12 (#49 Phase F R5 — cutover prep: image + manifest + operator runbook)
 
 **Headline.** Following the NO-GO readiness review (same day, below), all
