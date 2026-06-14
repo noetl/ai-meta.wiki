@@ -14,6 +14,44 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-13 (#49 Phase F R5 — 🎉 PRODUCTION CUTOVER COMPLETE: full Rust stack live)
+
+**Headline.** Production GKE (`noetl-demo-19700101`) now runs the **full Rust
+stack** (Rust server + Rust worker); Python is scaled to 0. The Rust
+`noetl/server` crate is the production control plane.
+
+**The decisive lesson.** A **server-only** flip (attempt 1) failed: the Rust
+server publishes commands to the hierarchical subject
+`noetl.commands.{pool}.{execution_id}`, which the Python workers + prod NATS
+stream (flat `noetl.commands`) don't consume → `/api/execute` 500'd. Rolled
+back cleanly. The **Rust worker** is what consumes the hierarchical subjects,
+so the cutover had to be the full Rust stack (the kind-validated config).
+
+**Attempt 2 (validated-then-flipped).**
+1. Built the prod amd64 **Rust worker** image (`noetl-worker-rust:v5.20.0`,
+   digest `sha256:b808bc60…c8dea9`).
+2. Created a **dedicated** NATS stream `NOETL_COMMANDS_RUST` (`noetl.commands.>`),
+   disjoint from Python's flat stream — Python untouched.
+3. Deployed the Rust worker as a **canary** + proved a real `hello_world`
+   execution COMPLETED end-to-end off the traffic path (the gate).
+4. Cut over: scaled Rust worker → 3, flipped the `noetl` selector → Rust,
+   re-encrypted the 19 credentials under Rust (19×200), scaled Python server
+   + workers → 0 (KEDA ScaledObject paused at 0).
+5. Verified through the production `noetl` Service / gateway: executions
+   COMPLETE, credentials decrypt, health green, logs clean.
+
+**Fixes landed this cutover:** pgbouncer transaction-mode sqlx
+(`NOETL_PG_STATEMENT_CACHE_CAPACITY=0`, [server#191](https://github.com/noetl/server/pull/191)),
+`time =0.3.47` build pin ([server#190](https://github.com/noetl/server/pull/190)),
+DB password from `NOETL_PASSWORD` key ([ops#180](https://github.com/noetl/ops/pull/180)),
+prod manifests + runbook ([ops#178](https://github.com/noetl/ops/pull/178)/[#179](https://github.com/noetl/ops/pull/179)/[#181](https://github.com/noetl/ops/pull/181)).
+
+**State:** `noetl-server-rust` 1/1, `noetl-worker-rust` 3/3; Python
+`noetl-server`/`noetl-worker` retained at 0 for rollback. #49 open for a short
+soak. Full detail: [#49 cutover comment](https://github.com/noetl/ai-meta/issues/49#issuecomment-4700757300).
+
+---
+
 ## 2026-06-13 (#49 Phase F R5 — live pre-flight: pgbouncer transaction-mode fix)
 
 **Headline.** Ran the read-only pre-flight against **live prod** with the
