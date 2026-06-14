@@ -14,6 +14,30 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-13 (#49 — post-cutover edge refresh: gateway v3.4.0 + SPAs on Cloudflare Pages + Rust worker KEDA)
+
+**Headline.** On top of the full Rust-stack cutover, refreshed the edge and
+added worker autoscaling. All public endpoints live + verified through
+Cloudflare.
+
+- **Rust worker KEDA autoscaler** ([ops#182](https://github.com/noetl/ops/pull/182)) — 2→20 on NATS JetStream lag of the
+  dedicated `NOETL_COMMANDS_RUST` stream / `noetl_worker_rust_shared` consumer.
+- **Gateway → v3.4.0** (`noetl-gateway@sha256:97e72c97…49c48`, `f175a87`) —
+  rolled in-cluster by digest; forwards to the Rust control plane; `/health`
+  ok. Config-compatible (new env all optional). Helm-managed → set image in
+  prod helm values before any `helm upgrade`.
+- **NOETL dashboard → Cloudflare Pages** (`noetl-gui`, `mestumre.dev`) via
+  `automation/cloudflare/gke_gateway_edge.yaml action=pages`.
+- **Travel SPA → Cloudflare Pages** (`travel`, `travel.mestumre.dev`) via its
+  `npm run build:cf && deploy:cf` (Maps key from SM `google-maps-widget-key`).
+- Frontend pattern = **Cloudflare Pages for SPAs + tunnel for the gateway API
+  only** (not in-cluster). Verified: `gateway.mestumre.dev/health` 200,
+  `mestumre.dev` 200, `travel.mestumre.dev` 200.
+
+ops pointer `494497f`. [#49 detail](https://github.com/noetl/ai-meta/issues/49#issuecomment-4700900110).
+
+---
+
 ## 2026-06-13 (#49 Phase F R5 — 🎉 PRODUCTION CUTOVER COMPLETE: full Rust stack live)
 
 **Headline.** Production GKE (`noetl-demo-19700101`) now runs the **full Rust
