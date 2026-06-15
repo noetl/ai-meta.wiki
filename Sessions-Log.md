@@ -14,6 +14,32 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-15 — Cursor/claim loop mode + PFT green on Rust (#100)
+
+**Headline.** The Rust orchestrator now supports `loop.spec.mode: cursor` — a claim-based work-distribution loop that repeatedly leases a frame of rows from a database table and processes the step body per row until the claim returns nothing.  The full `test_pft_flow_v2` patient-fetch flow ran end-to-end on the Rust stack with `all_passed: true` (5/5 per data type: assessments, conditions, medications, vital_signs, demographics) against the throttling/error-injecting paginated-api test server on kind.  This proves the playbook handles retries + multi-frame cursor loops.
+
+**What landed.**
+
+- **[noetl/server#196](https://github.com/noetl/server/pull/196) → v3.8.0** — cursor loop engine: `LoopMode::Cursor`, `CursorClaim`, `FrameSpec`; orchestrator entry hook issues the first claim command; `advance_cursor` drives subsequent frames; `reconstruct_cursor_frames` matches completions to frames; `StepInfo.is_cursor` prevents premature step completion; drain fires when the claim returns 0 rows (`__cursor_drained`, `event.name = loop.done`).  Also lands: the `output` namespace (arc `when:` / step `set:` may now use `{{ output.<field> }}` as an alias for the just-completed step's result — unblocked the PFT's output-gated arcs) + cursor loop-back re-entry (re-running a cursor step from a loop-back arc resets frame tracking so prior drained run's frames don't merge).
+
+- **[noetl/tools#66](https://github.com/noetl/tools/pull/66) → v3.10.1** — postgres multi-statement splitter fix: the splitter now skips `--` line comments before scanning for `;`.  An apostrophe in a `--` comment was swallowing the trailing semicolon and merging subsequent statements, producing "cannot insert multiple commands into a prepared statement" at `setup_facility_work`.
+
+- **[noetl/worker#88](https://github.com/noetl/worker/pull/88)** — bumps noetl-tools dep to v3.10.1 to pick up the splitter fix.
+
+**Orchestrator-driven design.**  No worker holds a slot between claim frames.  Each claim runs as a normal `postgres` tool command on a worker; the orchestrator issues the next claim when the prior frame's body work completes.  Stale-row reclaiming is the playbook's own responsibility via a reclaim-stale CTE in the claim SQL (`FOR UPDATE SKIP LOCKED … RETURNING`).  `{{ __frame_max_rows }}` is injected from `loop.spec.frame.max_rows`.
+
+**Validation.** `test_pft_flow_v2` on the local kind cluster:
+
+- Stack: server v3.8.0 + noetl-tools v3.10.1 + worker pulling v3.10.1.
+- Test server: throttling/error-injecting paginated-api (proves error handling + multi-frame loops).
+- Result: `all_passed: true`, 5/5 per data type.
+
+**Pointers.** server → 1418a93 (v3.8.0) · tools → 454ab6e (v3.10.1) · worker → e4b4a64.
+
+**Umbrella.** [noetl/ai-meta#100](https://github.com/noetl/ai-meta/issues/100) — closed.  [Umbrella-Cursor-Loop-Mode](Umbrella-Cursor-Loop-Mode) page created.  Server wiki [cursor-loop-mode](https://github.com/noetl/server/wiki/cursor-loop-mode) deep-dive page added.
+
+---
+
 ## 2026-06-14 — Transfer tool: Snowflake↔Postgres both directions (#99 closed)
 
 **Headline.** The `transfer` tool now moves rows between Snowflake and Postgres in both directions

@@ -18,6 +18,7 @@
 
 ### Closed Umbrellas
 
+- **[Cursor Loop Mode](Umbrella-Cursor-Loop-Mode)** ([#100](https://github.com/noetl/ai-meta/issues/100)) — server v3.8.0 + tools v3.10.1, 2026-06-15
 - **[Transfer Tool Credentials](Umbrella-Transfer-Tool-Credentials)** ([#99](https://github.com/noetl/ai-meta/issues/99)) — tools v3.10.0 + worker v5.22.0, 2026-06-14
 - **[Explicit Input Binding](Umbrella-Explicit-Input-Binding)** ([#77](https://github.com/noetl/ai-meta/issues/77)) — v3.0.0 shipped 2026-06-09
 - [Rust Worker Migration](Umbrella-Rust-Worker-Migration) ([#30](https://github.com/noetl/ai-meta/issues/30))
