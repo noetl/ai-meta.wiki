@@ -14,6 +14,59 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-14 — Snowflake key-pair JWT validated end-to-end
+
+**Headline.** Snowflake key-pair (JWT) authentication implemented and
+validated end-to-end on kind against the live `sf_test` account
+(Snowflake account `NDCFGPC-MI21697`, user `NOETL`, warehouse
+`SNOWFLAKE_LEARNING_WH`).  This was the last external-fixture gap for the
+regression-baseline migration ([#98](https://github.com/noetl/ai-meta/issues/98)):
+the Snowflake tool only supported password auth, and the real account
+requires MFA with TOTP — rejected every attempt.  JWT bypasses the
+password/MFA path entirely.
+
+**What landed.**
+
+- **[noetl/tools#62](https://github.com/noetl/tools/pull/62) → v3.9.0** —
+  key-pair JWT auth for the Snowflake tool.  RS256 JWT with
+  `iss = <ACCOUNT>.<USER>.SHA256:<base64(SHA256(public-key DER))>`,
+  `sub = <ACCOUNT>.<USER>` (both uppercased, region segment dropped from
+  account); sent as a `Bearer` token with
+  `X-Snowflake-Authorization-Token-Type: KEYPAIR_JWT`, bypassing the
+  password/MFA login flow.  New `SnowflakeConfig.public_key` (PEM) field.
+  Deps: `jsonwebtoken` 9 + `pem` 3.
+- **[noetl/tools#63](https://github.com/noetl/tools/pull/63) → v3.9.1** —
+  set a `User-Agent` header on the Snowflake HTTP client.  Snowflake's SQL
+  REST API rejects requests with no `User-Agent` (`400` / code `391903`);
+  reqwest sends none by default.
+- **[noetl/tools#64](https://github.com/noetl/tools/pull/64) → v3.9.2** —
+  set Snowflake session context (`warehouse`/`role`/`database`/`schema`) in
+  the request **body** instead of via `USE` statements (the SQL API rejects
+  `USE` with code `391911`); split multi-statement `command:` blocks on `;`
+  (the SQL API runs one statement per request; a whole multi-statement block
+  fails with code `000008`); `database`/`schema` omitted for
+  `CREATE/DROP DATABASE`.
+- **[noetl/worker#83](https://github.com/noetl/worker/pull/83)** — added
+  `sf_public_key -> public_key` to `auth_alias.rs` `SNOWFLAKE_FIELD_MAP`.
+- **[noetl/worker#84](https://github.com/noetl/worker/pull/84)/[#85](https://github.com/noetl/worker/pull/85)/[#86](https://github.com/noetl/worker/pull/86)** —
+  bumped `noetl-tools` dep 3.7 → 3.9 → 3.9.1 → 3.9.2 (binary redeployed
+  on kind; no crates.io worker publish).
+- **[noetl/e2e#57](https://github.com/noetl/e2e/pull/57)** — dropped
+  unsupported `USE DATABASE; USE SCHEMA` statements from the
+  `data_transfer/snowflake_postgres` fixture.
+
+**Validation (kind, live account).** The two `tool: snowflake` steps in
+the fixture — `create_sf_database` (CREATE DATABASE) and `setup_sf_table`
+(CREATE TABLE + INSERT) — both reached `COMPLETED` via key-pair JWT.  The
+`transfer_sf_to_pg` step still fails: the `transfer` tool reads inlined
+credentials and cannot resolve credential aliases, and its Snowflake source
+has no key-pair fields.  Deferred to
+[#99](https://github.com/noetl/ai-meta/issues/99).
+
+**Pointers bumped.** tools → a216ab2 (v3.9.2) · worker → 9d6b127 · e2e → e191231.
+
+---
+
 ## 2026-06-14 (#96 Rust system worker pool live: scheduled cleanup + Python-era legacy removed)
 
 **Headline.** Stood up the Rust-native system worker pool. The Rust server

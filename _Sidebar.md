@@ -10,6 +10,8 @@
 - **[Secrets Wallet](Umbrella-Secrets-Wallet)** ([#61](https://github.com/noetl/ai-meta/issues/61)) — SECURITY (design)
 - **[Rust Server Port](Umbrella-Rust-Server-Port)** ([#49](https://github.com/noetl/ai-meta/issues/49)) — PRIMARY
 - **[System Pool Design](Umbrella-System-Pool-Design)** ([#46](https://github.com/noetl/ai-meta/issues/46)) — PRIMARY
+- [Regression Baseline Migration](Umbrella-Regression-Baseline) ([#98](https://github.com/noetl/ai-meta/issues/98)) — e2e
+- [Transfer Tool Credentials](Umbrella-Transfer-Tool-Credentials) ([#99](https://github.com/noetl/ai-meta/issues/99)) — tools
 - [Subscription / Listener Tool](Umbrella-Subscription-Listener) ([#90](https://github.com/noetl/ai-meta/issues/90)) — RFC
 - [Container Tool Callback](Umbrella-Container-Tool-Callback) ([#43](https://github.com/noetl/ai-meta/issues/43))
 - [Rust Worker Parity Gaps](Umbrella-Rust-Worker-Parity-Gaps) ([#47](https://github.com/noetl/ai-meta/issues/47) · [#48](https://github.com/noetl/ai-meta/issues/48))
