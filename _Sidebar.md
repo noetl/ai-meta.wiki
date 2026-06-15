@@ -11,7 +11,6 @@
 - **[Rust Server Port](Umbrella-Rust-Server-Port)** ([#49](https://github.com/noetl/ai-meta/issues/49)) — PRIMARY
 - **[System Pool Design](Umbrella-System-Pool-Design)** ([#46](https://github.com/noetl/ai-meta/issues/46)) — PRIMARY
 - [Regression Baseline Migration](Umbrella-Regression-Baseline) ([#98](https://github.com/noetl/ai-meta/issues/98)) — e2e
-- [Transfer Tool Credentials](Umbrella-Transfer-Tool-Credentials) ([#99](https://github.com/noetl/ai-meta/issues/99)) — tools
 - [Subscription / Listener Tool](Umbrella-Subscription-Listener) ([#90](https://github.com/noetl/ai-meta/issues/90)) — RFC
 - [Container Tool Callback](Umbrella-Container-Tool-Callback) ([#43](https://github.com/noetl/ai-meta/issues/43))
 - [Rust Worker Parity Gaps](Umbrella-Rust-Worker-Parity-Gaps) ([#47](https://github.com/noetl/ai-meta/issues/47) · [#48](https://github.com/noetl/ai-meta/issues/48))
@@ -19,6 +18,7 @@
 
 ### Closed Umbrellas
 
+- **[Transfer Tool Credentials](Umbrella-Transfer-Tool-Credentials)** ([#99](https://github.com/noetl/ai-meta/issues/99)) — tools v3.10.0 + worker v5.22.0, 2026-06-14
 - **[Explicit Input Binding](Umbrella-Explicit-Input-Binding)** ([#77](https://github.com/noetl/ai-meta/issues/77)) — v3.0.0 shipped 2026-06-09
 - [Rust Worker Migration](Umbrella-Rust-Worker-Migration) ([#30](https://github.com/noetl/ai-meta/issues/30))
 - [Python Services → Rust](Umbrella-Python-Services-To-Rust) ([#45](https://github.com/noetl/ai-meta/issues/45))

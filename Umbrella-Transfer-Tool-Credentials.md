@@ -2,7 +2,46 @@
 
 **Issue:** [noetl/ai-meta#99](https://github.com/noetl/ai-meta/issues/99)
 **Opened:** 2026-06-14
-**Status:** Open — Todo
+**Status:** CLOSED 2026-06-14
+
+---
+
+## Closing summary
+
+**Opened and closed same day (2026-06-14).**  The issue surfaced from the
+[#98](https://github.com/noetl/ai-meta/issues/98) Snowflake key-pair JWT session
+when the `transfer_sf_to_pg` step was the last red step in the
+`data_transfer/snowflake_postgres` fixture.
+
+**How it was solved:**
+
+- **Option A (worker injects)** was chosen: the worker pre-resolves the keychain
+  alias on each transfer endpoint (`source.auth` / `target.auth`) before dispatch,
+  exactly mirroring the `task_sequence` pre-resolution already in place.
+- **noetl/tools v3.10.0** ([tools#65](https://github.com/noetl/tools/pull/65))
+  implemented both transfer arms:
+  - `(Snowflake, Postgres)`: new `SnowflakeTool::query_rows` returns rows as
+    `Vec<HashMap<String,String>>` (Snowflake returns every cell as a string); target
+    column types fetched from `information_schema.columns`; each cell coerced via
+    `$n::text::<udt>`; Snowflake's internal `TIMESTAMP_TZ` format
+    (`<epoch>.<nanos> <tzmin>`) reformatted to RFC3339 before the PG cast.
+  - `(Postgres, Snowflake)`: generates SQL-escaped `INSERT` statements.
+  - `SourceConfig`/`TargetConfig` add `#[serde(flatten)] extra` so the worker can
+    inject resolved credential fields (account, warehouse, private_key, connection
+    string, etc.) at dispatch time.
+- **noetl/worker v5.22.0** ([worker#87](https://github.com/noetl/worker/pull/87))
+  added transfer endpoint alias resolution and bumped noetl-tools to 3.10.0.
+- **noetl/e2e#58** migrated the fixture off the Python-era nested-auth map to
+  string-alias auth + table-based auto-INSERT.
+
+**Validation:** Full bidirectional `data_transfer/snowflake_postgres` fixture green on
+kind against the live `sf_test` account (`NDCFGPC-MI21697`).  Every step COMPLETED:
+`create_sf_database`, `setup_sf_table`, `create_pg_table`, `transfer_sf_to_pg`,
+`transfer_pg_to_sf`.  Real data moved with correct types: id(int) / name(text) /
+value(numeric `100.50`) / created_at(timestamptz `2026-06-15 05:55:01.262+00`) /
+metadata(jsonb) in the SF→PG direction; all 5 rows back in the PG→SF direction.
+
+---
 
 ## Goal
 
@@ -53,15 +92,8 @@ steps.  Either option must honor that boundary.
 
 | Date | What |
 |---|---|
+| **2026-06-14** | Umbrella closed.  tools v3.10.0 + worker v5.22.0 + e2e#58 landed.  Both transfer arms implemented; credential-alias resolution wired at the worker endpoint level (Option A).  Full bidirectional fixture green on kind. |
 | **2026-06-14** | Umbrella filed from the #98 Snowflake validation.  `transfer_sf_to_pg` step fails: inline creds only, no alias support, no key-pair fields on the Snowflake source. |
-
-## Next concrete steps
-
-1. Decide Option A (worker-injects) vs Option B (tool-calls-API); document the decision here.
-2. Add `private_key` / `public_key` to the Snowflake source struct in `transfer.rs`.
-3. Wire credential-alias resolution for both `source` and `target` under the chosen option.
-4. Kind-validate the full `data_transfer/snowflake_postgres` fixture end-to-end.
-5. Update `repos/noetl-tools-wiki/Snowflake-Tool.md` (new key-pair fields on the transfer source).
 
 ## Pointers
 

@@ -14,6 +14,48 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-14 — Transfer tool: Snowflake↔Postgres both directions (#99 closed)
+
+**Headline.** The `transfer` tool now moves rows between Snowflake and Postgres in both directions
+with full credential-alias resolution.  Validated end-to-end on kind against the live `sf_test`
+Snowflake account (`NDCFGPC-MI21697`) + kind Postgres: the full bidirectional
+`data_transfer/snowflake_postgres` fixture turned green — every step COMPLETED, including
+`transfer_sf_to_pg` and `transfer_pg_to_sf`.  Real data moved with correct types: SF→PG landed
+`id` (int) / `name` (text) / `value` (numeric `100.50`) / `created_at` (timestamptz
+`2026-06-15 05:55:01.262+00`) / `metadata` (jsonb) correctly; PG→SF moved all 5 rows back.
+
+**What landed.**
+
+- **[noetl/tools#65](https://github.com/noetl/tools/pull/65) → v3.10.0** — implemented the
+  `(Snowflake,Postgres)` and `(Postgres,Snowflake)` transfer arms (previously validated as
+  supported but not implemented).  Reuses `SnowflakeTool` (new `query_rows` method) + `PostgresTool`
+  internally.  Two key coercion problems solved: (1) Snowflake returns every cell as a string,
+  so SF→PG looks up the target column types from `information_schema.columns` and coerces with
+  `$n::text::<udt>` casts; (2) Snowflake's internal `TIMESTAMP_TZ` format (`<epoch>.<nanos> <tzmin>`)
+  is reformatted to RFC3339 before the PG cast.  PG→SF writes generated SQL-escaped `INSERT`
+  statements.  `SourceConfig`/`TargetConfig` capture worker-injected credential fields via
+  `#[serde(flatten)] extra`.
+
+- **[noetl/worker#87](https://github.com/noetl/worker/pull/87) → v5.22.0** — the worker
+  pre-resolves the keychain alias on each transfer endpoint (`source.auth`/`target.auth`),
+  mirroring the `task_sequence` pre-resolution pattern, and bumps noetl-tools to 3.10.  (Earlier
+  worker bumps this session: [#83](https://github.com/noetl/worker/pull/83) /
+  [#84](https://github.com/noetl/worker/pull/84) / [#85](https://github.com/noetl/worker/pull/85) /
+  [#86](https://github.com/noetl/worker/pull/86) for the key-pair JWT work under
+  [#98](https://github.com/noetl/ai-meta/issues/98).)
+
+- **[noetl/e2e#58](https://github.com/noetl/e2e/pull/58)** — migrated the fixture's transfer steps
+  off the Python-era nested-auth map to string-alias auth + table-based auto-INSERT.
+
+**Validation (kind, live account).** Full bidirectional `data_transfer/snowflake_postgres` fixture
+green: `create_sf_database`, `setup_sf_table`, `create_pg_table`, `transfer_sf_to_pg`, and
+`transfer_pg_to_sf` all COMPLETED.  Type coercion confirmed live: numeric, text, timestamptz, jsonb
+all round-tripped correctly in the SF→PG direction; all 5 rows moved cleanly in the PG→SF direction.
+
+**Pointers bumped.** tools → 4127b4b (v3.10.0) · worker → 6d97e7c (v5.22.0) · e2e → 94aa7f1.
+
+---
+
 ## 2026-06-14 — Snowflake key-pair JWT validated end-to-end
 
 **Headline.** Snowflake key-pair (JWT) authentication implemented and
