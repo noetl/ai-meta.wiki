@@ -14,6 +14,42 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-15 — Orchestrator scaling: incremental state + results-by-reference (#101)
+
+**Headline.** Found + fixed two coupled orchestrator-scaling bugs that surfaced
+validating `test_pft_flow_v2` at scale, then committed both as PRs (kind-validated,
+awaiting merge).
+
+**What landed (PRs open).**
+- [server#197](https://github.com/noetl/server/pull/197) — incremental orchestrator
+  state (per-execution `OrchStateCache`: apply-new-events behind a per-exec lock,
+  full-rebuild fallback on count mismatch, evict on terminal; cursor frames moved
+  into `StepInfo`) **+** `hydrate_result_references` (resolve over-budget
+  `{data:{_ref}}` references from `noetl.result_store`, nested + top-level envelope
+  shapes, before the orchestrator reads events).
+- [worker#89](https://github.com/noetl/worker/pull/89) — env-configurable inline
+  budget `NOETL_EVENT_RESULT_CONTEXT_MAX_BYTES` (default 100 KB).
+
+**Root cause.** The orchestrator never resolved references when reading events, so
+a cursor claim returning its rows by reference looked like zero rows → 0-row frames
+→ infinite re-claim (20,844 events, work-queue stuck `pending=5`). And the
+per-trigger full event-log replay OOM'd the server under cursor concurrency.
+
+**Validation.** kind, worker `budget=256` (forces every result by reference): PFT
+`test_pft_flow_v2` (1 facility × 5 patients) COMPLETED — 34 references / 9 steps
+stored+resolved in `noetl.result_store`, 292 events (vs 20,844 runaway pre-fix),
+all 25 work-queue rows `done`. server 666 tests pass, worker 19 pass, clippy clean.
+
+**Pointers.** Issue [#101](https://github.com/noetl/ai-meta/issues/101) (board:
+In progress) · [Umbrella: Orchestrator Scaling](Umbrella-Orchestrator-Scaling) ·
+worker wiki deployment-spec env var ([worker.wiki@a1d3b09](https://github.com/noetl/worker/wiki/deployment-specification)).
+Pointer bumps deferred to merge. **Follow-up (user-steered):** extend the contract
+so `event.result` + `command.context` carry references only (never inline data),
+with an `extracted` predicate-fields block — projection + reference +
+step-container / heterogeneous-runtime model.
+
+---
+
 ## 2026-06-15 — Cursor/claim loop mode + PFT green on Rust (#100)
 
 **Headline.** The Rust orchestrator now supports `loop.spec.mode: cursor` — a claim-based work-distribution loop that repeatedly leases a frame of rows from a database table and processes the step body per row until the claim returns nothing.  The full `test_pft_flow_v2` patient-fetch flow ran end-to-end on the Rust stack with `all_passed: true` (5/5 per data type: assessments, conditions, medications, vital_signs, demographics) against the throttling/error-injecting paginated-api test server on kind.  This proves the playbook handles retries + multi-frame cursor loops.
