@@ -5,6 +5,8 @@
 stage 2 (references-in-state + frame pruning) + the GKE-tier benchmark still ahead.
 **Primary repo:** `noetl/server` (+ `noetl/worker`)
 
+> **See also:** [Design note — CQRS event log + batched projection](#design-note--cqrs-event-log--batched-projection) (the write-path scaling direction).
+
 ## Update 2026-06-15 — block b landed (server v3.9.0)
 
 [noetl/server#197](https://github.com/noetl/server/pull/197) → v3.9.0 (`1760c19`):
@@ -102,3 +104,77 @@ inline budget env-configurable (`NOETL_EVENT_RESULT_CONTEXT_MAX_BYTES`, default
 - [noetl/server deployment-specification](https://github.com/noetl/server/wiki/deployment-specification)
   · [noetl/worker deployment-specification](https://github.com/noetl/worker/wiki/deployment-specification)
   (`NOETL_EVENT_RESULT_CONTEXT_MAX_BYTES`).
+
+## Design note — CQRS event log + batched projection
+
+*Captured 2026-06-15 after the GKE db-g1-small benchmark + the session-vs-transaction
+pool-mode test. The write path — not compute — is the scaling wall.*
+
+### Problem
+
+At the small tier the PFT runs ~1.5 items/s, and the cost is **round-trip count**,
+not CPU. Per patient: several throttled API calls + a data store + ~5 `noetl.event`
+writes (lifecycle), all synchronous round-trips through PgBouncer to a 1-vCPU
+Cloud SQL. The **`noetl.event` log is the write-hot bottleneck**, and beyond a
+point **batching can't fix it** — event *volume* (per-patient, per-API-call) is
+intrinsic to the workload when per-call granularity is needed for replay/audit/
+error-handling (the whole point of `test_pft_flow_v2`). A small synchronous
+Postgres is the wrong tool for high-volume append.
+
+### Two write paths (keep them separate)
+
+1. **Playbook data** (collected patient info → `demo_noetl`). Batchable: hold a
+   frame's results in the shared cache / GCS, write as one multi-row `INSERT`.
+2. **`noetl.event` log** (platform event sourcing). The bottleneck — needs a
+   log-optimized store, not bigger batches.
+
+### Target architecture — CQRS
+
+Split the **write model** (append-only event log) from the **read model**
+(state/projections), each in the store it's good at:
+
+- **Write side** → **NATS JetStream** (already in the stack; no Kafka unless we
+  outgrow it). Workers publish events here — durable, replicated, built for
+  high-throughput sequential append. JetStream-ack is the **commit point**.
+- **Projector** → consumes JetStream in batches, folds into `noetl.projection` /
+  `noetl.projection_snapshot` (indexed, queryable) and archives cold events
+  (Postgres archive table or GCS) for replay/audit at a relaxed cadence.
+- **Read side** → the **orchestrator reads the projection**, never the raw event
+  stream. v3.9.0's snapshot-cached `WorkflowState` (read bounded state, not full
+  replay) is already the read-model half of this.
+
+State + projections are **not lost** — they're *derived* by the projector.
+
+### Durability contract (answers "don't lose the step-instance cache on crash")
+
+The truth never lives in the worker. A worker-local buffer is fine as *staging*,
+but the durable commit is:
+
+1. Worker batch-publishes its events to JetStream; **acks the command only after
+   JetStream confirms**. Crash after publish → events survive in the stream.
+2. Crash *before* publish → the command was never acked → the command queue
+   **re-delivers** it → the body **re-runs**, safely, because apply is
+   **idempotent** (cursor `cursor_issued`/`cursor_completed` id-sets dedup).
+
+So a step-instance runtime error costs a re-execution, never data.
+
+### Trade-offs
+
+- **Eventual consistency** — the projection lags the log by the projector's batch
+  interval; the orchestrator must tolerate read-your-writes lag (or the projector
+  commits the slice it just folded before evaluate).
+- **Operational** — a projector to run + JetStream retention / cold-event archive
+  policy. More moving parts, but the established CQRS shape, and NoETL already has
+  the substrate (`noetl.outbox`, `noetl.projection`, `system/projector`).
+
+### Roadmap — sequence, don't big-bang
+
+1. **Step 1 — cheap wins (no re-architecture).** Frame-batch the cursor body (one
+   bulk data write + one control-plane event-set per *frame*, not per *patient*);
+   batch the server's `noetl.event` INSERTs (group-commit / `POST /api/events/batch`);
+   a bigger Cloud SQL tier. Targets ~5–10× on the small tier. Scoped as the next
+   concrete work.
+2. **Step 2 — CQRS event-log split.** Events → JetStream (write log) → batch
+   projector → projection tables (read model) → orchestrator reads projection.
+   The natural extension of block-b stage 2; where "the event log is the
+   bottleneck" stops being true.
