@@ -14,6 +14,38 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-15 — Orchestrator block b landed + GKE small-tier stall proof (#101, server v3.9.0)
+
+**Headline.** Block b of the orchestrator-scaling umbrella landed in **noetl/server
+v3.9.0** and was proven stall-proof on the GKE db-g1-small + PgBouncer small tier.
+
+**What landed** ([noetl/server#197](https://github.com/noetl/server/pull/197) →
+v3.9.0 `1760c19`): projection-snapshot bounded rebuild (flat memory — 167KB
+snapshot at 200k events, was OOM at ~19k); throttled consistency COUNT (O(events)
+per-trigger COUNT off the hot path); a **background reconcile poller** force-
+advancing every active execution every 8s; results-by-reference resolution; and
+the `GET /api/executions/{id}` memory-bomb fix (was loading all 200k events → OOM
+on poll).
+
+**The journey.** kind 10×1000 held flat memory to 200k events but a status-endpoint
+poll OOM'd it (self-inflicted — found + fixed the executions endpoint). On the
+**GKE small tier** the slow DB backpressure surfaced a deadlock: a non-triggering
+straggler (a cursor claim's `call.done` carrying the row batch) missed in a COUNT
+throttle gap left the cursor unable to fan out, and with no further events there
+was no trigger to retry → permanent stall. Fixed with the **reconcile poller**.
+Re-validated on GKE db-g1-small + PgBouncer (10×200): cleared the prior deadlock
+point, poller **observed advancing a stuck execution**, 0 fails / 0 restarts,
+Cloud SQL bounded ~15 backends. Processing is slow under the small tier (~1.5
+items/s — the bottleneck is the Cloud SQL tier + PgBouncer pool, not the
+orchestrator) but **does not stop**.
+
+**Pointers.** Issue [#101](https://github.com/noetl/ai-meta/issues/101) ·
+[Umbrella: Orchestrator Scaling](Umbrella-Orchestrator-Scaling) · server v3.9.0.
+Full GKE 10×1000 running for the small-tier completion number. Block-b stage 2
+(references-in-state + completed-frame pruning) still ahead.
+
+---
+
 ## 2026-06-15 — Orchestrator scaling: incremental state + results-by-reference (#101)
 
 **Headline.** Found + fixed two coupled orchestrator-scaling bugs that surfaced

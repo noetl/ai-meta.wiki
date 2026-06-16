@@ -1,8 +1,25 @@
 # Umbrella: Orchestrator Scaling (#101)
 
 **Issue:** [noetl/ai-meta#101](https://github.com/noetl/ai-meta/issues/101)
-**Status:** In progress — PRs open, kind-validated, awaiting merge + pointer bumps
+**Status:** In progress — block a + b landed in **noetl/server v3.9.0**; block-b
+stage 2 (references-in-state + frame pruning) + the GKE-tier benchmark still ahead.
 **Primary repo:** `noetl/server` (+ `noetl/worker`)
+
+## Update 2026-06-15 — block b landed (server v3.9.0)
+
+[noetl/server#197](https://github.com/noetl/server/pull/197) → v3.9.0 (`1760c19`):
+**projection-snapshot bounded rebuild** (memory flat — 167KB snapshot at 200k
+events, was OOM at ~19k), **throttled consistency COUNT** (O(events) per-trigger
+COUNT off the hot path), a **background reconcile poller** that force-advances
+every active execution every 8s so a missed non-triggering straggler can't
+permanently deadlock the cursor, **results-by-reference resolution**, and the
+**`GET /api/executions/{id}` memory-bomb fix** (was loading all events).
+
+Validated: kind 10×1000 (flat memory, 0 OOMs across 200k events); GKE
+db-g1-small + PgBouncer 10×200 (cleared the prior `fetch_vital_signs` deadlock,
+poller observed advancing a stuck execution, 0 fails / 0 restarts, Cloud SQL
+~15 backends). Connection topology: server keeps its own small bounded `noetl`
+pool; workers multiplex `demo_noetl` through a separate PgBouncer pool.
 
 ## Goal
 
