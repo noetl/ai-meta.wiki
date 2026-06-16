@@ -77,7 +77,8 @@ inline budget env-configurable (`NOETL_EVENT_RESULT_CONTEXT_MAX_BYTES`, default
 
 | Date | What | Pointers |
 | :-- | :-- | :-- |
-| 2026-06-16 | **CQRS step 2 — phase 2a (producer) PR open.** The `noetl.event` → `noetl.outbox` transactional-outbox bridge: an `AFTER INSERT … FOR EACH ROW` trigger mirrors every event into the outbox (PENDING / JSON / subject `noetl.events.<type>`) in the same transaction, capturing all 6+ insert sites incl. the two batch paths with no per-site refactor. Env-gated `NOETL_EVENT_OUTBOX_ENABLED`, **default off** (function inert, trigger only when enabled — live kill-switch), so landing is a no-op in prod. The outbox *consumer* (`/api/internal/outbox/*` + `/events/project`) already shipped. 667 tests + clippy green. | [server#201](https://github.com/noetl/server/pull/201) · [server#200](https://github.com/noetl/server/issues/200) · [#103](https://github.com/noetl/ai-meta/issues/103) |
+| 2026-06-16 | **CQRS step 2 — phase 2a (producer) PR open** *(reworked from a DB trigger after review)*. A background **tailer** reads committed `noetl.event` rows by a persisted cursor (`noetl.stream_cursor`) and **batch-publishes** them onto a `noetl_events` **JetStream** stream (dedup by `event_id`) for the `system/projector` playbook (2b) to fold. **Not a trigger** (a trigger welds the producer to Postgres internals + doesn't survive a storage-type change) and **not** an in-process channel fed at the 17 insert sites (couples every emit path, loses in-flight on crash); the tailer reads committed rows so a restart re-scans an overlap the stream dedup collapses. Env-gated `NOETL_EVENT_STREAM_ENABLED`, **default off**, no-op without NATS. At the 2d cutover the worker publishes to the same stream and the tailer is deleted. 669 tests + clippy green; metrics `noetl_event_stream_published_total` + `_cursor`. | [server#202](https://github.com/noetl/server/pull/202) · [server#200](https://github.com/noetl/server/issues/200) · [#103](https://github.com/noetl/ai-meta/issues/103) |
+| 2026-06-16 | *(superseded)* First 2a attempt used a `noetl.event` → `noetl.outbox` DB trigger ([server#201](https://github.com/noetl/server/pull/201)); closed after review — trigger couples the producer to Postgres internals + per-event granularity is wrong. Replaced by the tailer above. | [server#201](https://github.com/noetl/server/pull/201) (closed) |
 | 2026-06-15 | Both PRs opened + kind-validated green. PFT `test_pft_flow_v2` (1 facility × 5 patients, worker budget=256 forcing every result by reference) COMPLETED — 34 references / 9 steps stored+resolved, 292 events (vs 20,844 runaway pre-fix), all 25 work-queue rows `done`. server 666 tests pass, worker 19 pass, clippy clean. | [server#197](https://github.com/noetl/server/pull/197) · [worker#89](https://github.com/noetl/worker/pull/89) |
 
 ## Next concrete steps
@@ -179,11 +180,14 @@ So a step-instance runtime error costs a re-execution, never data.
    Events → JetStream (write log) → batch projector → projection tables (read
    model) → orchestrator reads projection. The natural extension of block-b
    stage 2; where "the event log is the bottleneck" stops being true.
-   **Refined shape** (per `data-access-boundary.md`): the projector + publisher
-   are `system/*` catalog playbooks on the system worker pool, not bespoke Rust
-   — they call a thin server internal API (`/api/internal/outbox/*` +
-   `/events/project`, already shipped). Phased: **2a** producer (the
-   `event→outbox` trigger — PR [server#201](https://github.com/noetl/server/pull/201), default off) ·
-   **2b** `system/outbox_publisher` + `system/projector` playbooks + the
-   `noetl_events` JetStream stream · **2c** orchestrator reads projection ·
-   **2d** cutover (drop the synchronous `noetl.event` INSERT).
+   **Refined shape** (per `data-access-boundary.md`): the projector is a
+   `system/*` catalog playbook on the system worker pool, not bespoke Rust — it
+   consumes the `noetl_events` JetStream stream in batches and folds the read
+   model via the server internal API (`/events/project`, already shipped).
+   Phased: **2a** producer — a background **event-log → JetStream tailer**
+   (not a DB trigger; storage-agnostic queue, batched), PR
+   [server#202](https://github.com/noetl/server/pull/202), default off ·
+   **2b** `system/projector` playbook (JetStream batch consumer → projection
+   transaction) · **2c** orchestrator reads projection · **2d** cutover (worker
+   publishes to the same stream, drop the synchronous `noetl.event` INSERT + the
+   tailer).
