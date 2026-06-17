@@ -14,6 +14,23 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-16 — WASM plug-in capability shipped + pointers bumped (#105, #104)
+
+**Headline.** The WASM plug-in host capability landed end to end across worker +
+server, plus the Resource Locator naming foundation; ai-meta pointers bumped to
+the merged releases.
+
+**Pointer bumps (this change set):**
+- `server` → `a162514` (**v3.11.0**, [server#210](https://github.com/noetl/server/pull/210)) — plug-in module registry (`noetl.plugin_module` + `POST`/`GET /api/internal/plugins/{*path}`), the PluginSource backend.
+- `worker` → `2433492` (**v5.23.0 → v5.24.0**, [worker#93](https://github.com/noetl/worker/pull/93) + [worker#95](https://github.com/noetl/worker/pull/95)) — wasmtime host (capability ring, hot-reload, Arrow byte data-plane ABI, materialiser capability ring) + HTTP PluginSource. Catalog-loading loop closed: server registry → host → wasmtime. All behind off-by-default `wasm-plugin`.
+- `tools` → `2ca2f2a` (**v3.11.0**, [tools#68](https://github.com/noetl/tools/pull/68)) — `noetl_tools::locator` (ResourceLocator logical URI + ResultCoordinates §7 physical key + stable FNV-1a shard_key).
+
+**Still in flight:** [#105](https://github.com/noetl/ai-meta/issues/105) Round 5 (dispatcher mode + lowering + materialiser port); [#104](https://github.com/noetl/ai-meta/issues/104) R02 — locator fan-out `(frame,row)` refinement open as [tools#70](https://github.com/noetl/tools/pull/70) (v3.12.0); R02a (orchestrator stamps `cursor.{frame,row}` on body commands) already in place; R02b (worker stamp) gated on the tools 3.12.0 release.
+
+**Pointers.** ai-meta `chore(sync)` commits e96b6d6 (server) + e34dbcb (worker) + 2b71d4d (tools).
+
+---
+
 ## 2026-06-16 — Event-WAL Round 01 (locator) + system-pool plug-in direction (#104, #105)
 
 **Headline.** Implementation of the Event-WAL umbrella started with the naming
