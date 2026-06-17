@@ -14,6 +14,35 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-17 — North-star named: NoETL is a distributed multitenant OS (#107)
+
+**Headline.** Captured the architecture thesis the in-flight umbrellas converge
+on. New blueprint [`noetl_server_dissolution_and_global_grid.md`](https://github.com/noetl/docs/blob/main/docs/architecture/noetl_server_dissolution_and_global_grid.md)
+([docs#183](https://github.com/noetl/docs/pull/183) + [docs#184](https://github.com/noetl/docs/pull/184)):
+the server dissolves into a **stateless edge**; the **NATS JetStream WAL + object
+store are the only durable state** (no Postgres source of truth); all processing
+is event-driven system/data playbooks on a **sharded global grid**. Named plainly,
+**NoETL is a distributed multitenant operating system** — process = ephemeral
+atomic block, scheduler = JetStream-lag pump, **syscall = the WASM capability
+ring**, drivers = the tool registry, VFS = the locator namespace, journaling =
+the WAL, isolation = shard-key + sandbox + capability + keychain — and the
+foundation for a **quantum-cloud-hybrid** platform (QPU as a `tool` driver, a
+circuit as an atomic block per no-cloning, hybrid as a cursor/loop, queue latency
+as the callback rule; positioning, not a roadmap).
+
+**Program opened.** [#107](https://github.com/noetl/ai-meta/issues/107) is the
+strategic roof over #101–#105 with the 5-step path (CQRS cutover → orchestrator-as-plug-in
+→ per-shard WAL → drop Postgres → cross-shard federation). Step 2 scoped in
+[#108](https://github.com/noetl/ai-meta/issues/108) — extract the *already-pure*
+`evaluate`/`evaluate_state` drive core into a `system/orchestrate` WASM plug-in +
+a kernel scheduler replacing `trigger_orchestrator`, shadow-diffed before any flip.
+Step 1 (CQRS cutover) is unblocked — its shadow gate went green this session via
+the [#106](https://github.com/noetl/ai-meta/issues/106) fix.
+
+**Pointers.** docs `dd391f3`; program #107 + step-2 #108 on the roadmap boards.
+
+---
+
 ## 2026-06-17 — Orchestrator-scaling merge train landed + final-e2e validated (#101/#102/#103)
 
 **Headline.** Worked the queued PR backlog across the orchestrator-scaling +
