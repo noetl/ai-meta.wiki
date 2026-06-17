@@ -71,6 +71,7 @@ materialiser.
 
 | Date | What | Pointer |
 | :-- | :-- | :-- |
+| 2026-06-16 | **R02 — fan-out coordinate (tools).** `ResultCoordinates` gains `row` for the two-level cursor coordinate; logical URI + §7 key → `.../<frame>/<row>/<attempt>` (two rows of one frame no longer collide). The orchestrator already stamps `cursor.{frame,row}` on body commands (`orchestrator.rs:948` — R02a was already done). v3.12.0. R02b (worker stamp) gated on the release. | [tools#69](https://github.com/noetl/tools/issues/69) · PR [tools#70](https://github.com/noetl/tools/pull/70) |
 | 2026-06-16 | **Round 01 — naming foundation.** Shared `noetl_tools::locator`: `ResourceLocator` (logical URI), `ResultCoordinates` (§7 physical key), `shard_key` (stable FNV-1a), `CellPlacement`, legacy parse. Pure scaffold, 12 unit tests, not yet wired. v3.11.0. | [tools#67](https://github.com/noetl/tools/issues/67) · PR [tools#68](https://github.com/noetl/tools/pull/68) |
 | 2026-06-16 | Umbrella opened; design blueprint landed + topology aligned with the Resource Locator | [#104](https://github.com/noetl/ai-meta/issues/104) · docs PR [docs#180](https://github.com/noetl/docs/pull/180) |
 
