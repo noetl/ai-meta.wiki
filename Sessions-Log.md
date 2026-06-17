@@ -52,8 +52,10 @@ data end to end.** #105's runtime is complete; the only remaining scope is the
 optional playbook→WASM lowering + porting `system/materialiser` to the compiled
 path.
 
+**Hot-replace pillar proven LIVE** ([worker#112](https://github.com/noetl/worker/pull/112), test + kind validation): the host resolves the plug-in digest from the registry per dispatch, so republishing the same `path@version` with new bytes hot-reloads the pool with no restart. Proof on kind — registered `@1`=variant A → ran → object at `.../1.feather`; republished `@1`=variant B (new digest, different object key) → re-ran → object at `.../HOTRELOAD-B.feather`, **all 8 worker `restartCount` still 0**. The full #105 runtime — load + run + capability-flush + hot-replace — is now live-proven. The two remaining items (`executor:` step-level author sugar; porting the Python `system/event_materializer` to a compiled plug-in) are deferred: the materialiser port needs `nats_drain`/`events_project` capabilities + the Arrow-in-wasm decision, which belong to #104/#103, not #105.
+
 **Pointers.** worker `df16b83`/bump (v5.31.1, [worker#110](https://github.com/noetl/worker/pull/110)) ·
-worker `d6cd215` (v5.31.0) · server `2b21f28` (v3.13.0).
+worker `d6cd215` (v5.31.0) · server `2b21f28` (v3.13.0).  ([worker#112](https://github.com/noetl/worker/pull/112) hot-reload test — pointer bump pends merge.)
 
 ---
 
