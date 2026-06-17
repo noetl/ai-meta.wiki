@@ -14,6 +14,41 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-17 — WASM plug-in routing complete + validated LIVE end to end (#105)
+
+**Headline.** The WASM system-plug-in capability ([#105](https://github.com/noetl/ai-meta/issues/105))
+is functionally complete and **proven end to end on the kind cluster** — a
+`tool: {kind: wasm, plugin: {...}}` playbook runs a compiled Rust→wasm plug-in
+on the worker's wasmtime host and its `object_put` lands in the object store.
+
+**Routing shipped this session:** digest resolution at dispatch
+([worker#105](https://github.com/noetl/worker/pull/105)) · the dispatch branch
+`tool_kind: "wasm"` → `WasmDispatcher::run_and_apply_by_ref`
+([worker#107](https://github.com/noetl/worker/pull/107)) · `wasm-plugin` flipped
+on by default ([worker#108](https://github.com/noetl/worker/pull/108), v5.31.0) ·
+`ToolKind::Wasm` in the playbook schema
+([server#214](https://github.com/noetl/server/pull/214), v3.13.0).
+
+**Live kind validation (the capstone):** built + deployed the feature-on worker
+(v5.31.0, wasmtime carried) + server v3.13.0 (plug-in registry + object store).
+(1) Flip-safety — a full PFT run `playbook.completed` (217 events) on the
+host-carrying workers, 0 restarts. (2) Registered `system/reference-materializer@1`
+via `POST /api/internal/plugins` (digest `c6bd7d05…`); GET returns it with the
+ETag. (3) A wasm playbook `playbook.completed`; the step routed
+(`command.issued→claimed→started→call.done`); the plug-in's `object_put` landed
+in `noetl.object_store` at `noetl/results/reference/0/0/1.feather`. The whole
+path — server accepts wasm tool → `tool_kind: "wasm"` → worker routes to host →
+digest from registry → load + run → flush to the object store — works against
+running pods.
+
+**Two scoped follow-ups:** the worker `input`→`args` field fix (object payload
+was empty — the server canonicalizes `input` to `args`); then the optional
+playbook→WASM lowering + porting `system/materialiser` to the compiled path.
+
+**Pointers.** worker `d6cd215` (v5.31.0) + server `2b21f28` (v3.13.0).
+
+---
+
 ## 2026-06-16 — WASM plug-in capability shipped + pointers bumped (#105, #104)
 
 **Headline.** The WASM plug-in host capability landed end to end across worker +
