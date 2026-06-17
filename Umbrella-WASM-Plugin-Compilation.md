@@ -90,14 +90,16 @@ This choice sets the size of every round.
      `executor: wasm` → `tool_kind: "wasm"` routing.
    - ✅ Feather-tier object-store endpoint ([server#212](https://github.com/noetl/server/pull/212))
      + worker `object_put` repointed to it ([worker#103](https://github.com/noetl/worker/pull/103)).
-   - **Routing (in progress):**
-     - ✅ sub-task 1 — digest resolution at dispatch ([worker#105](https://github.com/noetl/worker/pull/105)).
-     - ✅ sub-task 2 — the dispatch branch: `tool_kind: "wasm"` →
-       `WasmDispatcher::run_and_apply_by_ref` → `ToolResult`, behind the feature
-       ([worker#107](https://github.com/noetl/worker/pull/107)).
-     - Next: **3** flip `wasm-plugin` into default features; **4** kind
-       validation — the first flag-flip in a cluster (build wasmtime worker
-       image, deploy, register a plug-in, run a `tool_kind: "wasm"` command e2e).
+   - **Routing — complete + live-validated ✅:**
+     - ✅ digest resolution ([worker#105](https://github.com/noetl/worker/pull/105)) ·
+       ✅ dispatch branch ([worker#107](https://github.com/noetl/worker/pull/107)) ·
+       ✅ feature-default flip ([worker#108](https://github.com/noetl/worker/pull/108)) ·
+       ✅ `ToolKind::Wasm` ([server#214](https://github.com/noetl/server/pull/214)).
+     - ✅ **Full e2e on kind**: a `tool: {kind: wasm, plugin: {...}}` playbook
+       completed; the command routed to the host; the plug-in's `object_put`
+       landed in `noetl.object_store`. PFT flip-safety also green.
+   - **Next:** the worker `input`→`args` field fix (real payload flow); then the
+     playbook→WASM lowering pass; port `system/materialiser` to the compiled path.
    - Then the playbook→WASM lowering pass; port `system/materialiser` to the
      compiled path; measure vs interpreted.
 
