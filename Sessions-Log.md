@@ -14,6 +14,31 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-17 — Orchestrator-scaling merge train landed + final-e2e validated (#101/#102/#103)
+
+**Headline.** Worked the queued PR backlog across the orchestrator-scaling +
+event-WAL line, merging the clean/validated work and validating the integrated
+result on kind. #105 closed (runtime complete).
+
+**Landed on `main` (each rebased onto a moved main, built + tested green before merge):**
+- **CQRS #103 phase 2b/2d** — projector owns `projection_snapshot` + `noetl_materializer` consumer + shared `normalize_event_to_row` / `POST /api/internal/events/materialize` ([server#215](https://github.com/noetl/server/pull/215), rebased; the stacked #204/#205/#206 diverged after #202's 2a squash + main's wasm advance — superseded). All **default-off**. Build hotfix [server#216](https://github.com/noetl/server/pull/216) (the rebase left a `rebuild_state` call at the old 3-arg signature; v3.15.0 shipped non-compiling — fixed within minutes).
+- **Batch event-log INSERT #102** — N inserts → one multi-row `QueryBuilder` ([server#199](https://github.com/noetl/server/pull/199), v3.15.1).
+- **ctx/workload shim-dedup #101** — server stops persisting the shims (the ~5MB `command.issued`), worker rebuilds them at render ([server#207](https://github.com/noetl/server/pull/207) v3.15.3 + [worker#90](https://github.com/noetl/worker/pull/90) v5.31.2). Unflagged → deployed + validated together.
+- **Closed [worker#89](https://github.com/noetl/worker/pull/89)** (superseded — main already has `inline_budget_bytes()`).
+
+**Final e2e (kind).** Built server v3.15.3 + worker v5.31.2 from main, deployed to
+the 8-pod Rust pool, ran `test_pft_flow_v2` (distributed): **7300+ context-dependent
+commands dispatched + completed, ZERO errors, 0 worker/server restarts, no OOM**;
+`ctx.updated` shows correctly-folded context (the shim-dedup'd worker rebuilds the
+shims faithfully). The growing cursor backlog is the known 10×1000 scale the
+umbrellas target, not a regression. Pointers bumped: ai-meta@d469e70.
+
+**Deferred (not blind-merged):** refs-in-state phase 2 ([server#208](https://github.com/noetl/server/pull/208) + [worker#91](https://github.com/noetl/worker/pull/91), flag-gated default-off) — worker#91 has 5 large 3-way conflicts vs the wasm-advanced main in `build_call_done_result` + is unvalidated; needs a careful rebase + its own validation pass.
+
+**Pointers.** server `ed691c7` (v3.15.3) + worker `faa2b16` (v5.31.2); earlier server `bea09db` (CQRS).
+
+---
+
 ## 2026-06-17 — WASM plug-in routing complete + validated LIVE end to end (#105)
 
 **Headline.** The WASM system-plug-in capability ([#105](https://github.com/noetl/ai-meta/issues/105))
