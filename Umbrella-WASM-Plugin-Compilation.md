@@ -90,10 +90,14 @@ This choice sets the size of every round.
      `executor: wasm` → `tool_kind: "wasm"` routing.
    - ✅ Feather-tier object-store endpoint ([server#212](https://github.com/noetl/server/pull/212))
      + worker `object_put` repointed to it ([worker#103](https://github.com/noetl/worker/pull/103)).
-   - **Next:** the command-dispatch **routing** — detect `tool_kind: "wasm"` →
-     `WasmDispatcher::run_and_apply`. Touches the dispatch hot path → own PR +
-     kind validation. Then the playbook→WASM lowering pass; port
-     `system/materialiser` to the compiled path; measure vs interpreted.
+   - **Routing (in progress):**
+     - ✅ sub-task 1 — digest resolution at dispatch (`resolve` + `ensure_loaded_by_ref`
+       + `run_by_ref`, [worker#105](https://github.com/noetl/worker/pull/105)).
+     - Next: executor field (`Mutex<WasmDispatcher>`) + the dispatch branch at
+       `command.rs:462` (output → `ToolResult`); then flip `wasm-plugin` into
+       default + kind-validate (the first flag-flip).
+   - Then the playbook→WASM lowering pass; port `system/materialiser` to the
+     compiled path; measure vs interpreted.
 
 ## Related
 
