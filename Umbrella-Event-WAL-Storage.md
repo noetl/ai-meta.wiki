@@ -71,7 +71,8 @@ materialiser.
 
 | Date | What | Pointer |
 | :-- | :-- | :-- |
-| 2026-06-16 | Umbrella opened; design blueprint landed | [#104](https://github.com/noetl/ai-meta/issues/104) · docs `feat/event-wal-derivable-storage` `fdbc388` |
+| 2026-06-16 | **Round 01 — naming foundation.** Shared `noetl_tools::locator`: `ResourceLocator` (logical URI), `ResultCoordinates` (§7 physical key), `shard_key` (stable FNV-1a), `CellPlacement`, legacy parse. Pure scaffold, 12 unit tests, not yet wired. v3.11.0. | [tools#67](https://github.com/noetl/tools/issues/67) · PR [tools#68](https://github.com/noetl/tools/pull/68) |
+| 2026-06-16 | Umbrella opened; design blueprint landed + topology aligned with the Resource Locator | [#104](https://github.com/noetl/ai-meta/issues/104) · docs PR [docs#180](https://github.com/noetl/docs/pull/180) |
 
 ## Next concrete steps
 
