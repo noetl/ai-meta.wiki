@@ -56,6 +56,7 @@ This choice sets the size of every round.
 
 | Date | What | Pointer |
 | :-- | :-- | :-- |
+| 2026-06-16 | **Round 03 — materialiser capability ring + catalog loading.** `HostCapabilities` (`noetl.event_publish`/`result_put`/`object_put`) registered on the `Linker`, reading key+payload from guest linear memory, dispatched to an injected impl (host does the real write → boundary holds); deny-by-default `NullCapabilities`; `invoke_bytes_with` capability injection; `PluginSource`/`ensure_loaded` catalog-keyed load (fetch-on-miss, cache-on-hit). 14 plugin tests. Server-side half (HTTP catalog source + compile-at-register) deferred to Round 4. | PR [worker#93](https://github.com/noetl/worker/pull/93) |
 | 2026-06-16 | **Round 02 — Arrow byte data-plane ABI.** `invoke_bytes`: alloc-export + linear-memory hand-off so Arrow IPC/Feather buffers cross the boundary with no JSON serialization; a real Arrow IPC buffer round-trips byte-identical. Design recorded: compile target `wasm32-wasip1/p2` but capabilities are NoETL host functions (not raw WASI fs/net); Arrow Flight for cross-network; OCI + runwasi distribution. 10 plugin tests. | PR [worker#93](https://github.com/noetl/worker/pull/93) · ADR [docs#181](https://github.com/noetl/docs/pull/181) |
 | 2026-06-16 | **Round 01 — wasmtime host skeleton.** `WasmPluginHost`: engine + capability `Linker`, module cache keyed by `PluginKey{path,version,digest}`, `run` invoke, hot-reload via `evict_other_versions`, capability ring by construction, `REFERENCE_PLUGIN_WAT`. Off-by-default `wasm-plugin` feature; 6 tests; not yet wired. Lowering = **hybrid** (confirmed). worker v5.23.0. | [worker#92](https://github.com/noetl/worker/issues/92) · PR [worker#93](https://github.com/noetl/worker/pull/93) |
 | 2026-06-16 | Umbrella opened — Phase 4 of the system-pool ADR re-homed here after #46 closed; #104 blueprint reshaped to route services to the plug-in ring | [#105](https://github.com/noetl/ai-meta/issues/105) · ADR Phase 4 |
@@ -66,13 +67,16 @@ This choice sets the size of every round.
    first, then a playbook→WASM lowering pass.
 2. ~~Round 1: the `wasmtime` host skeleton~~ — **done** ([worker#93](https://github.com/noetl/worker/pull/93)).
 3. ~~Round 2: Arrow byte data-plane ABI~~ — **done** ([worker#93](https://github.com/noetl/worker/pull/93)).
-4. Round 3: wire the version-keyed cache + `invoke_bytes` to the live
-   catalog (load a module by catalog `(path, version, digest)`); widen the
-   capability ring beyond `noetl.emit` (event publish, result-store write,
-   object-store put) — the host functions a real materialiser plug-in calls.
-5. Round 4: server-side compile-at-register + module/digest storage.
+4. ~~Round 3: capability ring + catalog-keyed loading~~ — **done**
+   ([worker#93](https://github.com/noetl/worker/pull/93)). Worker host
+   contract fixed; capability ring + `ensure_loaded` in place.
+5. Round 4 (**server-repo**): the live `PluginSource` — server catalog
+   plug-in endpoint (fetch module by path/version/digest) — + server-side
+   compile-at-register (store compiled module + digest). Open a
+   `noetl/server` sub-issue.
 6. Round 5: the hybrid lowering pass for a first real plug-in; port
-   `system/materialiser` to the compiled path; measure vs interpreted.
+   `system/materialiser` to the compiled path (its capability impl wraps
+   `ControlPlaneClient` + object store); measure vs interpreted.
 
 ## Related
 
