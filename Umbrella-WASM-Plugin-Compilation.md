@@ -56,6 +56,7 @@ This choice sets the size of every round.
 
 | Date | What | Pointer |
 | :-- | :-- | :-- |
+| 2026-06-16 | **Round 5 (start) — reference Rust→wasm plug-in.** `plugins/reference-materializer`: hand-written Rust → wasm32-unknown-unknown (303 bytes, no_std, no WASI, imports only `noetl.object_put`); host test loads the compiled `.wasm` and asserts the capability call — a real compiled plug-in (not WAT) runs end to end. Validates the full stack: registry → HTTP source → host → real plug-in. 18 plugin tests. | [worker#96](https://github.com/noetl/worker/issues/96) · PR [worker#97](https://github.com/noetl/worker/pull/97) |
 | 2026-06-16 | **Round 4b (worker) — HTTP PluginSource.** `PluginSource` made async; `HttpPluginSource` → `GET /api/internal/plugins/{path}?version=&digest=` (200→bytes, 404→NotLoaded, 409→stale-digest). Closes the loop: server registry → worker host → wasmtime. 17 plugin tests. | [worker#94](https://github.com/noetl/worker/issues/94) · PR [worker#95](https://github.com/noetl/worker/pull/95) |
 | 2026-06-16 | **Round 04 (server) — plug-in module registry.** `noetl.plugin_module` table keyed by `(path,version)` (digest + media_type + BYTEA), `POST`/`GET /api/internal/plugins/{*path}` — the durable backing for the worker's `PluginSource`. Mirrors `result_store`; 666 tests unaffected. v3.11.0. | [server#209](https://github.com/noetl/server/issues/209) · PR [server#210](https://github.com/noetl/server/pull/210) |
 | 2026-06-16 | **Round 03 — materialiser capability ring + catalog loading.** `HostCapabilities` (`noetl.event_publish`/`result_put`/`object_put`) registered on the `Linker`, reading key+payload from guest linear memory, dispatched to an injected impl (host does the real write → boundary holds); deny-by-default `NullCapabilities`; `invoke_bytes_with` capability injection; `PluginSource`/`ensure_loaded` catalog-keyed load (fetch-on-miss, cache-on-hit). 14 plugin tests. Server-side half (HTTP catalog source + compile-at-register) deferred to Round 4. | PR [worker#93](https://github.com/noetl/worker/pull/93) |
@@ -78,11 +79,14 @@ This choice sets the size of every round.
 6. ~~Round 4b (worker): HTTP `PluginSource`~~ — **done**
    ([worker#95](https://github.com/noetl/worker/pull/95)). Loop closed:
    server registry → worker host → wasmtime.
-7. Round 5: the **dispatcher mode** (select a WASM-flagged playbook, load
-   via the catalog source, invoke through the host) + the hybrid lowering
-   pass for a first real plug-in; port `system/materialiser` to the
-   compiled path (its capability impl wraps `ControlPlaneClient` + object
-   store); measure vs interpreted.
+7. Round 5 (in progress):
+   - ✅ reference Rust→wasm plug-in runs on the host ([worker#97](https://github.com/noetl/worker/pull/97)).
+   - **Next:** the **dispatcher mode** — detect a WASM-flagged playbook in
+     command dispatch → `ensure_loaded` via the catalog `PluginSource` →
+     `invoke_bytes_with` a real `HostCapabilities` impl wrapping
+     `ControlPlaneClient` + object store.
+   - Then the playbook→WASM lowering pass; port `system/materialiser` to the
+     compiled path; measure vs interpreted.
 
 ## Related
 
