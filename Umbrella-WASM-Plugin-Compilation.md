@@ -56,12 +56,20 @@ This choice sets the size of every round.
 
 | Date | What | Pointer |
 | :-- | :-- | :-- |
+| 2026-06-16 | **Round 01 — wasmtime host skeleton.** `WasmPluginHost`: engine + capability `Linker`, module cache keyed by `PluginKey{path,version,digest}`, `run` invoke, hot-reload via `evict_other_versions`, capability ring by construction, `REFERENCE_PLUGIN_WAT`. Off-by-default `wasm-plugin` feature; 6 tests; not yet wired. Lowering = **hybrid** (confirmed). worker v5.23.0. | [worker#92](https://github.com/noetl/worker/issues/92) · PR [worker#93](https://github.com/noetl/worker/pull/93) |
 | 2026-06-16 | Umbrella opened — Phase 4 of the system-pool ADR re-homed here after #46 closed; #104 blueprint reshaped to route services to the plug-in ring | [#105](https://github.com/noetl/ai-meta/issues/105) · ADR Phase 4 |
 
 ## Next concrete steps
 
-1. Decide the lowering model (A / B / C) — the gating decision.
-2. Round 1: the `wasmtime` host skeleton in the worker binary.
+1. ~~Decide the lowering model~~ — **hybrid (C)** chosen: reference plug-in
+   first, then a playbook→WASM lowering pass.
+2. ~~Round 1: the `wasmtime` host skeleton~~ — **done** ([worker#93](https://github.com/noetl/worker/pull/93)).
+3. Round 2: wire the version-keyed cache to the live catalog (load a module
+   by catalog `(path, version, digest)`); widen the capability ring beyond
+   `noetl.emit` (event publish, result-store write, object-store put).
+4. Round 3: server-side compile-at-register + module/digest storage.
+5. Round 4: the hybrid lowering pass for a first real plug-in; port
+   `system/materialiser` to the compiled path; measure vs interpreted.
 
 ## Related
 
