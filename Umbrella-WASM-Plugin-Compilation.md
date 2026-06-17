@@ -91,11 +91,13 @@ This choice sets the size of every round.
    - ✅ Feather-tier object-store endpoint ([server#212](https://github.com/noetl/server/pull/212))
      + worker `object_put` repointed to it ([worker#103](https://github.com/noetl/worker/pull/103)).
    - **Routing (in progress):**
-     - ✅ sub-task 1 — digest resolution at dispatch (`resolve` + `ensure_loaded_by_ref`
-       + `run_by_ref`, [worker#105](https://github.com/noetl/worker/pull/105)).
-     - Next: executor field (`Mutex<WasmDispatcher>`) + the dispatch branch at
-       `command.rs:462` (output → `ToolResult`); then flip `wasm-plugin` into
-       default + kind-validate (the first flag-flip).
+     - ✅ sub-task 1 — digest resolution at dispatch ([worker#105](https://github.com/noetl/worker/pull/105)).
+     - ✅ sub-task 2 — the dispatch branch: `tool_kind: "wasm"` →
+       `WasmDispatcher::run_and_apply_by_ref` → `ToolResult`, behind the feature
+       ([worker#107](https://github.com/noetl/worker/pull/107)).
+     - Next: **3** flip `wasm-plugin` into default features; **4** kind
+       validation — the first flag-flip in a cluster (build wasmtime worker
+       image, deploy, register a plug-in, run a `tool_kind: "wasm"` command e2e).
    - Then the playbook→WASM lowering pass; port `system/materialiser` to the
      compiled path; measure vs interpreted.
 
