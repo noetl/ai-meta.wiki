@@ -41,11 +41,19 @@ path — server accepts wasm tool → `tool_kind: "wasm"` → worker routes to h
 digest from registry → load + run → flush to the object store — works against
 running pods.
 
-**Two scoped follow-ups:** the worker `input`→`args` field fix (object payload
-was empty — the server canonicalizes `input` to `args`); then the optional
-playbook→WASM lowering + porting `system/materialiser` to the compiled path.
+**Real-data flow closed (`input`→`args`):** the object payload had been empty
+because the worker's `wasm_config_to_ref` read `config.input` while the server
+canonicalizes a step's `input:` to `args`. Fixed
+([worker#110](https://github.com/noetl/worker/pull/110), v5.31.1): read `args`
+first, `input` fallback. Re-validated on kind — a wasm playbook with
+`input: {hello: world}` now lands `{"hello":"world"}` (17 bytes) in
+`noetl.object_store` (was 0). **The full WASM dispatch path now carries real
+data end to end.** #105's runtime is complete; the only remaining scope is the
+optional playbook→WASM lowering + porting `system/materialiser` to the compiled
+path.
 
-**Pointers.** worker `d6cd215` (v5.31.0) + server `2b21f28` (v3.13.0).
+**Pointers.** worker `df16b83`/bump (v5.31.1, [worker#110](https://github.com/noetl/worker/pull/110)) ·
+worker `d6cd215` (v5.31.0) · server `2b21f28` (v3.13.0).
 
 ---
 
