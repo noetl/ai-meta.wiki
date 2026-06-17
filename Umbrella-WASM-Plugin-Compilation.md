@@ -56,6 +56,7 @@ This choice sets the size of every round.
 
 | Date | What | Pointer |
 | :-- | :-- | :-- |
+| 2026-06-16 | **Round 04 (server) — plug-in module registry.** `noetl.plugin_module` table keyed by `(path,version)` (digest + media_type + BYTEA), `POST`/`GET /api/internal/plugins/{*path}` — the durable backing for the worker's `PluginSource`. Mirrors `result_store`; 666 tests unaffected. v3.11.0. | [server#209](https://github.com/noetl/server/issues/209) · PR [server#210](https://github.com/noetl/server/pull/210) |
 | 2026-06-16 | **Round 03 — materialiser capability ring + catalog loading.** `HostCapabilities` (`noetl.event_publish`/`result_put`/`object_put`) registered on the `Linker`, reading key+payload from guest linear memory, dispatched to an injected impl (host does the real write → boundary holds); deny-by-default `NullCapabilities`; `invoke_bytes_with` capability injection; `PluginSource`/`ensure_loaded` catalog-keyed load (fetch-on-miss, cache-on-hit). 14 plugin tests. Server-side half (HTTP catalog source + compile-at-register) deferred to Round 4. | PR [worker#93](https://github.com/noetl/worker/pull/93) |
 | 2026-06-16 | **Round 02 — Arrow byte data-plane ABI.** `invoke_bytes`: alloc-export + linear-memory hand-off so Arrow IPC/Feather buffers cross the boundary with no JSON serialization; a real Arrow IPC buffer round-trips byte-identical. Design recorded: compile target `wasm32-wasip1/p2` but capabilities are NoETL host functions (not raw WASI fs/net); Arrow Flight for cross-network; OCI + runwasi distribution. 10 plugin tests. | PR [worker#93](https://github.com/noetl/worker/pull/93) · ADR [docs#181](https://github.com/noetl/docs/pull/181) |
 | 2026-06-16 | **Round 01 — wasmtime host skeleton.** `WasmPluginHost`: engine + capability `Linker`, module cache keyed by `PluginKey{path,version,digest}`, `run` invoke, hot-reload via `evict_other_versions`, capability ring by construction, `REFERENCE_PLUGIN_WAT`. Off-by-default `wasm-plugin` feature; 6 tests; not yet wired. Lowering = **hybrid** (confirmed). worker v5.23.0. | [worker#92](https://github.com/noetl/worker/issues/92) · PR [worker#93](https://github.com/noetl/worker/pull/93) |
@@ -70,11 +71,13 @@ This choice sets the size of every round.
 4. ~~Round 3: capability ring + catalog-keyed loading~~ — **done**
    ([worker#93](https://github.com/noetl/worker/pull/93)). Worker host
    contract fixed; capability ring + `ensure_loaded` in place.
-5. Round 4 (**server-repo**): the live `PluginSource` — server catalog
-   plug-in endpoint (fetch module by path/version/digest) — + server-side
-   compile-at-register (store compiled module + digest). Open a
-   `noetl/server` sub-issue.
-6. Round 5: the hybrid lowering pass for a first real plug-in; port
+5. ~~Round 4 (server): plug-in module registry~~ — **done**
+   ([server#210](https://github.com/noetl/server/pull/210)). Table +
+   register/serve endpoints; the live `PluginSource` backend.
+6. Round 4b (**worker**): the HTTP `PluginSource` impl calling
+   `GET /api/internal/plugins/...`, wired into `ensure_loaded` — closes the
+   catalog-loading loop end to end. Unblocked; the natural next step.
+7. Round 5: the hybrid lowering pass for a first real plug-in; port
    `system/materialiser` to the compiled path (its capability impl wraps
    `ControlPlaneClient` + object store); measure vs interpreted.
 
