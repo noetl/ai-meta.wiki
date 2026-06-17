@@ -39,6 +39,19 @@ a kernel scheduler replacing `trigger_orchestrator`, shadow-diffed before any fl
 Step 1 (CQRS cutover) is unblocked — its shadow gate went green this session via
 the [#106](https://github.com/noetl/ai-meta/issues/106) fix.
 
+**#108 started + first slice landed.** Directive: the orchestrator core stays
+compiled to wasm32 (no host-side template carve-out). Spike proved minijinja +
+serde_json compile to `wasm32-unknown-unknown` with no WASI imports. Then stood up
+**`noetl-orchestrate-core`** ([server#218](https://github.com/noetl/server/pull/218))
+— the runtime-free drive core compiling from one source to **both** the server
+(native) and a wasm32 plug-in. First slice = the template renderer (the foundation
+the evaluator/state/commands/orchestrator build on); the only server coupling
+(`AppError`) became the crate's `CoreError`, mapped at the boundary. minijinja-for-wasm
+recipe: default features minus `loader` + `serde`. 21 core + 651 server tests green;
+cargo-chef Docker build works with the new workspace; kind-validated (wasm_smoke
+`playbook.completed`, 0 template errors). Pure refactor. Next slices: commands →
+evaluator → state → evaluate.
+
 **Pointers.** docs `dd391f3`; program #107 + step-2 #108 on the roadmap boards.
 
 ---
