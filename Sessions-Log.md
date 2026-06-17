@@ -14,6 +14,45 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-16 — References-in-state stall fixed + Event-WAL umbrella opened (#101, #104)
+
+**Headline.** The references-in-state flag-on stall is fixed and re-validated on
+kind; the architecture for making the event/result path fast **and**
+crash-resilient is captured as a new umbrella ([#104](https://github.com/noetl/ai-meta/issues/104)).
+
+**Stall fix** (worker `feat/refs-in-state-extracted` @ `56c253c`, off main). The
+`extracted` predicate block was collapsing over-budget results to a flat
+`{_count, _keys}` shape, so the orchestrator's
+`{{ output.data.rows[0].facility_mapping_id }}` resolved to null and the PFT
+stalled at 13 events. Replaced the flat collapse with a **bounded structural
+summary** (`build_extracted`/`summarise_value` recurse: objects keep every key,
+arrays keep their first element as a real 1-element array so `arr[0].<field>`
+resolves; large strings → `{_len}`; threaded byte budget caps at 4KB). Worker-only
+— the server command carries no `output_select`. Re-validated flag-on (2 fac × 5
+pat): **253 events** (vs 13), full per-facility pipeline ran, 31 reference URIs
+active, `command.issued` bounded (max 18KB / avg 11KB). The terminal
+`playbook.failed` was the hardcoded `1000/1000` go/no-go assertion vs the
+5-patient override (fixture artifact). 2 unit tests added; kind reverted to
+flag-off. Recorded on [#101](https://github.com/noetl/ai-meta/issues/101#issuecomment-4725212747).
+
+**New umbrella #104 — Event WAL + derivable result storage.** Design blueprint
+landed: [`docs/architecture/event_wal_and_derivable_storage.md`](https://github.com/noetl/docs/blob/main/docs/architecture/event_wal_and_derivable_storage.md)
+(docs branch `feat/event-wal-derivable-storage` @ `fdbc388`). The model: NATS
+JetStream is the write-ahead log (publish-ack = durability, the synchronous
+`noetl.event` INSERT leaves the hot path); local memory/temp is a read cache
+ahead of the last acked offset; result locations are **derived from a URN**
+naming convention instead of carried as references; two pools drain the log
+(projector → `projection_snapshot`, materialiser → Arrow Feather in object
+store). The load-bearing decision: the durability barrier sits at side-effecting
+tool boundaries only. Folds CQRS ([#103](https://github.com/noetl/ai-meta/issues/103))
++ references-in-state ([#101](https://github.com/noetl/ai-meta/issues/101)) into
+one model; ~70% already scaffolded by #103. Added to roadmap board 3.
+
+**Pointers.** worker `feat/refs-in-state-extracted` `56c253c`; docs
+`feat/event-wal-derivable-storage` `fdbc388`; umbrella [Event WAL Storage](Umbrella-Event-WAL-Storage).
+
+---
+
 ## 2026-06-15 — Orchestrator block b landed + GKE small-tier stall proof (#101, server v3.9.0)
 
 **Headline.** Block b of the orchestrator-scaling umbrella landed in **noetl/server
