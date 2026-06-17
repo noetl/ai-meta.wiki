@@ -14,6 +14,41 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-16 — Event-WAL Round 01 (locator) + system-pool plug-in direction (#104, #105)
+
+**Headline.** Implementation of the Event-WAL umbrella started with the naming
+foundation; a standing directive routed all async system services to the
+system-pool plug-in ring and opened the WASM-compilation capability as its own
+umbrella ([#105](https://github.com/noetl/ai-meta/issues/105)).
+
+**Round 01 — naming foundation** ([noetl/tools#68](https://github.com/noetl/tools/pull/68),
+merged; v3.11.0). Shared `noetl_tools::locator`: `ResourceLocator` (the stable §8
+logical URI), `ResultCoordinates` (the §7 physical key, collision-free across
+`frame`/`attempt`), `shard_key` (fixed FNV-1a — reproducible across
+binaries/arch/time, locked test), `CellPlacement`, legacy parse. Pure module,
+12 unit tests, not yet wired into runtime. Sub-issue
+[tools#67](https://github.com/noetl/tools/issues/67). Single source of truth
+replacing the divergent `noetl://execution/...` formatting.
+
+**Directive — system services as plug-in-ring playbooks.** The Event-WAL
+materialiser and every async system service run on the **system worker pool as
+playbooks** (like the live `system/projector` + `system/outbox_publisher`), not
+bespoke Rust services; the worker's parallel publish stays compiled-core-thin.
+"Compile playbook logic to compiled, hot-replaceable, managed library" is the
+**Phase 4 (WASM compilation)** of the
+[System Pool + WASM Plug-in ADR](https://github.com/noetl/docs/blob/main/docs/architecture/system_pool_and_wasm_plugins.md):
+`wasmtime` host in the worker binary, server-side compile-at-register, hot-reload
+via catalog version bump, the catalog as the managed plug-in library. Designed,
+not built; its old umbrella [#46](https://github.com/noetl/ai-meta/issues/46) is
+closed, so opened **[#105](https://github.com/noetl/ai-meta/issues/105)** to track
+it (gating decision: the lowering model — transpile vs hand-written Rust
+plug-ins). #104 blueprint reshaped to route services to the plug-in ring
+([docs#180](https://github.com/noetl/docs/pull/180) `836725c`).
+
+**Pointers.** tools#68 (v3.11.0, merged); #105 opened + on board 3; docs#180 updated.
+
+---
+
 ## 2026-06-16 — References-in-state stall fixed + Event-WAL umbrella opened (#101, #104)
 
 **Headline.** The references-in-state flag-on stall is fixed and re-validated on
