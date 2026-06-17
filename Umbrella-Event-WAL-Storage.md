@@ -34,11 +34,22 @@ offset and replays only the local-only tail.
   cycle whose completion is already durable (URN exists / cycle acked).
   Not every cycle (that's the synchronous write we're escaping); not
   never (that re-charges cards on crash).
-- **Collision-free URN grammar.**
-  `urn:noetl:result:<execution_id>:<step>:<frame_or_claim_index>:<attempt>`.
-  The frame/claim index is mandatory for fan-out (cursor mode produces
-  many results per step). Buys idempotent overwrite, prefix GC,
-  deterministic replay, prefix discovery.
+- **Topology-resolving names — the existing Resource Locator, not a new
+  scheme.** The super-cluster spans cloud providers, regions, zones,
+  hybrid datacenters, and Kubernetes clusters, so names must resolve to
+  where the bytes live. Two layers (from the
+  [Global Hybrid Supercluster Blueprint](https://github.com/noetl/docs/blob/main/docs/architecture/noetl_global_hybrid_cloud_grid_distributed_architecture_blueprint.md)
+  §4/§7/§8): the **stable logical URI**
+  `noetl://<tenant>/<project>/results/<execution_id>/<step>/<frame>/<attempt>@<version>`
+  (location-independent, never renamed on failover), resolved to a
+  physical cell/shard prefix via
+  `shard_key = hash(tenant_id + project_id + execution_affinity) %
+  shard_count → region + cell + shard`. The frame index is mandatory for
+  fan-out. Derivable from (tenant, project, execution_id) with zero
+  central lookup; only the small cell endpoint map needs a registry;
+  replication/DR via the §8 location descriptor + `resolve()`. Buys
+  idempotent overwrite, prefix GC, deterministic replay, locality-aware
+  routing.
 - **Result tiers.** Small → inline; over-budget tabular → Arrow Feather;
   over-budget non-tabular → JSON/Parquet. The navigable predicate
   `extracted` block stays inline in all tiers; only the carried
@@ -64,16 +75,20 @@ materialiser.
 
 ## Next concrete steps
 
-1. Red-team the blueprint's open questions: attempt semantics
+1. Red-team the blueprint's open questions: logical-URI version semantics
    (overwrite-on-retry vs keep-every), local-tail bound before
    back-pressure, non-tabular fallback format, how a tool declares itself
-   side-effecting (tool-registry attribute).
+   side-effecting (tool-registry attribute), and whether `execution_id`
+   affinity should feed `shard_key` so a single execution's results stay
+   co-celled.
 2. Land #103's 2d-3 (worker publishes its native event shape to
    `noetl_events`) — this becomes the local-first dual write.
 3. Extend the materialiser consumer to write Arrow Feather under the
    derived URN; add the resolve-by-derived-URN read path.
-4. Switch the worker's over-budget reference from a carried `ref` to the
-   derived URN (state carries coordinates + `extracted` only).
+4. Switch the worker's over-budget reference from a carried opaque `ref`
+   to the logical URI (state carries tenant/project/execution coordinates
+   + `extracted` only); resolve it to the physical cell/shard location at
+   read time.
 
 ## Related
 
