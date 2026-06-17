@@ -33,7 +33,7 @@ commands dispatched + completed, ZERO errors, 0 worker/server restarts, no OOM**
 shims faithfully). The growing cursor backlog is the known 10×1000 scale the
 umbrellas target, not a regression. Pointers bumped: ai-meta@d469e70.
 
-**Deferred (not blind-merged):** refs-in-state phase 2 ([server#208](https://github.com/noetl/server/pull/208) + [worker#91](https://github.com/noetl/worker/pull/91), flag-gated default-off) — worker#91 has 5 large 3-way conflicts vs the wasm-advanced main in `build_call_done_result` + is unvalidated; needs a careful rebase + its own validation pass.
+**refs-in-state phase 2 — already on main, now VALIDATED.** The open phase-2 PRs ([server#208](https://github.com/noetl/server/pull/208) + [worker#91](https://github.com/noetl/worker/pull/91)) turned out to be stale duplicates of an old branch — the whole feature already landed on `main` (server `hydrate_result_references(keep_refs)` + cursor `claim_ref` resolution; worker `build_extracted` emit + `resolve_context_references` consume + `resolve_ref`). Both closed as superseded. What was never done — the flag flip — validated on kind (`NOETL_REFS_IN_STATE=true`, budget 2KB, `test_pft_flow_v2`): references **kept** in state (`_ref` noetl:// URI + arrow_ipc 50-row reference block), command context stays ~10KB (not the inline 50-row payload), cursor fans out (claim-ref resolved, no wrong-drain), 0 errors across 645 context-dependent completions. Flag stays default-off; enabling is a rollout decision, not a code gap. #101's two pillars (shim-dedup + references-in-state) are both landed + validated.
 
 **Pointers.** server `ed691c7` (v3.15.3) + worker `faa2b16` (v5.31.2); earlier server `bea09db` (CQRS).
 
