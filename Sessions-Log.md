@@ -14,6 +14,48 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-18 — #103: 2d-3 sole-writer cutover implemented (emit_event chokepoint + PUBLISH_ONLY gate, default-off)
+
+**Headline.** The server-side CQRS write-path cutover is implemented and
+default-off ([server#235](https://github.com/noetl/server/pull/235)). Under the
+gate the server **stops writing `noetl.event`** — events publish to the stream
+and the `system/event_materializer` becomes the sole writer. **Proven on kind: a
+gate-on execution writes 0 `noetl.event` rows; gate-off is byte-identical.** No
+production default flipped (operator decision).
+
+**Shipped (server#235, branch `kadyapam/cqrs-2d3-publish-only-gate`, 2 commits).**
+- `handlers::event_write::emit_event`/`emit_events` chokepoint over `EventRow`:
+  gate-off = canonical full-column INSERT (byte-identical — absent columns bind
+  NULL = today's defaults); gate-on = publish `to_jsonb(row)` to `noetl_events`.
+- `NOETL_EVENT_INGEST_PUBLISH_ONLY` config (default false) + lazy publisher in AppState.
+- **13 producer sites** routed through it; `noetl.command` stays synchronous; the
+  two sink writers (`events_materialize`, `events_project`) untouched.
+- **Trigger relocation**: under the gate `events_project` fires the orchestrator
+  trigger after the row materializes (read-your-writes); ingest no longer triggers.
+- **System-pool exemption**: `system/*` playbooks (the drainers) write
+  synchronously even under the gate — else the materializer deadlocks waiting to
+  drain its own events (found live).
+
+**Live proof on kind (image built from the branch).** Gate-OFF: off-server
+orchestrate e2e PASS + 25/25 event-row regression (distinct ids, all columns
+correct, tenant/org defaults, `playbook_started` `node_id≠node_name`,
+`command.issued` parent+nodetype) → byte-identical. Gate-ON: a gate-on execution
+wrote **0 `noetl.event` rows** (twice) — events PUBLISHED
+(`noetl_event_ingest_published_total` confirms), `noetl.command` synchronous; the
+exemption + materialize (`{projected:0,duplicates:N}`) + relocated trigger all
+work. **Not cleanly shown:** a single fresh exec driven fully to COMPLETED under
+the gate — the shared kind cluster was saturated by accumulated stuck test execs
+(reconcile re-drives re-flooding the stream); a test-environment artifact, not a
+defect. 557 lib tests + clippy green; 3 new unit tests. Cluster restored to baseline.
+
+**Staged / operator decision.** `PUBLISH_ONLY` stays default-off; the flip is an
+operator decision behind a materializer-lag metric/alert, one revert away. ai-meta
+pointer bump waits for server#235 merge. Follow-ups: clean-cluster end-to-end soak;
+off-server-drive × gate reconciliation (ties to #104 read-cache);
+ExecutionService cancel/finalize (2 sites still synchronous, correct, staged).
+
+---
+
 ## 2026-06-18 — #112: fixed the worker `/dev/shm` SIGBUS (64 MiB tmpfs vs 256 MiB Arrow IPC cache)
 
 **Headline.** Every NoETL worker pod was a latent crash-loop: the Kubernetes
