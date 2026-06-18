@@ -3,7 +3,7 @@
 **ai-task:** [noetl/ai-meta#46](https://github.com/noetl/ai-meta/issues/46)
 · **Opened:** 2026-06-02
 · **Promoted to primary migration umbrella:** 2026-06-02 (afternoon — same day)
-· **Last update:** 2026-06-18 (orchestrate drive now defaults to the system pool — #108 (c))
+· **Last update:** 2026-06-18 (off-server orchestrate topology now has a committed e2e rig — #111 / e2e#59)
 · **Status:** Design done (ADR v2 landed); Phase 1 + the first system playbook (`system/outbox_publisher`) ready to pick up
 · **ADR (v2):** [System Worker Pool and WASM Plug-in Surface](https://noetl.dev/docs/architecture/system_pool_and_wasm_plugins)
 · **Closed predecessors:** [#30 Appendix H worker migration](Umbrella-Rust-Worker-Migration), [#45 compiled Python rewrite](Umbrella-Python-Services-To-Rust)
@@ -375,6 +375,7 @@ After Step 1 lands:
 | **2026-06-02 (afternoon)** | **Architecture pivot**: user decision that publisher + projector belong as system playbooks, not compiled binaries.  [#30 closed](https://github.com/noetl/ai-meta/issues/30), [#45 closed](https://github.com/noetl/ai-meta/issues/45), [noetl/server#10 closed](https://github.com/noetl/server/issues/10), this umbrella **promoted to primary**.  ADR v2 in flight to reflect corrected classification. |
 | **2026-06-02 (afternoon)** | No implementation started.  Phase 1 + `system/outbox_publisher` ready to pick up. |
 | **2026-06-18** | **🎯 The system worker pool now carries the orchestrator drive by default.** [#108](https://github.com/noetl/ai-meta/issues/108) (c) flipped `NOETL_ORCHESTRATE_PLUGIN_DRIVE` to default true ([server#233](https://github.com/noetl/server/pull/233), v3.28.0) — every triggering event now dispatches the `system/orchestrate` WASM plug-in to the **system pool** (`noetl.commands.system.>`) instead of driving in-process.  Scale-soak-gated on kind: a 694-drive cursor+fan-out run COMPLETED with all drives claimed on the system pool, the default/shared pool getting only the real steps, and `__orchestrate__` rows in `noetl.event` = 0.  This is the first production-default consumer of the system pool — the "platform extends itself via its own primitives" thesis, live.  #108 CLOSED. |
+| **2026-06-18** | **Committed e2e coverage for the off-server topology.** [#111](https://github.com/noetl/ai-meta/issues/111) / [e2e#59](https://github.com/noetl/e2e/pull/59) (merged → e2e `977efc2`) added `kind_validate_orchestrate_offserver.sh` — a self-contained kind rig that hard-asserts the drive runs off-server on the system pool (COMPLETED, `__orchestrate__` in `noetl.event` = 0, off-server dispatch + apply via the worker, `noetl_orchestrate_shadow_total` absent).  Live-green against server v3.28.0 (post-#110).  Two operator decisions surfaced on #111: (A) retiring the in-process drive fallback is gated on prod adopting a post-#108 image first (prod still runs `batch-dispatch-v1`, pre-#108); (B) `__orchestrate__` PENDING delivery rows accumulate in `noetl.command` (never reconciled, since the meta-command's events are suppressed) and want a reaping strategy. |
 
 ## Next concrete steps
 

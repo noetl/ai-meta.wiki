@@ -14,6 +14,60 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-18 — #111: e2e topology coverage for the off-server orchestrate drive + server-API-only gap assessment
+
+**Headline.** Closed the missing-e2e gap on the Server-Dissolution program's
+step 2 (#107): the worker-driven orchestrate topology (default-on since server
+v3.28.0 / #108, shadow retired in #110) had been validated ad-hoc during the
+shipping sessions but had **no committed, repeatable rig**. Added one, and used
+the wrap-up to produce the server-API-only status assessment + surface two
+operator decisions.
+
+**What landed.**
+- **e2e rig** `scripts/kind_validate_orchestrate_offserver.sh` ([e2e#59](https://github.com/noetl/e2e/pull/59),
+  squash-merged → e2e `977efc2`). Self-contained kind rig over the
+  `fanout_reduce_phase6` fixture; hard-asserts the drive runs **off-server on
+  the system pool**: final COMPLETED; **0** `__orchestrate__` rows in
+  `noetl.event` (no event-log burst); `__orchestrate__` rows present in
+  `noetl.command` (off-server dispatch); `noetl_orchestrate_drive_total`
+  dispatched + applied both advance with no `decode_error` (the server applied
+  a **worker-computed** result); `noetl_orchestrate_shadow_total` absent
+  (post-#110). Documented under `docs/operations/local-kind.md`.
+- **Live validation** on `kind-noetl` against server v3.28.0 (post-#110
+  `oc-noshadow` image, drive ON): PASS — COMPLETED, event rows = 0, 4 off-server
+  drives, dispatched=applied=4, 0 decode errors, shadow series absent. Kind
+  restored to its as-found baseline (oc-pool image, `DRIVE=false`,
+  `SHADOW=false`) afterward.
+- **Tracking** [#111](https://github.com/noetl/ai-meta/issues/111) opened
+  (ai-task, repo:e2e; board → In progress) as the durable home for the e2e
+  coverage + the gap assessment + the operator decisions.
+
+**Server-API-only assessment.** Step 2 (orchestrator → plug-in) is complete —
+the evaluate loop runs off-server. The server is **not yet API-only**: it
+remains the **sole writer** to `noetl.event`/`noetl.command` (the drive's apply
+path, `apply_worker_orchestration` → `apply_orchestration_result` in
+`server/src/handlers/events.rs`) and still **rebuilds `WorkflowState` from
+events** to bound the drive input. Both move under the *later* program steps —
+CQRS write-path (#103) makes the materializer sole writer; NATS-as-WAL (#104) +
+Postgres-demotion (#107 step 4) remove the from-events rebuild. **Not** owned by
+the orchestrator-dissolution thread.
+
+**Surfaced for the operator (not done unilaterally).**
+- (A) **Retire the in-process drive fallback** — gated on prod adopting a
+  post-#108 image first. Prod GKE still runs `server-rust:batch-dispatch-v1`
+  (pre-#108), so the worker-driven drive is not live in prod; removing the
+  `=false` revert now is premature.
+- (B) **Reap `__orchestrate__` delivery rows** — each drive writes one PENDING
+  row to `noetl.command` (`worker_id=null`) that is never reconciled to terminal
+  (its lifecycle events are suppressed from `noetl.event`). Accumulates one row
+  per drive (~694 in a single #108 soak). Wants a TTL / mark-terminal-on-apply /
+  separate-table strategy. Scale-relevant, not a correctness bug.
+
+**Pointers.** ai-meta `repos/e2e` bumped `94aa7f1` → `977efc2`. Handoff
+`2026-06-18-orchestrate-plugin-dissolution` round-02-result.
+
+---
+
 ## 2026-06-18 — #110: retired the in-server orchestrate shadow + the `wasmtime` server dependency
 
 **Headline.** Server-slimming follow-up to the now-closed #108. The in-server
