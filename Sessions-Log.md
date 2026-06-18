@@ -14,6 +14,48 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-17 — 🎯 the orchestrator drive runs OFF-SERVER on the worker pool (#108 slice 3, kind-validated)
+
+**Headline.** The dissolution milestone: with `NOETL_ORCHESTRATE_PLUGIN_DRIVE=on`
+the orchestrator drive runs **on the worker pool**, not in the server.
+Kind-validated end to end — a real execution drives start→end→completed entirely
+through the worker round-trip. [server#229](https://github.com/noetl/server/pull/229)
+→ server@465cdbb (v3.23.0).
+
+**How.** (1) Scheduler (`trigger_orchestrator_inner`): in drive mode the server
+issues one `system/orchestrate` command (`entry: run_state`, args = the bounded
+`WorkflowState` + playbook + trigger) to the worker pool via
+`dispatch_orchestrate_command` — no in-process evaluate; an `orchestrate_in_flight`
+cache flag serialises drives per execution. (2) Worker runs the plug-in
+(`run_state`, worker#113) and returns the `OrchestrationResult` (base64
+`output_b64` on the `call.done` event). (3) Apply-on-callback (`handle_event_inner`):
+a `call.done` for `__orchestrate__` → `apply_worker_orchestration` → decode →
+`apply_orchestration_result` (slice 2) emits events + issues the real commands;
+their completions re-trigger the drive, the meta-command's own events never do
+(loop-safe). (4) State guard (`apply_event`): `__orchestrate__` events are ignored
+so the meta-command never phantom-creates a workflow step.
+
+**Validation** (server `oc-drive2` + worker `oc-drive`, drive on): `test/simple_python`
+→ **COMPLETED**; `noetl_orchestrate_drive_total{dispatched=2, applied=2}`, zero
+decode_error, zero skipped; 2 `__orchestrate__` round-trips, real steps start+end
+ran on the worker, `playbook.completed` emitted; `__orchestrate__` did NOT leak as
+a workflow step (steps entered = `['end']`). A first-pass bug was caught + fixed:
+`output_b64` rides `call.done`, not `command.completed` (lifecycle-only).
+
+**Safety.** Default off — the in-process drive is the untouched fallback. core 124
++ server 553 tests green; clippy clean both build configs.
+
+**Worker-driven arc complete through the drive:** slice 1 (worker `entry`/`run_state`)
+→ slice 2 (`apply_orchestration_result` extracted) → slice 3 (drive on the pool,
+validated). Remaining: slice 4 — shadow→flip at scale (PFT under drive), make drive
+the default, retire `trigger_orchestrator_inner`; route the orchestrate command to
+the dedicated system pool.
+
+**Pointers.** [server#229](https://github.com/noetl/server/pull/229) → server@465cdbb
+(v3.23.0). Server wiki: `deployment-specification` env-var `NOETL_ORCHESTRATE_PLUGIN_DRIVE`.
+
+---
+
 ## 2026-06-17 — worker-driven cutover slice 2: apply_orchestration_result extracted + slice 3 designed (#108)
 
 **Headline.** Slice 2 of the worker-driven cutover
