@@ -14,6 +14,52 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-18 — #110: retired the in-server orchestrate shadow + the `wasmtime` server dependency
+
+**Headline.** Server-slimming follow-up to the now-closed #108. The in-server
+shadow was the slice-4 cutover-confidence harness — it ran the
+`system/orchestrate` plug-in *inside the server* via an embedded `wasmtime` host
+and diffed its commands against the in-process drive (529 match / 0 mismatch).
+With the worker-driven drive default-on and proven, that harness is dead weight:
+the live drive uses the **worker's** wasmtime host, never the server's. Retiring
+it drops the heavy `wasmtime` server dependency and collapses the build to one
+config.
+
+**What landed.** [server#234](https://github.com/noetl/server/pull/234) (squash
+`f3043c9`, `refactor:` → no version bump, stays **v3.28.0**) removed
+`src/orchestrate_shadow.rs`, the `orchestrate-shadow` cargo feature + the
+optional `wasmtime` dep (the cranelift/wasmtime tree — ~1000 `Cargo.lock` lines —
+fell out; `cargo tree -i wasmtime` now matches nothing), the
+`trigger_orchestrator_inner` shadow hook (`shadow_pre_state` + `shadow_diff`),
+the `main.rs` boot loader, the `orchestrate_plugin_shadow` config field +
+`NOETL_ORCHESTRATE_PLUGIN_SHADOW`, the `noetl_orchestrate_shadow_total` metric,
+and `--features orchestrate-shadow` from the `Dockerfile`. **Kept**
+`noetl-orchestrate-plugin`'s `run_state` (the drive uses it) and
+`NOETL_ORCHESTRATE_PLUGIN_DRIVE` (default true).
+
+**Validation.** `cargo build`/`test`/`clippy --all-targets` clean (single config).
+Kind smoke on a 4-page self-contained cursor loop (`tests/oc_smoke/cursor`,
+alternating fetch/check steps), freshly-built image, **both** drive modes:
+`drive=false` (in-process — the exact edited path) → COMPLETED, 0 `__orchestrate__`
+rows in `noetl.event`; `drive=true` (worker-driven default) → COMPLETED, 0
+`__orchestrate__` rows, 10 drive commands on the system pool
+(`dispatched=applied=10`, `event_suppressed=30`, `skipped_in_flight=2`).
+`noetl_orchestrate_shadow_total` confirmed gone from `/metrics`. Kind cluster
+restored to the as-found baseline (image `oc-pool`, `drive=false`).
+
+**Surprise (unrelated to #110, flagged):** a self-referencing cursor arc
+(`fetch_page → fetch_page`) stalled the worker-driven drive in RUNNING after one
+iteration — restructuring to the proven alternating two-step shape fixed it. Arc
+evaluation lives in `noetl-orchestrate-core` (untouched by this PR), so it's a
+possibly-real pre-existing limitation of self-loop arcs, not a regression.
+
+**Pointers.** ai-meta → server `f3043c9`; wiki noetl-server-wiki@`be76279`
+(`deployment-specification` env-var catalogue trimmed). Handoff thread
+`handoffs/active/2026-06-18-orchestrate-plugin-dissolution/`. Closes
+[#110](https://github.com/noetl/ai-meta/issues/110).
+
+---
+
 ## 2026-06-18 — 🎯 #108 (c): worker-driven orchestrator drive is now the DEFAULT; #108 CLOSED
 
 **Headline.** Flipped `NOETL_ORCHESTRATE_PLUGIN_DRIVE` to **default true**
