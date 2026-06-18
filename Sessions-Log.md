@@ -14,6 +14,54 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-17 — system/orchestrate WASM plug-in exists: drive core runs as a 0-import module (#108)
+
+**Headline.** First slice of the plug-in round
+([#108](https://github.com/noetl/ai-meta/issues/108), step 2 of the OS program
+[#107](https://github.com/noetl/ai-meta/issues/107)): a new standalone
+`plugins/orchestrate/` crate (in the server repo, next to the core, depending on
+`noetl-orchestrate-core` by path) wraps the drive behind the worker plug-in ABI
+and compiles to `wasm32-unknown-unknown` — **the first non-trivial compiled
+system playbook**. [server#224](https://github.com/noetl/server/pull/224) →
+server@10a629b.
+
+**ABI.** Input bytes = JSON `OrchestrateInput { events, playbook,
+trigger_event_type }` (the bounded event slice + the catalog playbook — the same
+read-set `trigger_orchestrator` loads); output bytes = JSON `OrchestrationResult`
+(commands + completion + events_to_emit), or `{"error": "..."}` on a drive
+failure. Data-plane = the host's `memory` + `alloc(size)->ptr` +
+`run(ptr,len)->packed` contract (same as the reference-materializer).
+
+**The feasibility risk #108 flagged is retired.** #108's "Hard parts" asked
+whether the template/evaluator compiles to wasm32 or needs a host `render`
+callback. The compiled `.wasm` answers it: **zero imports** — no WASI, no
+`render` — so the whole drive (condition evaluator and minijinja template engine
+included) runs in-guest. That's the payoff of [#109](https://github.com/noetl/ai-meta/issues/109)
+keeping the entire core wasm-resident (the "keep core compiled to wasm32" call).
+Exports: exactly `memory` / `alloc` / `run`. Artifact 1.54 MB.
+
+**Validation.** Native parity test — the shadow-diff in miniature —
+`orchestrate(json_bytes)` reproduces native `evaluate` byte-for-byte (commands +
+events_to_emit) on the auth0 multi-arc `when:` fixture; malformed input → error
+envelope, no panic. wasm32 build green; import/export sections verified
+programmatically. Server workspace unaffected: the crate is `exclude`d from the
+workspace so the native build/test/clippy never pull it in — 551 lib tests green,
+clippy clean both the workspace and the plug-in crate. No kind validation needed:
+nothing loads the plug-in yet, so the server binary's runtime is byte-identical.
+
+**Next.** (2) worker host shadow-diff — load the `.wasm`, feed it the same
+`(events, playbook)` the in-process orchestrator gets on the PFT, assert
+byte-identical commands; (3) catalog register/serve; (4) kernel scheduler
+(`NOETL_ORCHESTRATE_PLUGIN`, default off) replacing `trigger_orchestrator_inner`.
+Design note: commands return over the byte path, so the `command_emit` capability
+the original scope called for is optional (`evaluate` is referentially
+transparent — it returns the full `Vec<Command>`).
+
+**Pointers.** [server#224](https://github.com/noetl/server/pull/224) →
+server@10a629b (internal — server stays v3.20.0, no release tag).
+
+---
+
 ## 2026-06-17 — Orchestrator drive core fully wasm-resident: Event-ABI round closed (#109)
 
 **Headline.** The last slice of the orchestrator-as-plug-in extraction
