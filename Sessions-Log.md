@@ -14,6 +14,51 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-17 — orchestrate plug-in drives the real workload identically, live (#108 slice 4)
+
+**Headline.** Slice 4 of the plug-in round
+([#108](https://github.com/noetl/ai-meta/issues/108)): the orchestrator now runs
+the `system/orchestrate` plug-in **alongside** the in-process drive on every
+evaluation and diffs the emitted commands — the cutover-confidence gate. The
+in-process result stays authoritative (observation only) → zero risk to the live
+platform. [server#227](https://github.com/noetl/server/pull/227) → server@bd652ab.
+**Kind-validated over the live 10×1000 PFT: 529 evaluations, ZERO divergence.**
+
+**What.** The plug-in gains a **state-input** path (`OrchestrateStateInput` +
+`run_state` export) so the shadow hands it the *same* `WorkflowState` the
+in-process `evaluate_state` consumes (no event-slice/snapshot reconstruction to
+confound the diff). New `src/orchestrate_shadow.rs` (feature `orchestrate-shadow`,
+optional `wasmtime`): a process-global wasmtime host (fresh Store/Instance per
+call, mirrors the worker invoke ABI) loaded from `noetl.plugin_module` at boot;
+`trigger_orchestrator_inner` clones the pre-evaluate state + diffs after (command-
+set identity — parsed `Value` eq, slice-2 key-order finding). Metric
+`noetl_orchestrate_shadow_total{result=match|mismatch|error}`; config flag
+`orchestrate_plugin_shadow`; Dockerfile builds with the feature (runtime-gated by
+`NOETL_ORCHESTRATE_PLUGIN_SHADOW`, default off). Always-present no-op wrappers so
+the production build (default, no `wasmtime`) is unaffected.
+
+**Validation (kind, image oc-shadow, shadow on).** `noetl_orchestrate_shadow_total
+{result="match"} 529` — the only label; **zero `mismatch`, zero `error`**, 0
+divergence log lines; server + workers stable (r=0); boot `orchestrate shadow host
+loaded bytes=1603665`. Both build configs green; 553 server + 3 plug-in tests;
+clippy clean.
+
+**The arc so far.** Slices 1-4 prove orchestrator-as-plug-in end to end: the
+plug-in **exists** (0-import wasm, slice 1) → **runs identically in wasmtime**
+(slice 2) → is **deployed + servable** (seed-on-boot, slice 3) → **drives the real
+workload identically, live** (shadow, slice 4).
+
+**Next.** The worker-driven cutover — the kernel scheduler dispatches
+`system/orchestrate` on a worker (fetched from the registry), publishes the
+emitted commands, and retires `trigger_orchestrator_inner`; the in-server shadow +
+the `wasmtime` server dep come back out once the server no longer drives.
+
+**Pointers.** [server#227](https://github.com/noetl/server/pull/227) → server@bd652ab
+(Cargo.toml now 3.22.0, no tag cut).  Server wiki: `deployment-specification`
+env-var `NOETL_ORCHESTRATE_PLUGIN_SHADOW` (noetl-server-wiki@50f9965).
+
+---
+
 ## 2026-06-17 — system/orchestrate@1 registered + servable in a deployed server (#108 slice 3)
 
 **Headline.** Slice 3 of the plug-in round
