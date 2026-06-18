@@ -14,6 +14,39 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-17 — worker-driven cutover slice 1: configurable wasm guest entry (#108)
+
+**Headline.** First worker-side slice of the worker-driven orchestrator cutover
+([#108](https://github.com/noetl/ai-meta/issues/108)) — moving the drive off the
+server onto the worker pool. A `tool: {kind: wasm, plugin: {path, version, entry}}`
+command can now name the guest export to invoke; the worker-driven orchestrator
+will dispatch `system/orchestrate` with `entry: "run_state"`.
+[worker#113](https://github.com/noetl/worker/pull/113) → worker@04420d0.
+
+**What.** `WasmPluginHost::invoke_bytes_with_entry` +
+`WasmDispatcher::run_by_ref_entry`/`run_and_apply_by_ref_entry` (the originals
+delegate with `"run"`, so existing call sites + tests are untouched);
+`wasm_config_to_ref` parses optional `plugin.entry` (default `run`). Same
+data-plane ABI, only the export name differs. Test proves run→0xAA vs
+run_state→0xBB dispatch + a missing-export error. 194 worker tests green;
+new code clippy-clean. **Purely additive — no live behavior change** (nothing
+issues a `run_state` command yet).
+
+**Remaining (server side, the hot path).** (2) Scheduler — on a trigger, issue an
+orchestrate command (`entry: run_state`, input = `OrchestrateStateInput`) to the
+system worker pool instead of driving in-process; (3) Apply — on that command's
+completion, decode the `OrchestrationResult` and emit (extracted from
+`trigger_orchestrator_inner`) + loop-prevention; (4) shadow-then-flip cutover,
+then retire `trigger_orchestrator_inner`. All behind a default-off flag with the
+in-process drive as the fallback. The per-drive server→worker→server round-trip is
+the real architectural shift (drive CPU distributes across the pool).
+
+**Pointers.** [worker#113](https://github.com/noetl/worker/pull/113) → worker@04420d0
+(stays v5.31.2). Worker wasm-plugin host has no wiki page (pre-existing #105 gap) —
+flagged for a Rule-1 backfill.
+
+---
+
 ## 2026-06-17 — orchestrate plug-in drives the real workload identically, live (#108 slice 4)
 
 **Headline.** Slice 4 of the plug-in round
