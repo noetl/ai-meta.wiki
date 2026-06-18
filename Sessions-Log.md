@@ -14,6 +14,52 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-18 — #103: CQRS 2d shadow validated; materializer proven sole-writer-capable; 2d-3 cutover designed + staged
+
+**Headline.** The CQRS materializer (`system/event_materializer`) is now a
+deployed, kind-validated, **sole-writer-capable** component — and the 2d-3
+producer cutover that makes it the *sole* `noetl.event` writer is designed and
+precisely staged. No production default flipped (operator-gated, like the prior
+default-flips).
+
+**What shipped.** [ops#192](https://github.com/noetl/ops/pull/192) — the
+`system/event_materializer` + `system/projector` system playbooks (+ looping
+CronJobs). The materializer drains the `noetl_events` JetStream stream and writes
+`noetl.event` via `POST /api/internal/events/project` (idempotent
+`ON CONFLICT DO NOTHING`), talking only to the server's internal API
+(data-access-boundary). Built on the in-flight `feat/cqrs-2d1-materializer-playbook`
+branch, rebased + reconciled against the merged 2a/2b/2d-1/2d-2 server scaffold.
+
+**Live proof on kind (shadow; tailer on, synchronous INSERT still on).**
+Materializer reproduces the log **byte-identically + idempotently**:
+`events/project` of 25 real off-server-orchestrate event rows →
+`{projected:0, duplicates:25}` (every row already present, **zero double-writes,
+zero errors**); a full playbook cycle returned `{projected:0, duplicates:20}`.
+Tailer publishes every committed event; both consumers
+(`noetl_projector`/`noetl_materializer`) ensured at startup. Off-server
+orchestrate e2e (`kind_validate_orchestrate_offserver.sh`) stayed **green** with
+the tailer on.
+
+**Findings (fixed/surfaced).** (1) Playbook stall: `batch:` 500→25 — a drain over
+the worker's 100 KiB inline-context budget stages to a `_ref` and
+`{{ drain_events.count/messages }}` stop resolving (fixed in ops#192). (2) The
+system-pool `/dev/shm` (64 MiB k8s default) < the worker's 256 MB Arrow IPC cache
+budget → SIGBUS under shm-heavy load (surfaced separately; not required with
+batch=25).
+
+**2d-3 cutover scope (designed, NOT shipped).** Discovered the sole-writer cutover
+is a **server-wide ~18-site event-write chokepoint refactor** (no single
+chokepoint today) + a default-off `NOETL_EVENT_INGEST_PUBLISH_ONLY` gate (publish
+the normalized row instead of INSERT; materializer becomes sole INSERTer) +
+**orchestrator-trigger relocation** to the materializer write endpoint
+(read-your-writes — the trigger reads `noetl.event` with a COUNT consistency
+check today, so it hard-depends on synchronous writes). Correctness-critical,
+multi-round, deliberately not rushed. Tracked on
+[#103](https://github.com/noetl/ai-meta/issues/103); the producer cutover is an
+**operator decision** for relay. Cluster restored to baseline.
+
+---
+
 ## 2026-06-18 — #111: e2e topology coverage for the off-server orchestrate drive + server-API-only gap assessment
 
 **Headline.** Closed the missing-e2e gap on the Server-Dissolution program's
