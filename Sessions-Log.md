@@ -16,6 +16,8 @@ pick up where the last one ended.
 
 ## 2026-06-18 — #103: 2d-3 sole-writer cutover implemented (emit_event chokepoint + PUBLISH_ONLY gate, default-off)
 
+**Update — MERGED + clean-cluster soak.** server#235 merged → **server v3.29.0** (`e2dc0ce`, ai-meta `319985d`). Clean-cluster gate-on soak **re-proved the server cutover** (a fresh gate-on exec writes 0 `noetl.event` rows; worker claims+runs, events published not inserted), but exposed a materializer-**playbook** lost-events bug (ops#192, not the server): `ack: on_success` is on the *drain* step, so the materializer acks the 6 published events off the stream *before* materializing them, and when `{{ drain_events.count }}` mis-routes to `empty` the events are acked-but-not-materialized = lost. Fix staged on ops#192 (ack-after-materialize + count-path fix + serialize the drainer); ties to #104's WAL-durability. Gate stays default-off until fixed.
+
 **Headline.** The server-side CQRS write-path cutover is implemented and
 default-off ([server#235](https://github.com/noetl/server/pull/235)). Under the
 gate the server **stops writing `noetl.event`** — events publish to the stream
