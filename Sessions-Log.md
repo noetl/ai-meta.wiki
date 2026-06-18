@@ -14,6 +14,45 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-17 — system/orchestrate@1 registered + servable in a deployed server (#108 slice 3)
+
+**Headline.** Slice 3 of the plug-in round
+([#108](https://github.com/noetl/ai-meta/issues/108)): the server now **bakes**
+the orchestrate wasm into its image and **seeds** built-in system plug-ins into
+`noetl.plugin_module` on boot, so the worker pool can fetch `system/orchestrate@1`
+by `(path, version)` + digest without an out-of-band operator POST.
+[server#226](https://github.com/noetl/server/pull/226) → server@b21b589.
+**Kind-validated.**
+
+**What.** New `src/system_plugins.rs`: `scan_system_plugins(dir)` (pure — glob
+`*.wasm` → read → sha256 digest → path `system/<stem>` → version 1; unit-tested,
+no DB) + `seed_system_plugins(pool)` (upserts each via `plugin_module::upsert`,
+in-process — **not** the token-gated `/api/internal/plugins` surface, which is for
+external registration). `main.rs` seeds after `plugin_module::ensure_table`,
+non-fatal. A `wasmbuilder` Dockerfile stage builds `plugins/orchestrate` to wasm32
+and bakes `orchestrate.wasm` → `/opt/noetl/plugins/`; `NOETL_SYSTEM_PLUGIN_DIR`
+defaults there. `.dockerignore` now excludes nested `**/target` (the excluded
+plug-in crate's local target is 1.8 GB and broke the context COPY). Digest-keyed
+hot-reload: every boot re-seeds `@1` with current bytes, so a new image hot-reloads
+the pool with no version bump.
+
+**Validation (kind, image oc-seed).** Boot log `seeded system plug-in
+path=system/orchestrate version=1 digest=823dec… bytes=1559093` → `count=1`. `GET
+/api/internal/plugins/system/orchestrate?version=1` → 200, `application/wasm`,
+1559093 bytes, magic `\0asm`, ETag=digest; correct digest → 200, **stale → 409**.
+Baked-file sha256 == served digest (823dec…) — byte-identical image → registry →
+API. 553 lib tests green (2 new); clippy clean.
+
+**Next.** (4) kernel scheduler (`NOETL_ORCHESTRATE_PLUGIN`, default off) — dispatch
+the now-registered plug-in alongside the in-process orchestrator, live-shadow over
+the PFT, flip after green.
+
+**Pointers.** [server#226](https://github.com/noetl/server/pull/226) → server@b21b589
+(internal — stays v3.20.0).  Server wiki: `deployment-specification` env-var
+`NOETL_SYSTEM_PLUGIN_DIR` (noetl-server-wiki@5cb58cd).
+
+---
+
 ## 2026-06-17 — system/orchestrate plug-in runs identically to native in wasmtime (#108 slice 2)
 
 **Headline.** Slice 2 of the plug-in round
