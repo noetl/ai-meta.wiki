@@ -14,6 +14,51 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-18 — #112: fixed the worker `/dev/shm` SIGBUS (64 MiB tmpfs vs 256 MiB Arrow IPC cache)
+
+**Headline.** Every NoETL worker pod was a latent crash-loop: the Kubernetes
+container-runtime default `/dev/shm` is a **64 MiB** tmpfs, but every worker
+process allocates a **256 MiB** Arrow IPC shared-memory cache at init
+(`NOETL_IPC_CACHE_BUDGET_BYTES`, default `268435456`) backed by POSIX shm on
+`/dev/shm`. Under shm-heavy load the cache writes past 64 MiB, the store
+page-faults against the full tmpfs, and the kernel delivers **SIGBUS** — the
+worker dies with **exit 135** and crash-loops. Surfaced during the #103 CQRS
+kind validation on the system pool; a transient live fix was reverted, leaving
+the **committed** manifests carrying the bug.
+
+**What shipped.** [ops#193](https://github.com/noetl/ops/pull/193) (merged →
+ops `f4df4c1`) fixes **all 7** worker deployments that allocate the cache —
+system pool, shared/rust pool, rust subscription pool, subscription runtime,
+the legacy Python cpu pool, and the two prod variants (config only; not rolled
+out by the PR). Each gets a memory-backed `/dev/shm` (`emptyDir`
+`medium: Memory`, `sizeLimit: 320Mi` — budget + 64 MiB headroom), the budget
+pinned explicitly via `NOETL_IPC_CACHE_BUDGET_BYTES=268435456` next to the
+`sizeLimit` so the two can't silently drift, and the container memory **limit**
+raised to `768Mi` (the tmpfs is charged to the pod cgroup, so the limit must
+cover `sizeLimit` + worker RSS).
+
+**Validation (kind, system pool).** Reproduced the crash faithfully (the
+cache's `ftruncate`+`mmap`+page-store pattern): on the 64 MiB default tmpfs the
+write SIGBUSed at the boundary (**exit 135**, "Bus error"). After applying the
+fix (strategic patch preserving the running image, to avoid disturbing other
+sessions on the shared cluster), `/dev/shm` is a **320 MiB** tmpfs, the pod is
+`ready`/`restarts=0`, the cache initialises with `budget_bytes=268435456`, and
+a full **256 MiB** write completes (**exit 0**, peak 256M/320M, 80%) with no
+OOM against the 768Mi limit. The kind system pool was restored to its
+pre-validation baseline (image, 64 MiB shm, 512Mi limit) afterwards.
+
+**Wiki.** worker [deployment-specification](https://github.com/noetl/worker/wiki/deployment-specification)
+gains a **Shared memory (`/dev/shm`)** section (the required memory-backed
+mount + the three values that move together) and corrects the Resources memory
+guidance (was 256Mi/"cap at 384Mi" with no `/dev/shm` mention — the latent
+bug); the `NOETL_IPC_CACHE_BUDGET_BYTES` env-var row now points at it.
+
+**Pointers.** ai-meta → ops `f4df4c1` + ai-meta-wiki. Did NOT touch the #49
+prod GKE cluster, the in-flight CQRS chokepoint work, or the unmerged CQRS
+branch.
+
+---
+
 ## 2026-06-18 — #103: CQRS 2d shadow validated; materializer proven sole-writer-capable; 2d-3 cutover designed + staged
 
 **Headline.** The CQRS materializer (`system/event_materializer`) is now a
