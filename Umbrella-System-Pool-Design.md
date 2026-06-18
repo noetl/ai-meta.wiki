@@ -3,7 +3,7 @@
 **ai-task:** [noetl/ai-meta#46](https://github.com/noetl/ai-meta/issues/46)
 · **Opened:** 2026-06-02
 · **Promoted to primary migration umbrella:** 2026-06-02 (afternoon — same day)
-· **Last update:** 2026-06-02
+· **Last update:** 2026-06-18 (orchestrate drive now defaults to the system pool — #108 (c))
 · **Status:** Design done (ADR v2 landed); Phase 1 + the first system playbook (`system/outbox_publisher`) ready to pick up
 · **ADR (v2):** [System Worker Pool and WASM Plug-in Surface](https://noetl.dev/docs/architecture/system_pool_and_wasm_plugins)
 · **Closed predecessors:** [#30 Appendix H worker migration](Umbrella-Rust-Worker-Migration), [#45 compiled Python rewrite](Umbrella-Python-Services-To-Rust)
@@ -374,6 +374,7 @@ After Step 1 lands:
 | **2026-06-02 (afternoon)** | [noetl/server#10](https://github.com/noetl/server/issues/10) opened as #45 step 1 (Rust publisher binary) |
 | **2026-06-02 (afternoon)** | **Architecture pivot**: user decision that publisher + projector belong as system playbooks, not compiled binaries.  [#30 closed](https://github.com/noetl/ai-meta/issues/30), [#45 closed](https://github.com/noetl/ai-meta/issues/45), [noetl/server#10 closed](https://github.com/noetl/server/issues/10), this umbrella **promoted to primary**.  ADR v2 in flight to reflect corrected classification. |
 | **2026-06-02 (afternoon)** | No implementation started.  Phase 1 + `system/outbox_publisher` ready to pick up. |
+| **2026-06-18** | **🎯 The system worker pool now carries the orchestrator drive by default.** [#108](https://github.com/noetl/ai-meta/issues/108) (c) flipped `NOETL_ORCHESTRATE_PLUGIN_DRIVE` to default true ([server#233](https://github.com/noetl/server/pull/233), v3.28.0) — every triggering event now dispatches the `system/orchestrate` WASM plug-in to the **system pool** (`noetl.commands.system.>`) instead of driving in-process.  Scale-soak-gated on kind: a 694-drive cursor+fan-out run COMPLETED with all drives claimed on the system pool, the default/shared pool getting only the real steps, and `__orchestrate__` rows in `noetl.event` = 0.  This is the first production-default consumer of the system pool — the "platform extends itself via its own primitives" thesis, live.  #108 CLOSED. |
 
 ## Next concrete steps
 

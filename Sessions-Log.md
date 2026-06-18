@@ -14,6 +14,54 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-18 — 🎯 #108 (c): worker-driven orchestrator drive is now the DEFAULT; #108 CLOSED
+
+**Headline.** Flipped `NOETL_ORCHESTRATE_PLUGIN_DRIVE` to **default true**
+([server#233](https://github.com/noetl/server/pull/233), v3.28.0 →
+server@`80cc0e6`) — the orchestrate-on-the-system-pool drive (the dissolution
+path) is on by default instead of opt-in. This is the last item of
+[#108](https://github.com/noetl/ai-meta/issues/108); the issue is closed and
+the orchestrator-as-plug-in step of the dissolution program
+([#107](https://github.com/noetl/ai-meta/issues/107)) is complete.
+
+**Why it was safe now.** The flip was deferred as a production-policy decision
+until the drive was proven off-server, burst-free, and pool-isolated at scale —
+all of which shipped (slices 1–3 #229, zero-event-burst #230/#231, system-pool
+isolation #232 + worker#114 + ops#191).
+
+**Validation (kind, staged).** Images built from the released tips
+(server v3.27.0 / worker v5.33.0).
+
+- *Pre-flip scale soak, drive ON via env (code default still false):* a single
+  cursor+fan-out `test_pft_flow_v2` (3 fac × 40 pat, page_size 1) **COMPLETED**
+  in 511s with **694 drives** (dispatched=applied, decode_error=0); **system
+  pool +694** (= the drives), **shared pool +671** (real steps only) → full
+  isolation; **`__orchestrate__` rows in `noetl.event` = 0** (event_suppressed
+  +2082); 0 errors; 23 distinct workflow steps. 5× concurrent self-contained
+  cursor = **5/5 COMPLETED**, all drives system-isolated, 0 burst. (A 3×
+  concurrent PFT run saw 2 fixture-level DDL deadlocks on shared `pft_test_*`
+  tables — a fixture artifact, not a drive defect; the drive stayed correct
+  through them.)
+- *Post-flip, drive via the new code default (no env var):* PFT 2×30
+  **COMPLETED**, 361 drives, system +361 / shared +349, 0 burst — identical
+  shape to explicit-on. Drive metrics started at 0 on the fresh pod and climbed
+  to 361, confirming the drive fired purely from the default.
+- *Regression:* **15/15** normal fixtures green (python/http/postgres/duckdb/
+  loops/fanout/sub-playbooks/cursor+offset pagination/control-flow/vars/args).
+- *Revert verified:* `NOETL_ORCHESTRATE_PLUGIN_DRIVE=false` on the flipped
+  image → simple_python COMPLETED with system delta 0, dispatched 0 → clean
+  fallback to the in-process drive (`trigger_orchestrator_inner`, kept), no
+  rebuild.
+
+**Revert.** `NOETL_ORCHESTRATE_PLUGIN_DRIVE=false` on the deployment —
+per-deployment, immediate, no rebuild. Or revert server#233.
+
+**Pointers.** ai-meta → server `80cc0e6` (v3.28.0) + worker `437b0be` (v5.33.0,
+release hygiene) + server-wiki `0210012` (deployment-spec default + revert).
+Board #3: #108 → Done.
+
+---
+
 ## 2026-06-18 — ops hardening for (b): system-pool consumer name matches the KEDA scaler (#108)
 
 **Headline.** Closed a committed-config defect complementary to follow-up (b)'s
