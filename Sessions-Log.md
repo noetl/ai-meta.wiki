@@ -14,6 +14,39 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-17 — worker-driven cutover slice 2: apply_orchestration_result extracted + slice 3 designed (#108)
+
+**Headline.** Slice 2 of the worker-driven cutover
+([#108](https://github.com/noetl/ai-meta/issues/108)): the post-evaluate emission
+logic (emit pure events → issue commands → terminal event) is extracted **verbatim**
+from `trigger_orchestrator_inner` into a reusable `apply_orchestration_result(...)`,
+so the worker-driven drive can apply an `OrchestrationResult` computed on a worker
+the same way the in-process drive applies its own.
+[server#228](https://github.com/noetl/server/pull/228) → server@586aeae.
+Behavior-preserving (553 tests green, clippy clean both configs); internal refactor.
+
+**Slice 3 designed (grounded).** Checked the load-bearing risk: `apply_event`
+(`state.rs:408`) does `steps.entry(name).or_insert_with(StepInfo::new)` for **every**
+`node_name` on `command.issued`/`command.completed` — so issuing the orchestrate
+"meta" command as a normal command would **create a phantom step** and pollute the
+drive state. The design: (1) flag `NOETL_ORCHESTRATE_PLUGIN_DRIVE` (default off,
+in-process fallback); (2) scheduler issues one `step: __orchestrate__` wasm command
+(`system/orchestrate`, `entry: run_state`, `args: OrchestrateStateInput`) to the
+system pool instead of evaluating in-process; (3) an `apply_event`/`from_events`
+guard ignores `command.*` events for the reserved `__orchestrate__` step so it never
+pollutes state; (4) on the `__orchestrate__` completion the server decodes the
+`OrchestrationResult` (`data.output_b64`) and calls `apply_orchestration_result` —
+not a re-dispatch; (5) the loop: real-step completion → dispatch orchestrate →
+apply → real commands → … (the meta-command's own lifecycle never re-triggers).
+State coherence holds (drive state is a pure function of the real-step events).
+Lands behind the flag, kind-validated by driving a real execution through the
+round-trip before the shadow→flip.
+
+**Pointers.** [server#228](https://github.com/noetl/server/pull/228) → server@586aeae
+(internal refactor, stays version 3.22.0). Design: [#108 comment](https://github.com/noetl/ai-meta/issues/108).
+
+---
+
 ## 2026-06-17 — worker-driven cutover slice 1: configurable wasm guest entry (#108)
 
 **Headline.** First worker-side slice of the worker-driven orchestrator cutover
