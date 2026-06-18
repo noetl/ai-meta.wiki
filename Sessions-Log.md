@@ -14,6 +14,37 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-17 — system playbook events no longer burst Postgres + system-pool routing (#108 slice 4b)
+
+**Headline.** Per the directive that system pool playbooks are part of the NoETL
+ecosystem and must not flood the workflow event log: the `__orchestrate__`
+meta-command's lifecycle events are no longer persisted to `noetl.event`.
+[server#230](https://github.com/noetl/server/pull/230) → server@6aef3a6.
+**Kind-validated.**
+
+**Postgres burst fix.** The meta-command is infrastructure, not a workflow step —
+yet each drive wrote 5 rows (issued/claimed/started/call.done/completed). At scale
+that bursts `noetl.event` + Postgres for no benefit (the drive state is a pure
+function of the *real* step events; the result is applied from the in-memory
+`call.done` payload). The server now skips persisting them: `handle_event_inner`
+for the worker-emitted ones, `claim_command` for `command.claimed`. Validated:
+`__orchestrate__` now writes ONLY the lone `command.issued` delivery row (1 of 5 —
+**80% fewer rows**); the small cursor+fan-out `test_pft_flow_v2` still COMPLETED.
+
+**System-pool routing.** `dispatch_orchestrate_command` routes the drive to the
+`system` segment (`noetl.commands.system.<eid>`). Honest scope: the server
+publishes there, but on kind the default pool still claims it via the HTTP
+pending-poll — true isolation needs a NATS stream/consumer-affinity fix in ops.
+The drive stays functional (resilient via the poll).
+
+**Follow-ups:** (a) eliminate the last `command.issued` via a `noetl.event`-free
+claim path (claim/get reading `noetl.command`) → zero event rows for the
+meta-command; (b) NATS affinity so the system pool actually claims the drive.
+
+**Pointers.** [server#230](https://github.com/noetl/server/pull/230) → server@6aef3a6.
+
+---
+
 ## 2026-06-17 — worker-driven drive validated on a cursor + fan-out flow (#108 slice 4a)
 
 **Headline.** The worker-driven drive ([#108](https://github.com/noetl/ai-meta/issues/108))
