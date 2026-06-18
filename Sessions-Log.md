@@ -14,6 +14,32 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-18 — the orchestrate meta-command touches noetl.event ZERO times (#108 follow-up a)
+
+**Headline.** Closing the directive that system pool playbooks keep only their own
+state, not workflow events: the worker-driven `__orchestrate__` meta-command now
+writes **0** rows to `noetl.event` (down from 5/drive).
+[server#231](https://github.com/noetl/server/pull/231) → server@9438f3b.
+**Kind-validated.**
+
+**What.** `dispatch_orchestrate_command` stops writing `command.issued` to
+`noetl.event` — the command's record lives only in `noetl.command` (its own state,
+fatal-on-error as the sole delivery row). `claim_command`/`get_command` read
+`noetl.event` first (a `pri` ordering keeps it authoritative, so normal commands'
+claim path is byte-for-byte unchanged) and fall back to `noetl.command` only on a
+miss (the event-free meta-command). Combined with slice 4b's lifecycle suppression,
+`__orchestrate__` writes 0 of its former 5 rows.
+
+**Validation** (kind, drive on, small cursor+fan-out): `__orchestrate__` rows in
+`noetl.event` = **0**; COMPLETED via the `noetl.command` fallback; 20 real workflow
+steps drove normally (shared claim path unaffected); 0 errors. At 10×1000 this
+removes thousands of infrastructure rows from the burst.
+
+**Remaining for #108:** (b) NATS stream/consumer affinity so the system pool
+actually claims the drive (ops); (c) the deliberate default-flip (staged).
+
+---
+
 ## 2026-06-17 — system playbook events no longer burst Postgres + system-pool routing (#108 slice 4b)
 
 **Headline.** Per the directive that system pool playbooks are part of the NoETL
