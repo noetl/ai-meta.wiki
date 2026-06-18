@@ -14,6 +14,41 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-18 — ops hardening for (b): system-pool consumer name matches the KEDA scaler (#108)
+
+**Headline.** Closed a committed-config defect complementary to follow-up (b)'s
+server/worker `execution_pool` decline: the system-pool deployment bound NATS
+consumer `noetl_worker_system_rust`, but its KEDA scaler reads
+`noetl_worker_pool_system` and the other pools follow the
+`noetl_worker_pool_<segment>` convention with deployment-name == scaler-name.
+The system pool was the lone exception — the scaler watched a consumer the
+worker never created (no backlog scaling), and the live kind state had drifted
+to a hand-applied `noetl_worker_system_kindtest` present in no committed
+manifest (the very broad-filter drift the server-side fix guards against).
+[ops#191](https://github.com/noetl/ops/pull/191) → ops@4816af0.
+
+**Fix.** Aligned the dev system-pool deployment's `NATS_CONSUMER` to
+`noetl_worker_pool_system`. Single-stream consumer-filter affinity model
+unchanged; the `filter_subject` (`noetl.commands.system.>`) isolates the
+consumer and the shared pool's consumer (`noetl.commands.shared.>`) cannot see
+system subjects.
+
+**Kind-validated** (drive on, cursor+fan-out `test_pft_flow_v2`, 1 facility × 3
+patients): the `noetl_worker_pool_system` consumer claimed all 44 orchestrate
+drives (Δ+44 = `noetl_orchestrate_drive_total{dispatched=44, applied=44}`,
+`skipped_in_flight=3`); the shared consumer received only the 42 real
+postgres/http step commands; the orphaned `kindtest` consumer received 0.
+Execution COMPLETED across 23 distinct workflow steps; `__orchestrate__` rows
+in `noetl.event` = 0. Validated on the `:oc-pool` worker image (pre-#114), so
+this proves the consumer-filter affinity independent of the #114 decline layer.
+Cluster restored to clean stable state (drive off; orphaned `kindtest` consumer
+removed). Prod cluster untouched.
+
+**Pointer bump.** ai-meta `repos/ops` → ops@4816af0. **#108 stays open for (c)**
+the deliberate default-flip (production-policy; not flipped).
+
+---
+
 ## 2026-06-18 — orchestrate drive isolated on the SYSTEM pool via pool affinity (#108 follow-up b)
 
 **Headline.** The worker-driven orchestrate drive now runs on the dedicated
