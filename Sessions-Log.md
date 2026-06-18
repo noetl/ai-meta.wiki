@@ -14,6 +14,49 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-18 — orchestrate drive isolated on the SYSTEM pool via pool affinity (#108 follow-up b)
+
+**Headline.** The worker-driven orchestrate drive now runs on the dedicated
+**system** pool, not the default pool — pool affinity that survives a JetStream
+consumer whose `filter_subject` drifted broad.
+[server#232](https://github.com/noetl/server/pull/232) (server@846166b) +
+[worker#114](https://github.com/noetl/worker/pull/114) (worker@e2162b7).
+**Kind-validated.**
+
+**Root cause (corrected).** There is NO worker HTTP pending-poll — a worker claims
+only what its NATS consumer delivers. The system-routed orchestrate command was
+claimed by the default pool because that pool's durable consumer's filter had
+drifted broad (durable consumers keep their creation-time filter) and, with no
+pool-affinity check, it won the claim race.
+
+**Fix.** Server (`publish_command_notification`) stamps the resolved pool segment
+on the notification as `execution_pool` ("update context for dispatch"); worker
+gains `CommandNotification.execution_pool` + `segment_from_filter(NATS_FILTER_SUBJECT)`
+and `NatsCommandSource::next` declines (ACK + skip) a notification whose
+`execution_pool` differs from its own segment — the correct pool's independent
+delivery then claims it. Enforced only when both name a concrete segment
+(backward compatible).
+
+**Validation** (kind, server + both worker pools on new images, drive on):
+`test/simple_python` → COMPLETED; `__orchestrate__` commands pulled + claimed +
+executed **on the system pool** (3), **zero** on the default pool. 553 server +
+196 worker tests green.
+
+**Remaining for #108: only (c) — the deliberate default-flip** (staged
+production-policy). The worker-driven drive is now functionally complete +
+scale-hardened (off-server, cursor/fan-out, zero `noetl.event` burst, system-pool
+isolated).
+
+**Aside (read-only):** prod is already fully on the Rust stack (the #49 flip
+happened ~4 days ago; `noetl` Service → `noetl-server-rust`, both secrets present),
+on an image predating this #108 work; the ops#178 cutover runbook is stale as a
+"prep" doc.
+
+**Pointers.** [server#232](https://github.com/noetl/server/pull/232) → server@846166b;
+[worker#114](https://github.com/noetl/worker/pull/114) → worker@e2162b7.
+
+---
+
 ## 2026-06-18 — the orchestrate meta-command touches noetl.event ZERO times (#108 follow-up a)
 
 **Headline.** Closing the directive that system pool playbooks keep only their own
