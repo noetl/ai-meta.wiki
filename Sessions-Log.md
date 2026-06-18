@@ -14,6 +14,52 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-17 — Orchestrator drive core fully wasm-resident: Event-ABI round closed (#109)
+
+**Headline.** The last slice of the orchestrator-as-plug-in extraction
+([#108](https://github.com/noetl/ai-meta/issues/108)) landed: `orchestrator.rs`
+— `WorkflowOrchestrator`, `evaluate`, `evaluate_state` — moved from
+`src/engine/` into the pure `noetl-orchestrate-core` crate
+([server#223](https://github.com/noetl/server/pull/223)). With it, **every**
+drive module — renderer, playbook model, commands, evaluator, state, and now
+the orchestrator Event-type switch — compiles to both native (linked into
+`noetl-server`, re-exported through `src/engine/` so call sites are unchanged)
+and `wasm32-unknown-unknown` (the seed for the future `system/orchestrate` WASM
+plug-in). Event-ABI round [#109](https://github.com/noetl/ai-meta/issues/109)
+**CLOSED**.
+
+**What moved.** `evaluate(events: &[core::event::Event], …)` now reads the pure
+`core::event::Event` read-set defined in slice 1; the server converts its
+`db::Event` (`sqlx::FromRow`, native-only) at the `trigger_orchestrator`
+boundary via the existing `From` impl (4 conversion sites in
+`handlers/events.rs`) — no production drive change, since the drive already
+rebuilds state from converted events. Test fixtures ported to the core shape:
+`Utc::now()` → fixed `DateTime::from_timestamp(0, 0)` (the core has no clock
+under wasm), the db-serial `.id` ordering field → `.event_id` (the drive's real
+ordering key), `playbook::types::` → `playbook::`. `From<CoreError> for
+AppError` moved ahead of the test module (clippy items-after-test-module);
+dropped a useless `vec!`.
+
+**Validation.** 122 core tests green (native), **0 WASI imports** on
+`wasm32-unknown-unknown`; 565 server tests green; clippy clean on both targets.
+cargo-chef Docker image built (noetl-server v3.20.0, 44.8 MB), loaded into kind,
+server rolled out (container `noetl-server`, only the new image running).
+**kind e2e — PFT 10×1000** (`test_pft_flow_v2`, 10 facilities × 1000 patients,
+page_size 1): full command lifecycle flowing (issued→claimed→started→call.done
+→completed, 400 of each in the first event page), **0 errors**, **0 restarts**
+across the server + all 8 worker pods, live forward progress confirmed (event
+timestamps advancing in real time). The drive behaves identically on the
+relocated core.
+
+**Pointers.** [server#223](https://github.com/noetl/server/pull/223) →
+server@bfd3f77 (internal refactor — stays v3.20.0, no release tag). Slice 4
+(data-plane ABI + `command_emit` capability + kernel scheduler + shadow-diff →
+live `system/orchestrate` plug-in) is the follow-on round, tracked under
+[#108](https://github.com/noetl/ai-meta/issues/108). Standing direction honored:
+Claude wrote the Rust directly, no Codex.
+
+---
+
 ## 2026-06-17 — North-star named: NoETL is a distributed multitenant OS (#107)
 
 **Headline.** Captured the architecture thesis the in-flight umbrellas converge
