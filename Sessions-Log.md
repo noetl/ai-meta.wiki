@@ -49,8 +49,9 @@ the evaluator/state/commands/orchestrator build on); the only server coupling
 (`AppError`) became the crate's `CoreError`, mapped at the boundary. minijinja-for-wasm
 recipe: default features minus `loader` + `serde`. 21 core + 651 server tests green;
 cargo-chef Docker build works with the new workspace; kind-validated (wasm_smoke
-`playbook.completed`, 0 template errors). Pure refactor. Next slices: commands →
-evaluator → state → evaluate.
+`playbook.completed`, 0 template errors). Pure refactor.
+
+Continued through the slices: **playbook model** ([server#219](https://github.com/noetl/server/pull/219), with the `Residency` enum untangled), then **commands + evaluator** ([server#220](https://github.com/noetl/server/pull/220)). **All four of `evaluate`'s dependencies — renderer, type model, commands, evaluator — now compile to native + wasm32 from one source.** **E2E checkpoint PASSED on kind:** the integrated server (4 of 6 modules extracted) drives `test_pft_flow_v2` correctly through the extracted core — 356 commands issued, cursor fan-out, `ctx.updated` firing, **0 errors, 0 restarts**; behavior-preserving. Each slice: 57 core + 615 server tests, wasm clean, cargo-chef Docker build green. Pointer `f051779`. **Remaining (next round):** `state` + `orchestrator`/`evaluate`, gated on the **Event-ABI boundary** (`Event` is `sqlx::FromRow`-bound → define the pure core event shape first), then the data-plane ABI + `command_emit` capability + kernel scheduler + shadow-diff.
 
 **Pointers.** docs `dd391f3`; program #107 + step-2 #108 on the roadmap boards.
 
