@@ -14,6 +14,48 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-17 — system/orchestrate plug-in runs identically to native in wasmtime (#108 slice 2)
+
+**Headline.** Slice 2 of the plug-in round
+([#108](https://github.com/noetl/ai-meta/issues/108)): a wasmtime shadow-diff
+proves the `system/orchestrate` `.wasm` doesn't just *compile* — it *executes*
+identically inside the same wasmtime contract the worker uses.
+[server#225](https://github.com/noetl/server/pull/225) → server@ccec104.
+
+**What.** `tests/shadow_diff.rs` loads the built plug-in through a harness
+mirroring the worker host's `invoke_bytes` ABI byte-for-byte (alloc → write →
+`run(ptr,len)` → unpack packed i64 → read; fresh Store/Instance per call; 0
+imports → bare instance) and asserts the wasm output equals the native drive over
+two fixtures: auth0 multi-arc `when:` routing (exercises the minijinja template
+engine **in wasm**) and a cold-start linear flow. `wasmtime` dev-dep pinned to the
+worker's major (27) so "runs in the harness" ⟺ "runs in the worker host".
+
+**Determinism finding (relevant for the slice-4 live shadow).** The diff is
+**command-set identity** (parsed `Value` equality), not raw-byte identity. The
+drive builds a step `context` as a `serde_json::Value` map; with serde_json's
+`preserve_order` in the tree, object key order is *insertion* order, and that
+order traces to upstream HashMap iteration — which hashes differently on wasm32
+vs the host arch. So wire bytes differ in key order while the value is identical.
+The correct bar: the kernel scheduler deserializes the plug-in output to
+`Vec<Command>` and persists it through the server's own encoder, so the plug-in's
+wire bytes are transient — what must match is the command set. A canonical
+sorted-key command encoding (if byte-identical persistence is ever wanted) is a
+separable follow-up, not required for correctness.
+
+**Validation.** 2 unit + shadow-diff (2 fixtures) green; clippy clean; test
+self-skips when the `.wasm` isn't pre-built (gate: `cargo build --release
+--target wasm32-unknown-unknown && cargo test`). Plug-in stays `exclude`d — native
+server build/test unaffected. Test-only; no kind validation needed.
+
+**Next.** (3) catalog register/serve; (4) kernel scheduler
+(`NOETL_ORCHESTRATE_PLUGIN`, default off) replacing `trigger_orchestrator_inner`,
+live-shadowed over the PFT before the flip.
+
+**Pointers.** [server#225](https://github.com/noetl/server/pull/225) →
+server@ccec104 (internal — stays v3.20.0).
+
+---
+
 ## 2026-06-17 — system/orchestrate WASM plug-in exists: drive core runs as a 0-import module (#108)
 
 **Headline.** First slice of the plug-in round
