@@ -14,6 +14,32 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-17 — worker-driven drive validated on a cursor + fan-out flow (#108 slice 4a)
+
+**Headline.** The worker-driven drive ([#108](https://github.com/noetl/ai-meta/issues/108))
+handles the **complex** orchestrator surface, not just the linear case. Ran
+`test_pft_flow_v2` under drive mode (small workload: 1 facility × 3 patients,
+page_size 1) on kind → **COMPLETED**, 0 errors. No code change — the slice-3 drive
+already handles cursors.
+
+**What it exercised.** 20 distinct workflow steps; cursor fan-out (`fetch_*` each
+issued 5 commands across pages); a multi-facility loop (`load_next_facility` ran
+twice); **43 `__orchestrate__` drive round-trips** on the worker
+(`dispatched=43, applied=43`), the in-flight guard firing once
+(`skipped_in_flight=1` — concurrent triggers serialized); `__orchestrate__` did
+NOT leak as a workflow step across all 43 round-trips (state guard holds under
+cursors); `playbook.completed` emitted.
+
+**Remaining (deliberate, not rushed).** System-pool routing (the orchestrate
+command currently co-locates on the execution's segment); and the default-flip
+(`NOETL_ORCHESTRATE_PLUGIN_DRIVE` default-true + retire `trigger_orchestrator_inner`)
+— a production-policy change recommended via staged rollout (opt-in → one
+deployment → soak at true scale → then default), not a unilateral flip. The
+dissolution's core (drive on the pool) is proven for linear AND cursor/fan-out
+workloads.
+
+---
+
 ## 2026-06-17 — 🎯 the orchestrator drive runs OFF-SERVER on the worker pool (#108 slice 3, kind-validated)
 
 **Headline.** The dissolution milestone: with `NOETL_ORCHESTRATE_PLUGIN_DRIVE=on`
