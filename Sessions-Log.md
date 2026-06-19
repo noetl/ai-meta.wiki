@@ -14,6 +14,70 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-19 — 🐞 #113: off-server drive — recover offloaded drive result + stop drive on cancel (server v3.29.4); #114 opened for a distinct oversized-command stall
+
+**Headline.** Fixed the noetl/ai-meta#113 off-server-drive
+(`NOETL_ORCHESTRATE_PLUGIN_DRIVE`) payload-size bug + the cancel
+non-stop facet, validated on the kind gate-ON cluster. Shipped
+**noetl-server v3.29.4** ([server#241](https://github.com/noetl/server/pull/241))
++ a committed convergence rig ([e2e#63](https://github.com/noetl/e2e/pull/63)).
+Investigation surfaced a **distinct second stall** behind the same
+fixtures → opened **noetl/ai-meta#114**. **#113 stays open** (acceptance
+is all 9 fixtures COMPLETE; 5/9 close here, 4/9 blocked on #114).
+
+**The fix (two facets, both server-side; in-process drive + prod
+unaffected — prod is pre-#108 in-server drive).**
+
+- **Facet 1 — large drive result dropped.** When an `__orchestrate__`
+  drive result (≈ the full execution context) exceeds the worker's
+  100KB inline budget, the worker offloads the whole tool result to the
+  durable result store and emits only a `reference.ref` (no inline
+  `output_b64`). The completion handler decoded only the inline form,
+  dropped the drive decision, re-issued `__orchestrate__`, re-evaluated,
+  re-offloaded — a non-convergent loop (200+ PENDING orchestrate
+  commands, no terminal event). `apply_worker_orchestration` now
+  resolves the offloaded ref (`result_store.resolve` + `parse_noetl_ref`)
+  and decodes `output_b64` from the stored result. New drive-stage
+  metric `ref_resolved`; small-inline path + suppression + sole-writer
+  unchanged.
+- **Facet 2 — cancel didn't stop the drive.** Cancel emits the
+  underscore `playbook_cancelled`, which `WorkflowState::apply_event`
+  didn't match (only the dotted form), so the cached state never went
+  terminal and the reconcile poller + straggler completions kept
+  re-issuing `__orchestrate__` (only a restart cleared it). Now matches
+  both spellings; added `ExecutionState::is_terminal()` + a terminal
+  guard in `trigger_orchestrator_inner` that evicts the orch-cache slot
+  and skips dispatch.
+
+**Validation (kind gate-ON: PUBLISH_ONLY=true + PLUGIN_DRIVE=true +
+materializer sole-writer).** `test_large_result_extraction` drove a
+**785KB** result → `ref_resolved=1`, COMPLETED, 0 `__orchestrate__`
+event rows, no decode WARN. **5 of #113's 9 fixtures now COMPLETE**
+(`http_to_postgres_direct/simple/bulk_python`, `save_edge_cases`,
+`test_large_result_extraction`) with bounded orch counts (2–8). Cancel:
+a drive-looping execution froze its orchestrate-command count the
+instant `playbook_cancelled` landed (0 new across 26s), CANCELLED,
+**no server restart**. Sole-writer lag (`noetl_worker_nats_consumer_pending{consumer="noetl_materializer"}`)
+= 0 throughout. Core regression 61/65 in-window; `cargo test` +
+`clippy` green. Off-server rig PASS with new assertion 7.
+
+**#114 — the distinct second stall.** The other 4 #113 fixtures
+(`test_output_select`, `test_storage_tiers`,
+`pagination/pipeline/test_pipeline_heavy_payload`,
+`batch_execution/kind_playbook_lease_expiry`) now progress **past** the
+decode loop (the fix works — `ref_resolved` fires, 0 decode WARNs) but
+wedge at a separate failure: with `refs_in_state=false` the drive embeds
+the full resolved upstream context into the **next** step's command, so
+its `command.issued` event (~1.32MB for `verify_extracted_fields`,
+`ctx[start]`=1.06MB) exceeds NATS `max_payload`=1MB → publish ack-timeout
+→ `step.enter` persisted, command never issued, wedge. Larger/riskier
+fix (refs-in-state / context trim / event sizing) → tracked in
+[#114](https://github.com/noetl/ai-meta/issues/114).
+
+**Pointers.** ai-meta → server `1e844c1` (v3.29.4) + e2e `12b27e9`.
+Issues: #113 commented + kept open; #114 opened (ai-task, repo:server,
+board 3). Prod GKE untouched; no prod default flipped.
+
 ## 2026-06-19 — 🚀 #103: GKE pre-flip prep — prod images pushed, GMP monitoring LIVE, parallel stack staged (NO traffic flip, NO PUBLISH_ONLY)
 
 **Headline.** Staged, non-traffic-affecting prep for the prod CQRS
