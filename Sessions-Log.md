@@ -28,6 +28,8 @@ pick up where the last one ended.
 - Fault before ack: `FAULT-INJECT: skipping project + ack; batch will redeliver` → after ack-wait the batch **redelivered** + projected+acked → execution COMPLETED; rows==distinct (907==907); unprocessed=0 — **loss=0 across a mid-drain failure, idempotent (no dup rows).**
 - Also: crate-level live-NATS integration test (`nats_integration_deferred_ack_and_redelivery`) proves defer→no-ack→redeliver→ack→empty. Cluster restored to baseline.
 
+**Cascade LANDED (same day):** tools#71 merged → **noetl-tools 3.13.0** published (crates.io); worker#115 rebuilt green against 3.13.0 + merged → **noetl-worker 5.34.0**; ops#194 merged. ai-meta pointers bumped on main (`tools 1ba739f` + `worker 92ee58f` + `ops 30e194d`, ai-meta `0cc74cd`). Squash-merges with conventional titles drove semantic-release.
+
 **Remaining before the flip is operator-safe:** (1) ~~ack-after-materialize~~ **done**, (2) off-server-drive×gate reconciliation (#104 read-cache — gate-on validated with the in-process drive), (3) 2 ExecutionService cancel/finalize sites. Default-off.
 
 ---
