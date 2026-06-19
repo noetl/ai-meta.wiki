@@ -14,6 +14,18 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-19 — ✅ #115 Phase 2 implemented + kind-validated: one-level `prev_event_id` event chain (server#244 + noetl#667 open, awaiting merge)
+
+**What landed.** Phase 2 of [RFC #115](https://github.com/noetl/ai-meta/wiki/Umbrella-Decoupled-Context-Event-Chain) §4 — the **one-level event chain**. `noetl.event` gains `prev_event_id` (the immediately-previous event in causal order) and `noetl.command` gains the issuing-event link, so per-execution events form a walkable singly-linked list followable pointer-by-pointer **without scanning `noetl.event`**. Pure population — no reader consumes the link yet (that's Phase 3). No behavior change; no prod gate change.
+
+**Design.** The emit chokepoint `emit_events` stamps each event's link from a per-execution **chain-head watermark** (`ChainHeads` in `AppState`) — the single server-side path every server-originated event passes through (drive events, `command.issued`, worker-lifecycle via `handle_event`), so the chain is covered on **both** the gate-off INSERT and the gate-on publish (`to_stream_json`); the materializer persists it (`EventEnvelope` + `project_events`). `noetl.command.prev_event_id` = the real `step.enter`/unblocking completion (the chain head captured before the `command.issued` batch advances it), so cursor-fan-out bodies share their branch origin (§4.4). Self-ensuring + non-fatal `event_chain::ensure_columns` at startup. **Server-only** — no `orchestrate-core` change: the chokepoint subsumes the RFC's "core carries prev" note since off-server-driven results re-enter the same emit path.
+
+**Validation (local kind, gate-ON: PUBLISH_ONLY + off-server drive + materializer sole-writer).** Chain-correctness proven across 6 executions — linear `simple_python` 13/13, loop `loop_test` 62/62, fan-out `fanout_reduce_phase6` 25/25 (2 bodies share a **real** branch-origin event), sub-playbook `playbook_composition` 46/46, + Phase-1 `output_select` 31/31 (cmd ctx 7.3KB) & `storage_tiers` 55/55 (cmd ctx 36KB) bounded. For each: exactly 1 root (prev NULL), 0 dangling event prev, 0 duplicate prev (strict linked list), 1 head, pointer-walk from head reconstructs the full sequence (`walked == total`, no gaps, no full-table scan), real-step command→issuing-event dangling = 0. `kind_validate_orchestrate_gate.sh` **PASS** (sole-writer 25==25 rows==distinct, 0 dup cycles, catalog0=0, `__orchestrate__` event=0/command=4, lag 0); Phase-1 fixtures complete with bounded sizes; 573 server lib tests + clippy green. (`kind_validate_orchestrate_offserver.sh` FAILs only on stale #113/#114 *must-advance* sub-assertions — dormant under Phase-1 `refs_in_state=true`; not a Phase-2 regression, e2e refresh tracked under #111/#98.)
+
+**Pointers.** [server#244](https://github.com/noetl/server/pull/244) (impl) · [noetl#667](https://github.com/noetl/noetl/pull/667) (schema_ddl.sql) · [#115](https://github.com/noetl/ai-meta/issues/115). Kind dev cluster left on the `localhost/noetl-server:p2-chain` image (gate-ON baseline, lag 0); PROD GKE untouched (pre-#108 in-server drive). **Awaiting human review/merge → ai-meta pointer bump.** Phase 3 next: the chain-walk state builder replaces `rebuild_state`'s `noetl.event` scan behind a flag.
+
+---
+
 ## 2026-06-19 — ✅ #115 Phase 1 shipped: references-in-state consume side (worker selective ref-resolution + server `_ref`/`_store` surfacing + `refs_in_state` default true) — closed #113 + #114
 
 **Headline:** shipped Phase 1 of the #115 RFC (the reframed #101 consume side):
