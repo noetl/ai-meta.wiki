@@ -14,6 +14,29 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-19 — 🛡️ #103: materializer-lag GUARDRAIL shipped — the pre-flip observability gate (worker v5.35.0 + ops VMRule/dashboard/runbook)
+
+**Headline.** The server was already FLIP-READY for `NOETL_EVENT_INGEST_PUBLISH_ONLY`; the one remaining operator gate was **observability of materializer lag** so the staged flip is safe and one revert away. That guardrail is now shipped end-to-end and kind-proven (induce → fire → recover → clear). `PUBLISH_ONLY` stays default-off; no prod default changed.
+
+**Why it matters.** Under the gate the server writes **zero** `noetl.event` rows and publishes every event to the `noetl_events` JetStream stream; the worker-side materializer (system pool) is the **sole** `noetl.event` writer. If it falls behind or dies, published events pile up un-materialized and the event log silently stops advancing. The guardrail is the early-warning + page surface for exactly that — the cutover design note's "materializer availability is now load-bearing."
+
+**The lag signal chosen.** Primary = the **JetStream consumer backlog** on the materializer consumer: `noetl_worker_nats_consumer_pending{stream="noetl_events",consumer="noetl_materializer"}` + `_ack_pending`, reported by the worker's existing lag poller on an **independent task**. That independence is the point — a stalled or dead materializer loop can't report its own lag, but the separate poller keeps the gauge climbing. It's restart-robust (a gauge of current stream state, not a process counter) and is the earliest "falling behind / down" indication. Backed by a rate-based stall cross-check (`published rate>0 AND acked rate==0`) that self-scopes to the gate (the published counter only moves under the gate).
+
+**Shipped (default-off).**
+- **worker [#116](https://github.com/noetl/worker/pull/116) → v5.35.0** (`b910341`): `NatsSubscriber::consumer_lag_for(stream,consumer)` queries an arbitrary consumer over the same JetStream connection; the lag poller now also tracks the materializer consumer when `NOETL_MATERIALIZER_ENABLED` is set, recording into the existing labelled `noetl_worker_nats_consumer_pending{stream,consumer}` gauge (no new metric, one extra consumer-info round-trip per tick, system pool only). 201 lib tests + clippy clean.
+- **ops [#195](https://github.com/noetl/ops/pull/195) + [#196](https://github.com/noetl/ops/pull/196)** (`2fcfa59`): `ci/manifests/noetl/vmrule-materializer-lag.yaml` — backlog warning (>200/10m) + critical (>2000/5m) + growing-unbounded + stall-under-gate (5m, guarded on `backlog>0` to suppress a post-burst false positive) + project-errors + absent-under-gate; `ci/manifests/noetl-scrape/vmscrape-worker.yaml` — worker `/metrics` `VMServiceScrape` (the worker pools were previously **unscraped**); `vmstack-values.yaml` — VMAlert **enabled** (was off; rules don't evaluate without it) + documented alertmanager routing; Grafana dashboard; **flip runbook** `runbooks/noetl-cqrs-publish-only-flip.md` (pre-flip green-baseline check, per-alert meaning, one-command revert `NOETL_EVENT_INGEST_PUBLISH_ONLY=false`).
+- **worker-wiki `0030f30`** — deployment-spec Observability section documents the lag gauge + materializer counters.
+
+**Kind validation (the proof, not just deploy).** Deployed the VictoriaMetrics stack (operator + vmsingle + vmagent + vmalert) on `kind-noetl` against a gate-on server (v3.29.x) + the v5.35.0 worker:
+- **Green baseline** — gate-on, healthy materializer: backlog `noetl:materializer_backlog`=0; an exec COMPLETED with published==projected==acked==25 (each event published once, materialized once, acked once); all alerts inactive.
+- **Induced lag** — `NOETL_MATERIALIZER_FAULT_FAIL_FIRST=1000000` (materializer drains but skips project+ack) while driving executions under the gate: the backlog gauge climbed **0 → 120 → 396 → 684** via the independent poller; `published rate>0`, `acked rate→0`. Alerts **fired** — backlog warning + critical + stall (proven on the same-expression short-window validation copy); the shipped `MaterializerProjectErrors` and `MaterializerStalledUnderGate` reached **firing** on the prod windows.
+- **Recovery** — fault removed: the healthy materializer drained the whole backlog **idempotently** (`drained=N projected=N acked=N duplicates=0`), backlog **→ 0**, alerts cleared. The recovery also surfaced + fixed a post-burst false positive (stall expr re-asserting at backlog=0 due to the lingering published-rate window) — guarded on `backlog>0` ([#196](https://github.com/noetl/ops/pull/196), verified inactive at backlog=0).
+- Cluster restored to baseline (gate off, system pool back to the baseline image, FAULT removed, stream purged, rust pool restored).
+
+**Pointers.** ai-meta → worker `b910341` (v5.35.0) + ops `2fcfa59` + worker-wiki `0030f30`. Tracks [#103](https://github.com/noetl/ai-meta/issues/103); refs [#107](https://github.com/noetl/ai-meta/issues/107) step 1, [#111](https://github.com/noetl/ai-meta/issues/111). Flip-readiness now includes the monitoring gate.
+
+---
+
 ## 2026-06-19 — 🎯 #103: server CQRS cutover COMPLETE — FLIP-READY (cancel/finalize through the chokepoint, server v3.29.3)
 
 **Headline:** the third and final `PUBLISH_ONLY` flip blocker is closed. The
