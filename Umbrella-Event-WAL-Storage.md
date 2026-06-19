@@ -71,6 +71,7 @@ materialiser.
 
 | Date | What | Pointer |
 | :-- | :-- | :-- |
+| 2026-06-19 | **Off-server-drive × gate reconciliation PROVEN — the last real blocker before the `PUBLISH_ONLY` flip.** Gate-ON (`PUBLISH_ONLY=true`) **with** the off-server worker-driven drive (`PLUGIN_DRIVE=true`) + materializer sole writer is green on kind (the combo #103 only validated with the in-process drive): fresh exec + cursor fan-out → COMPLETED, server wrote 0 `noetl.event` rows (all PUBLISHED), materializer materialized all exactly once (rows==distinct, 0 dup, 0 catalog_id=0), read-your-writes held via the relocated trigger. The off-server drive does **not** read `noetl.event`; the server rebuilds `WorkflowState` from the committed log and passes the bounded state into `__orchestrate__`, so no worker-side read-cache was needed for steady state. Server v3.29.2 adds the WAL-rebuild for the crash-recovery edge: cold-cache apply rebuilds from the durable log instead of dropping the in-flight result (hard-kill-mid-drive → `cold_rebuild` → COMPLETED). Committed e2e rig `kind_validate_orchestrate_gate.sh`. | [server#238](https://github.com/noetl/server/pull/238) (v3.29.2) · [e2e#61](https://github.com/noetl/e2e/pull/61) |
 | 2026-06-16 | **R02b — worker stamps `reference.uri`.** Over-budget durable references now carry the stable logical URI `.../<frame>/<row>/<attempt>`. `nats::source::translate` copies the orchestrator-stamped `cursor.{frame,row}` into `render_context` (the executor Command drops raw metadata); dispatch site builds the URI via `ResultCoordinates`. Additive; first consumer is the materialiser. 3 tests. | [worker#98](https://github.com/noetl/worker/issues/98) · PR [worker#99](https://github.com/noetl/worker/pull/99) |
 | 2026-06-16 | **R02 / R02a — fan-out coordinate (tools).** `ResultCoordinates` gains `row` for the two-level cursor coordinate; logical URI + §7 key → `.../<frame>/<row>/<attempt>`. R02a (orchestrator stamps `cursor.{frame,row}` on body commands, `orchestrator.rs:948`) was already in place. v3.12.0. | [tools#69](https://github.com/noetl/tools/issues/69) · PR [tools#70](https://github.com/noetl/tools/pull/70) |
 | 2026-06-16 | **Round 01 — naming foundation.** Shared `noetl_tools::locator`: `ResourceLocator` (logical URI), `ResultCoordinates` (§7 physical key), `shard_key` (stable FNV-1a), `CellPlacement`, legacy parse. Pure scaffold, 12 unit tests, not yet wired. v3.11.0. | [tools#67](https://github.com/noetl/tools/issues/67) · PR [tools#68](https://github.com/noetl/tools/pull/68) |
@@ -78,14 +79,18 @@ materialiser.
 
 ## Next concrete steps
 
-1. Red-team the blueprint's open questions: logical-URI version semantics
+1. **Flip readiness (with #103):** the off-server-drive × gate
+   reconciliation is **done + proven** (2026-06-19). The only remaining
+   blocker before `PUBLISH_ONLY` is operator-safe is the **2
+   ExecutionService cancel/finalize sites** (still synchronous under the
+   gate; correct — no lost/double writes; need `AppState`). After that the
+   flip is a staged operator decision behind a materializer-lag alert.
+2. Red-team the blueprint's open questions: logical-URI version semantics
    (overwrite-on-retry vs keep-every), local-tail bound before
    back-pressure, non-tabular fallback format, how a tool declares itself
    side-effecting (tool-registry attribute), and whether `execution_id`
    affinity should feed `shard_key` so a single execution's results stay
    co-celled.
-2. Land #103's 2d-3 (worker publishes its native event shape to
-   `noetl_events`) — this becomes the local-first dual write.
 3. Extend the materialiser consumer to write Arrow Feather under the
    derived URN; add the resolve-by-derived-URN read path.
 4. Switch the worker's over-budget reference from a carried opaque `ref`

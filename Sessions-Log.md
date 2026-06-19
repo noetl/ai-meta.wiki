@@ -14,6 +14,66 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-19 — #104: off-server-drive × gate reconciliation PROVEN (server v3.29.2 cold-cache rebuild + committed gate e2e rig)
+
+**Headline:** the last real blocker before the `PUBLISH_ONLY` sole-writer
+flip is operator-safe is closed. The combination #103 left unproven — gate-ON
+(`NOETL_EVENT_INGEST_PUBLISH_ONLY=true`) **with** the off-server worker-driven
+drive (`NOETL_ORCHESTRATE_PLUGIN_DRIVE=true`) and the materializer as sole
+`noetl.event` writer — is now green end-to-end on kind.
+
+**Why it composes (the reconciliation).** The off-server drive does *not*
+read `noetl.event` itself: the **server** rebuilds `WorkflowState` from the
+event log and passes the bounded state into the `__orchestrate__` command. Under
+the gate the orchestrator trigger is **relocated** to fire from the
+materializer's write endpoint (`events_project`) *after* the row is durably
+materialized — so when the server rebuilds state it reads committed
+`noetl.event`, giving read-your-writes. No worker-side read-cache was needed for
+the steady state; the existing trigger relocation already reconciles it. What
+was missing was (a) a committed proof, and (b) crash-recovery for the cold-cache
+apply window.
+
+**Live proof on kind (clean cluster; server v3.29.1→.2 + gate + off-server
+drive; system pool `NOETL_MATERIALIZER_ENABLED=true`):**
+- Happy path: fresh exec + cursor fan-out → **COMPLETED**; server wrote **0**
+  `noetl.event` rows (all 25 PUBLISHED — `noetl_event_ingest_published_total`=25,
+  every write via `events/project`); materializer materialized all 25 exactly
+  once (`drained=projected=acked`, 25 rows == 25 distinct ids, **0**
+  `catalog_id=0`, **0** duplicate cycles); drive `dispatched=applied`,
+  `decode_error=0`, `event_suppressed`>0 (meta-command never hit `noetl.event`).
+- Crash-recovery: a server **hard-killed mid-drive** → the in-flight
+  `__orchestrate__` `call.done` lands on the cold new pod → the new
+  `cold_rebuild` path fires (metric + log) → that execution COMPLETES with full
+  integrity (25 rows == 25 distinct, correct fan-out, `playbook.completed`).
+  Graceful-restart soak: 20/20 executions across 2 rolling restarts COMPLETED,
+  0 loss (reconcile poller + worker `emit_event_with_retry` recover all).
+- Regression: gate-off + in-process drive (prod default) → COMPLETED,
+  synchronous INSERT, no published/drive metrics; gate-off + off-server drive
+  (`kind_validate_orchestrate_offserver.sh`) → PASS.
+
+**Shipped (default-off; no prod default changed):**
+- [noetl/server#238](https://github.com/noetl/server/pull/238) → **v3.29.2**
+  (`76d29bb`, closes [server#237](https://github.com/noetl/server/issues/237)) —
+  `apply_worker_orchestration` rebuilds `WorkflowState` from the durable log on a
+  cold-cache apply (server restarted mid-drive) instead of dropping the in-flight
+  result; the [#104](https://github.com/noetl/ai-meta/issues/104) "rebuild from
+  the WAL/projection" principle. Confined to the cold branch the warm happy path
+  never enters; idempotent re-apply (deterministic `command_id` + cursor id-set
+  gating). Adds `noetl_orchestrate_drive_total{stage=cold_rebuild|cold_rebuild_failed}`.
+- [noetl/e2e#61](https://github.com/noetl/e2e/pull/61) (`61f7a5c`, closes
+  [e2e#60](https://github.com/noetl/e2e/issues/60)) — committed kind rig
+  `kind_validate_orchestrate_gate.sh` asserting the gate × off-server-drive
+  combination (server published / materializer sole writer / rows==distinct /
+  off-server topology under the gate); documented in `docs/operations/local-kind.md`.
+
+**Pointers:** ai-meta → server `76d29bb` + e2e `61f7a5c`.
+
+**Remaining before a safe `PUBLISH_ONLY` flip:** only the 2 ExecutionService
+cancel/finalize sites (still synchronous under the gate; correct — no
+lost/double writes; need `AppState`). The off-server-drive×gate item is closed.
+
+---
+
 ## 2026-06-19 — #103: ack-after-materialize durability RESOLVED + fault-tested (deferred ack + worker materializer loop)
 
 **Headline.** Closed the **one gating correctness item** for a safe `PUBLISH_ONLY` flip: the materializer used to ack `noetl_events` messages on **fetch**, before `events/project` ran, so a transient project failure (server restart mid-drain) lost the acked-but-unmaterialized events. Now there is true **ack-after-materialize** — acked only after the durable insert; on failure the batch redelivers. Default-off; no prod default changed.
