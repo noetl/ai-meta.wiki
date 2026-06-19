@@ -1,7 +1,11 @@
 # Umbrella / RFC: Decoupled Context + One-Level Event Chain (#115)
 
 **Issue:** [noetl/ai-meta#115](https://github.com/noetl/ai-meta/issues/115)
-**Status:** Design / RFC — proposed 2026-06-19, under owner review.
+**Status:** **Phase 1 shipped 2026-06-19** (references-in-state consume side —
+worker selective render-time ref-resolution + server `_ref`/`_store` surfacing +
+`refs_in_state` default true; server v3.30.0 + worker v5.36.0). Closed #113 +
+#114 (all 9 stalled fixtures green gate-ON). Phases 2–6 design-ratified, not yet
+started. Original RFC proposed 2026-06-19.
 **Primary repo:** `noetl/server` (orchestrate-core + drive) — cross-repo:
 `noetl/worker`, `noetl/tools`, `noetl/ops`.
 **Reframes:** [noetl/ai-meta#101](https://github.com/noetl/ai-meta/issues/101)
@@ -458,7 +462,7 @@ is ratified.
 
 | Phase | What ships | Repos | Unblocks / depends |
 | :-- | :-- | :-- | :-- |
-| **1 — schema-holds-refs-only** | Events/commands carry `{reference, extracted}` only (no inline bulk); worker resolves refs **lazily + selectively** at render time (close the `resolve_context_references` consume-side gap); `hydrate_result_references` stops splicing payloads on the read path; flip `refs_in_state` default once the consume side holds. | `worker`, `server`, `tools` | Unblocks the 3 stuck #114 fixtures (`output_select`, `storage_tiers`, `lease_expiry`) **and** the off-server-drive prod cutover (#107/#111). This is #101 reframed. |
+| **1 — schema-holds-refs-only** ✅ **SHIPPED 2026-06-19** | Events/commands carry `{reference, extracted}` only (no inline bulk); worker resolves refs **lazily + selectively** at render time (closed the `resolve_context_references` consume-side gap); `hydrate_result_references` surfaces `_ref`/`_store`/`_uri` on kept refs (stops splicing payloads); `refs_in_state` default flipped to **true**. Landed: worker#117 (v5.36.0) + server#243 (v3.30.0). | `worker`, `server` | Unblocked the 3 stuck #114 fixtures (`output_select`, `storage_tiers`, `lease_expiry`) + closed #113 + #114 (all 9 stalls green). Off-server-drive prod cutover (#107/#111) unblocked on the size axis. This is #101's consume side. |
 | **2 — prev-event chain links** | Add `prev_event_id` (+ derivable prev-URN) to `noetl.event` + `noetl.command`; populate on emit (`apply_orchestration_result` / `persist_engine_commands_batch`); core `OrchestrationResult` carries prev. Additive, backward-compatible. | `server`, `orchestrate-core` | Foundation for §4; no behavior change. |
 | **3 — chain-walk state builder (server-side, flagged)** | New chain-walk builder behind a flag replaces `rebuild_state`'s `noetl.event` scan; event-scan kept as the `=false` fallback. Validate the **no-event-scan** invariant on kind (assert 0 `SELECT … FROM noetl.event` on the drive path). | `server`, `orchestrate-core` | Proves tenet 3/4 in-process before moving off-server. |
 | **4 — off-server state builder + cache** | `system/state_builder` WASM playbook on the system pool; capability-ring host fns (`event_get_by_ref`, `result_resolve`, `state_cache_*`); pool-side cache keyed by chain head; cold-rebuild path. | `server` (host fns + dispatch), `worker` (cache + pool), `tools` (playbook), `ops` (system-pool wiring) | Realizes tenet 5; completes the off-server half of #107 step 2; prerequisite for step 4 (Postgres demotion). |
@@ -500,17 +504,20 @@ extend `kind_validate_orchestrate_offserver.sh` with the bulk-consume assertion.
 
 | Date | What | Pointers |
 | :-- | :-- | :-- |
+| 2026-06-19 | **Phase 1 SHIPPED — references-in-state consume side.** Worker `resolve_context_references` made **selective** (resolve a `noetl://` ref only when this command's tool input binds the step's bulk — a path the bounded `extracted` summary can't satisfy; predicate / scalar / `_ref` access reads off the summary, unconsumed refs stay references). Server `hydrate_result_references` surfaces `_ref`/`_store`/`_uri` on the kept summary (so `{{ step._ref }}` lazy-load + `{{ step._ref is defined }}`/`{{ step._store }}` predicates resolve without bulk); `refs_in_state` default flipped to **true**. Validated kind gate-ON (PUBLISH_ONLY + off-server drive + materializer sole-writer): **all 9 #113 stalls COMPLETE** (max command ctx 412KB, 0 `__orchestrate__` event rows, materializer lag 0); the 3 targets bounded (output_select 1.32MB→10KB, storage_tiers 17.4MB→36KB, lease_expiry 201 spinning orch cmds→16). **Closed #113 + #114.** PROD GKE untouched (pre-#108 drive); flip is a code default. | worker#117 (v5.36.0 `0a66b41`) · server#243 (v3.30.0 `3014f6f`) · [#115](https://github.com/noetl/ai-meta/issues/115) |
 | 2026-06-19 | **RFC proposed + filed.** Six-tenet reframe of the off-server-drive / event-sourcing model: reference-only `noetl.*` schema, one-level event chain (no `noetl.event` scan), off-server system-pool state builder + cache, atomic-working-item context. Reframes #101 (its consume side becomes Phase 1); subsumes #104's storage tier; state-construction design for #107 steps 2–4; unblocks #111; builds on #103's write path; #114 stays a safety cap. 6-phase plan; Phase 1 = the #101 consume side (immediate unblock for the 3 stuck #114 fixtures + the prod cutover). | [#115](https://github.com/noetl/ai-meta/issues/115) · this page |
 
 ## 11. Next concrete steps
 
-1. **Owner review of this RFC** — ratify the data model (§3), the chain shape
-   (§4.4 DAG question), and the explicit-input-binding dependency (§6.3) before
-   any code.
-2. **Phase 1 (#101 consume side)** — scope the worker selective-resolve PR + the
-   server read-path default; it ships independently and unblocks the 3 fixtures +
-   the off-server cutover regardless of the rest of the RFC.
-3. Resolve the red-team questions §8.1 (join DAG) and §8.8 (predicate
+1. ~~**Phase 1 (#101 consume side)**~~ — ✅ **DONE** (worker#117 v5.36.0 +
+   server#243 v3.30.0). Closed #113 + #114; off-server cutover unblocked on the
+   size axis.
+2. **Phase 2 — prev-event chain links** — add `prev_event_id` (+ derivable
+   prev-URN) to `noetl.event` + `noetl.command`, populate on emit. Additive,
+   backward-compatible; the foundation for §4. No behavior change.
+3. **Owner review of the remaining design** — ratify the chain shape (§4.4 DAG
+   question §8.1) and the explicit-input-binding dependency (§6.3) before Phase 5.
+4. Resolve the red-team questions §8.1 (join DAG) and §8.8 (predicate
    completeness) — both gate Phase 5.
 
 ## 12. Related

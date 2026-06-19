@@ -14,6 +14,57 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-19 — ✅ #115 Phase 1 shipped: references-in-state consume side (worker selective ref-resolution + server `_ref`/`_store` surfacing + `refs_in_state` default true) — closed #113 + #114
+
+**Headline:** shipped Phase 1 of the #115 RFC (the reframed #101 consume side):
+the worker resolves `noetl://` references **lazily + selectively** at render
+time, and references-in-state becomes the default — so over-budget upstream
+results stay as references in state/commands and a step's `render_context` never
+carries foreign bulk. All 9 previously-stalled core fixtures now complete
+gate-ON; **#113 and #114 closed.**
+
+**What landed:**
+- **[noetl/worker#117](https://github.com/noetl/worker/pull/117) → v5.36.0
+  (`0a66b41`)** — `resolve_context_references` made **selective**: resolve a
+  step's `noetl://` ref **only** when this command's tool input binds the step's
+  bulk (a path the bounded `extracted` summary can't satisfy — whole-object bind,
+  `.data` over a summarised rowset, array element past `[0]`, `_truncated` node).
+  Predicate / scalar / `_ref` access reads off the summary with no store
+  round-trip; an upstream result a step doesn't consume stays a reference. The
+  decision walks `command.input` against the summary; `summarise_value` keeps
+  every object key so an absent key is absent in the full payload too (resolving
+  is futile → skip). Conservative bias: missing summary / ambiguous parse →
+  resolve. 7 new unit tests.
+- **[noetl/server#243](https://github.com/noetl/server/pull/243) → v3.30.0
+  (`3014f6f`)** — `hydrate_result_references` keep_refs branch surfaces
+  `_ref`/`_store`/`_uri` on the kept `extracted` summary (`with_ref_accessors`),
+  so `{{ step._ref }}` lazy-load (`artifact.get`) + `{{ step._ref is defined }}`
+  / `{{ step._store }}` predicates resolve without bulk; **`refs_in_state`
+  default flipped to `true`** now that the consume side holds. Builds on #113
+  (v3.29.4) + #114 (v3.29.5) in the base.
+
+**Validation (kind gate-ON: PUBLISH_ONLY + off-server drive + materializer
+sole-writer):** all **9 of 9** #113 stalls reach `playbook.completed` — max
+next-command context across the 9 = 412KB (was 1.32MB); storage_tiers' 17.4MB
+drive-state gone (36KB); output_select's `{{ start._ref }}` resolves
+(1.32MB→10KB); lease_expiry's 201 spinning `__orchestrate__` cmds → 16. **0
+`__orchestrate__` event rows** on every run (sole-writer intact); materializer
+consumer lag = 0; committed offserver rig PASS (dispatched +N / applied +N /
+**decode_error +0**); 6-fixture fast-path regression sample (fan-out / loops /
+conditionals) all green. Worker memory bumped 512Mi→1.5Gi on kind (15MB
+synthetic-payload OOM headroom — environment tuning, not code).
+
+**Issues:** closed **#113** (all 9 green) + **#114** (refs_in_state-true is its
+candidate fix 1; offload cap stays a safety net); **#101** consume side done;
+**#115** Phase 1 done (board → In progress; Phases 2–6 remain); **#107/#111**
+off-server-drive prod cutover unblocked on the payload/state-size axis. **PROD
+GKE untouched** (pre-#108 in-server drive); the `refs_in_state` flip is a code
+default — prod runtime gates unchanged.
+
+**Pointers:** worker → `0a66b41` (v5.36.0), server → `3014f6f` (v3.30.0).
+
+---
+
 ## 2026-06-19 — 📐 RFC #115: Decouple result data from context — reference-only schema + one-level event chain + worker-side state builder
 
 **Headline.** Filed a design RFC (no feature code) directed by the platform owner that reframes the off-server-drive / event-sourcing model. The off-server-drive cutover (#107/#111) has been blocked by a series of payload-size symptoms (#113 oversized drive result, #114 oversized `command.issued`); the RFC names the **root cause** they all share — orchestrator context grows **unbounded** because every step passes the *entire* accumulated context to the next — and specifies the architecture that removes the growth.
