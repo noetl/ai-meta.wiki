@@ -14,6 +14,24 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-19 — #103: ack-after-materialize durability RESOLVED + fault-tested (deferred ack + worker materializer loop)
+
+**Headline.** Closed the **one gating correctness item** for a safe `PUBLISH_ONLY` flip: the materializer used to ack `noetl_events` messages on **fetch**, before `events/project` ran, so a transient project failure (server restart mid-drain) lost the acked-but-unmaterialized events. Now there is true **ack-after-materialize** — acked only after the durable insert; on failure the batch redelivers. Default-off; no prod default changed.
+
+**Shipped (PRs open; pointer bumps staged on the crate-publish cascade):**
+- **[noetl/tools#71](https://github.com/noetl/tools/pull/71)** — deferred (ack-after-processing) ack in the `subscription` `SourceClient` + NATS source. `AckMode::Defer` surfaces a durable per-message ack handle (the NATS `$JS.ACK.*` reply subject — connection/process-independent within ack-wait); `SourceClient::ack(ack_ids, AckDisposition)` = `Ack`/`Nack`/`Term` (NATS + Pub/Sub impls); tool `operation: ack|nack|term`. Opt-in — existing `on_success`/`manual` callers unchanged.
+- **[noetl/worker#115](https://github.com/noetl/worker/pull/115)** — in-process CQRS materializer consume-loop (`src/materializer.rs`, `NOETL_MATERIALIZER_ENABLED`, default off, system pool only): drain `noetl_events` (deferred) → `events/project` → ack **only on 2xx**; failure → un-acked → redeliver. Chosen over playbook deferred-ack because the step model can't hold an ack handle across drain→build→project on different pods (result-store `_ref` stall, concurrent-drain batch splits). Observability triad metrics added.
+- **[noetl/ops#194](https://github.com/noetl/ops/pull/194)** — system-pool wiring (kind on; prod wired-but-`false`, staging order documented).
+
+**Fault-injection proof (kind, gate-ON, `PUBLISH_ONLY=true`, in-process drive, materializer = sole `noetl.event` writer; server `mat-gate`=v3.29.1+gate, worker `mat-defer`):**
+- Happy: execution COMPLETED; materializer cycles `drained=N projected=N acked=N duplicates=0`; rows==distinct (25==25); stream unprocessed=0 — **sole writer, zero loss.**
+- Fault before ack: `FAULT-INJECT: skipping project + ack; batch will redeliver` → after ack-wait the batch **redelivered** + projected+acked → execution COMPLETED; rows==distinct (907==907); unprocessed=0 — **loss=0 across a mid-drain failure, idempotent (no dup rows).**
+- Also: crate-level live-NATS integration test (`nats_integration_deferred_ack_and_redelivery`) proves defer→no-ack→redeliver→ack→empty. Cluster restored to baseline.
+
+**Remaining before the flip is operator-safe:** (1) ~~ack-after-materialize~~ **done**, (2) off-server-drive×gate reconciliation (#104 read-cache — gate-on validated with the in-process drive), (3) 2 ExecutionService cancel/finalize sites. Default-off.
+
+---
+
 ## 2026-06-18 — #103: gate-on sole-writer PROVEN end-to-end (catalog_id FK fix)
 
 **Headline.** A full gate-ON execution now runs all the way to **COMPLETED** via the materializer-as-sole-writer path, with **zero loss** — server writes 0 `noetl.event` rows, the materializer writes all 31, **drained=materialized=31**. ([server#236](https://github.com/noetl/server/pull/236) → **v3.29.1** `994da30`, ai-meta `db7ceeb`).
