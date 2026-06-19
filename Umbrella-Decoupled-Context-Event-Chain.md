@@ -7,10 +7,11 @@ worker selective render-time ref-resolution + server `_ref`/`_store` surfacing +
 #114 (all 9 stalled fixtures green gate-ON). **Phase 2 MERGED 2026-06-19**
 (one-level `prev_event_id` chain links; `noetl/server#244` → server **v3.31.0**
 `f5bd4a8` + `noetl/noetl#667` → noetl `ecd16a2`; ai-meta pointer **`afdb365`**;
-post-merge verified on live kind). **Phase 3 IN PROGRESS 2026-06-19** — the
-chain-walk state builder (server-side, flagged `NOETL_STATE_BUILD_MODE`, default
-`event_scan`). Phases 4–6 design-ratified, not yet started. Original RFC proposed
-2026-06-19.
+post-merge verified on live kind). **Phase 3 IMPLEMENTED +
+kind-validated 2026-06-19** — the chain-walk state builder (server-side, flagged
+`NOETL_STATE_BUILD_MODE`, default `event_scan`); `noetl/server#245` **open,
+awaiting review/merge → pointer bump**. Phases 4–6 design-ratified, not yet
+started. Original RFC proposed 2026-06-19.
 **Primary repo:** `noetl/server` (orchestrate-core + drive) — cross-repo:
 `noetl/worker`, `noetl/tools`, `noetl/ops`.
 **Reframes:** [noetl/ai-meta#101](https://github.com/noetl/ai-meta/issues/101)
@@ -509,6 +510,7 @@ extend `kind_validate_orchestrate_offserver.sh` with the bulk-consume assertion.
 
 | Date | What | Pointers |
 | :-- | :-- | :-- |
+| 2026-06-19 | **Phase 3 IMPLEMENTED + kind-validated — the chain-walk state builder (PR open).** Behind `NOETL_STATE_BUILD_MODE=chain_walk\|event_scan` (default `event_scan`, prod unchanged) the drive rebuilds `WorkflowState` by walking `prev_event_id` head→root: head from the in-memory `ChainHeads` watermark (no DB read), then `(execution_id,event_id)` **PK lookups** head→root (never a `WHERE execution_id` scan), collected events sorted by `event_id` → SAME `from_events` (orchestrate-core unchanged; parity by construction). Conservative fallback to event-scan on cold-head / node-not-materialized-under-gate / non-genesis. Adds `NOETL_STATE_BUILD_PARITY_CHECK` (shadow-build both ways in one `REPEATABLE READ` tx + assert equality) + metrics (`state_build_total{mode,outcome}`, `…event_scans_total` no-scan counter, `…chain_hops`, `…parity_total`). **Validated gate-ON** (PUBLISH_ONLY + off-server drive + materializer sole-writer) across linear/loop(62)/fan-out+reduce/output_select(31)/storage_tiers(55): **parity 41/41 MATCH 0-mismatch** (tx-isolated + normalized — surfaced + excluded a pre-existing `created_at`-`timestamp`-without-tz → `Utc::now()` non-determinism in `started_at`/`entered_at`/`completed_at`, present in both build paths); **structural parity** (recursive `prev_event_id` walk == scan: `walk_reached==total`, 1 root, 0 dup across all); **NO-SCAN** (`event_scans_total`=0 across 40 builds / 1064 PK hops / 0 fallbacks); behavioral parity (all COMPLETE in chain_walk mode); sole-writer (`rows==distinct`, catalog0=0, `__orchestrate__` event rows=0) + lag-0; `kind_validate_orchestrate_gate.sh` PASS in chain_walk mode; 577 lib tests + clippy green. Left open for review; pointer bump staged. PROD untouched; no gate/mode default changed. | `noetl/server#245` · [#115](https://github.com/noetl/ai-meta/issues/115) |
 | 2026-06-19 | **Phase 2 MERGED → ai-meta pointers bumped; Phase 3 started.** Both Phase-2 PRs merged: `noetl/server#244` → server **v3.31.0** (`f5bd4a8`, merge `29a8d69`) + `noetl/noetl#667` → noetl `ecd16a2`. ai-meta pointer bump **`afdb365`**. Post-merge verified on live kind: both `prev_event_id` columns present in the running DB (`noetl.event` + `noetl.command`), server image `noetl-server:p2-chain` reflects the merged code, gate-ON baseline live (PUBLISH_ONLY + off-server drive + materializer sole-writer). #115 → board "In progress". **Phase 3 (chain-walk state builder, server-side, flagged) started** — branch `kadyapam/115-phase3-chain-walk-builder`. | `afdb365` · `noetl/server#244` · `noetl/noetl#667` · [#115](https://github.com/noetl/ai-meta/issues/115) |
 | 2026-06-19 | **Phase 2 IMPLEMENTED + kind-validated — one-level `prev_event_id` chain links.** Each `noetl.event` carries `prev_event_id` (the immediately-previous event in causal order); each `noetl.command` carries the issuing-event link. The emit chokepoint `emit_events` stamps the event link from a per-execution chain-head watermark (`ChainHeads` in `AppState`) — covering drive events + `command.issued` + worker-lifecycle events (via `handle_event`) on both the gate-off INSERT and the gate-on publish (`to_stream_json`), with the materializer persisting it (`EventEnvelope` + `project_events`). Command link = the real `step.enter`/unblocking completion (chain head before the batch), so cursor-fan-out bodies share their branch origin (§4.4). Server-only (no `orchestrate-core` change — the chokepoint subsumes the "core carries prev" design since off-server-driven results re-enter the same emit path). **Chain-correctness proven** gate-ON across 6 executions (linear 13/13, loop 62/62, fan-out 25/25 with a real shared branch origin, sub-playbook 46/46, + Phase-1 `output_select` 31/31 & `storage_tiers` 55/55 bounded): every exec has 1 root, 0 dangling/0 duplicate event prev, 1 head, pointer-walk == full sequence (no gaps, no `noetl.event` scan), real-step command dangling=0. Gate sole-writer green (`kind_validate_orchestrate_gate.sh` PASS, lag 0); 573 lib tests + clippy green. PROD untouched; no gate default changed. PRs open, awaiting merge → pointer bump. | `noetl/server#244` · `noetl/noetl#667` · [#115](https://github.com/noetl/ai-meta/issues/115) |
 | 2026-06-19 | **Phase 1 SHIPPED — references-in-state consume side.** Worker `resolve_context_references` made **selective** (resolve a `noetl://` ref only when this command's tool input binds the step's bulk — a path the bounded `extracted` summary can't satisfy; predicate / scalar / `_ref` access reads off the summary, unconsumed refs stay references). Server `hydrate_result_references` surfaces `_ref`/`_store`/`_uri` on the kept summary (so `{{ step._ref }}` lazy-load + `{{ step._ref is defined }}`/`{{ step._store }}` predicates resolve without bulk); `refs_in_state` default flipped to **true**. Validated kind gate-ON (PUBLISH_ONLY + off-server drive + materializer sole-writer): **all 9 #113 stalls COMPLETE** (max command ctx 412KB, 0 `__orchestrate__` event rows, materializer lag 0); the 3 targets bounded (output_select 1.32MB→10KB, storage_tiers 17.4MB→36KB, lease_expiry 201 spinning orch cmds→16). **Closed #113 + #114.** PROD GKE untouched (pre-#108 drive); flip is a code default. | worker#117 (v5.36.0 `0a66b41`) · server#243 (v3.30.0 `3014f6f`) · [#115](https://github.com/noetl/ai-meta/issues/115) |
@@ -524,19 +526,17 @@ extend `kind_validate_orchestrate_offserver.sh` with the bulk-consume assertion.
    `ecd16a2`; ai-meta pointer `afdb365`). Additive linkage proven walkable /
    no-gap / no-scan across 6 gate-ON executions; sole-writer + Phase-1 bounded
    sizes intact. Post-merge verified on live kind.
-3. **Phase 3 — chain-walk state builder (server-side, flagged)** — 🔶 **IN
-   PROGRESS 2026-06-19.** Replace `rebuild_state`'s `noetl.event` scan
-   (`ORCH_EVENT_COLS`, `from_events`) with a chain-walk that follows
-   `prev_event_id` head→root (each hop a `(execution_id, event_id)` PK lookup),
-   behind `NOETL_STATE_BUILD_MODE=chain_walk|event_scan` (default `event_scan`,
-   prod unchanged); event-scan kept as the fallback. The chain head comes from
-   the in-memory `ChainHeads` watermark (no DB read); a cold head / materializer
-   lag / non-genesis root falls back to event-scan (counted), so correctness is
-   never sacrificed. Reuses orchestrate-core `from_events` **unchanged** (server-
-   only; parity by construction). Assert the **no-event-scan** invariant on kind
-   (0 `SELECT … FROM noetl.event` *scans* on the drive path — walk is PK lookups
-   only) + parity (chain-walk state == event-scan state). Builds directly on the
-   Phase-2 linkage. *(A derivable prev-URN — the WAL/object-tier
+3. ~~**Phase 3 — chain-walk state builder (server-side, flagged)**~~ — ✅
+   **IMPLEMENTED + kind-validated 2026-06-19** (`noetl/server#245`, **open →
+   pointer bump**). Replaces `rebuild_state`'s `noetl.event` scan with a chain
+   walk that follows `prev_event_id` head→root (each hop a `(execution_id,
+   event_id)` PK lookup), behind `NOETL_STATE_BUILD_MODE=chain_walk|event_scan`
+   (default `event_scan`); head from the in-memory `ChainHeads` watermark,
+   conservative fallback to event-scan on cold-head / lag / non-genesis;
+   orchestrate-core `from_events` unchanged. **No-scan invariant proven** gate-ON
+   (`event_scans_total`=0 across 40 builds / 1064 PK hops / 0 fallbacks) +
+   **parity 41/41 match 0-mismatch** + structural parity (walk==scan) + all
+   topologies COMPLETE in chain_walk mode + sole-writer / lag-0 / gate rig PASS. *(A derivable prev-URN — the WAL/object-tier
    twin of `prev_event_id` — and an `OrchestrationResult`-carried prev were left
    out of Phase 2 deliberately: the chokepoint watermark already stamps every
    path, so they're only needed when the off-server builder walks the WAL — fold
