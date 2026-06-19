@@ -1,6 +1,6 @@
 # NoETL Ecosystem Dashboard
 
-**Last refreshed:** 2026-06-18 (Claude session — **#103 2d-3 sole-writer cutover MERGED → server v3.29.0** ([server#235](https://github.com/noetl/server/pull/235), ai-meta `319985d`): the `emit_event` chokepoint + `NOETL_EVENT_INGEST_PUBLISH_ONLY` gate is on `main`, default-off — under the gate all 13 producer sites PUBLISH instead of INSERT so the materializer is the sole `noetl.event` writer (proven on kind: a gate-on exec writes 0 `noetl.event` rows; gate-off byte-identical). #103 stays open (clean-cluster soak + off-server-drive×gate reconciliation + 2 cancel/finalize sites). Operator-gated — no prod default flipped.)
+**Last refreshed:** 2026-06-18 (Claude session — **#103 2d-3 gate-on sole-writer PROVEN end-to-end** ([server#236](https://github.com/noetl/server/pull/236) → v3.29.1, ai-meta `db7ceeb`): a full gate-ON execution now COMPLETES via the materializer-as-sole-writer path — server writes **0 `noetl.event` rows**, the materializer writes all of them, **drained=materialized, zero loss**, ordering+idempotency hold. Root cause was a server-side catalog_id FK under the gate (`get_catalog_id` now falls back to `noetl.command`), not the playbook. Remaining for a safe prod flip: materializer ack-after-materialize durability + off-server-drive×gate (#104). Default-off — no prod flip.)
 **Refresh cadence:** every session that lands meaningful cross-repo work (per `agents/rules/wiki-maintenance.md` Rule 0a)
 
 > **Standing direction (2026-06-04).** Per [memory entry][m-rust-only],

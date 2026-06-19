@@ -14,6 +14,16 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-18 — #103: gate-on sole-writer PROVEN end-to-end (catalog_id FK fix)
+
+**Headline.** A full gate-ON execution now runs all the way to **COMPLETED** via the materializer-as-sole-writer path, with **zero loss** — server writes 0 `noetl.event` rows, the materializer writes all 31, **drained=materialized=31**. ([server#236](https://github.com/noetl/server/pull/236) → **v3.29.1** `994da30`, ai-meta `db7ceeb`).
+
+**Root cause (found via a serial clean-cluster soak — the earlier playbook ack/routing/concurrency hypotheses were red herrings).** Under `PUBLISH_ONLY` `noetl.event` is empty, so `get_catalog_id` (noetl.event-only lookup) returned `catalog_id=0` for worker-emitted events → published rows carried `catalog_id=0` → `event_catalog_id_fkey` violation → `events/project` batch 500 → the ack-on-fetch'd events were lost. **Fix:** `get_catalog_id` falls back to `noetl.command` (synchronous under the gate).
+
+**Proof.** Gate-on: COMPLETED, 0 server writes, materializer `projected` 6→12→12→1 (no dup/FK), 31 events / 31 distinct ids, strictly ordered, 0 catalog_id=0. Gate-off: off-server orchestrate e2e PASS (no regression); 557 lib tests. Cluster restored to baseline.
+
+**Remaining before the PUBLISH_ONLY flip is operator-safe:** (1) materializer **ack-after-materialize** durability hardening (it acks on fetch → a future transient `events/project` failure could still lose events; needs deferred-ack tooling or a worker-side consume loop), (2) off-server-drive×gate reconciliation (#104 read-cache; gate-on validated with in-process drive), (3) 2 cancel/finalize sites. Default-off; no prod flip.
+
 ## 2026-06-18 — #103: 2d-3 sole-writer cutover implemented (emit_event chokepoint + PUBLISH_ONLY gate, default-off)
 
 **Update — MERGED + clean-cluster soak.** server#235 merged → **server v3.29.0** (`e2dc0ce`, ai-meta `319985d`). Clean-cluster gate-on soak **re-proved the server cutover** (a fresh gate-on exec writes 0 `noetl.event` rows; worker claims+runs, events published not inserted), but exposed a materializer-**playbook** lost-events bug (ops#192, not the server): `ack: on_success` is on the *drain* step, so the materializer acks the 6 published events off the stream *before* materializing them, and when `{{ drain_events.count }}` mis-routes to `empty` the events are acked-but-not-materialized = lost. Fix staged on ops#192 (ack-after-materialize + count-path fix + serialize the drainer); ties to #104's WAL-durability. Gate stays default-off until fixed.
