@@ -77,7 +77,7 @@ now false:
 4. The `PUBLISH_ONLY=true` flip itself, behind the live lag alerts, one revert
    away.
 
-**Pointers.** ai-meta → ops `OPS_SHA_TBD` (GMP monitoring applied + staged
+**Pointers.** ai-meta `e5b6d6c` → ops `9edd9c4` (PR [#197](https://github.com/noetl/ops/pull/197) — GMP monitoring applied + staged
 manifests + runbook prod section). Tracks [#103](https://github.com/noetl/ai-meta/issues/103);
 refs [#49](https://github.com/noetl/ai-meta/issues/49) (cutover already done),
 [#107](https://github.com/noetl/ai-meta/issues/107) step 1,
