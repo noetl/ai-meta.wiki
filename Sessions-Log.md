@@ -14,6 +14,79 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-19 — 🚀 #103: GKE pre-flip prep — prod images pushed, GMP monitoring LIVE, parallel stack staged (NO traffic flip, NO PUBLISH_ONLY)
+
+**Headline.** Staged, non-traffic-affecting prep for the prod CQRS
+`PUBLISH_ONLY` flip on `gke_noetl-demo-19700101_us-central1_noetl-cluster`. The
+post-#108/#103 images (server **v3.29.3**, worker **v5.35.0**) are built + pushed
+to the prod Artifact Registry; the **materializer-lag monitoring is applied and
+verified live** (as GMP, not VictoriaMetrics — see below); the roll-forward
+manifests are staged in a PR but **not applied**. **No production default
+changed** — no traffic flip, no `PUBLISH_ONLY=true`, no secret created.
+
+**Live prod reconciliation (read-only, the brief was stale on three counts).**
+The prep brief inherited the #49 cutover-era view (Python serving, secrets
+missing, VM stack on prod). Verified against the live cluster, all three are
+now false:
+1. **Prod already runs the full Rust stack** — the #49 Python→Rust cutover is
+   done. `noetl` Service selector = `app=noetl-server-rust`; no Python
+   deployment exists. Live images are the **pre-#103** generation
+   (`server-rust:batch-dispatch-v1`, `noetl-worker-rust:cursor-100`).
+2. **Both flip secrets already exist** (created when the Rust cutover landed):
+   `NOETL_ENCRYPTION_KEY` on `noetl-secret`, `noetl-internal-api-token`. The
+   "create the secrets" operator step is **done**.
+3. **Prod monitoring is Google Managed Prometheus (GMP)**, not VictoriaMetrics
+   (namespaces `gke-gmp-system`/`gmp-public`; no VM operator). The kind
+   VMRule/VMServiceScrape cannot apply here — they were **translated to
+   GMP-native** objects.
+
+**What shipped (all in ops, PR staged under kadyapam):**
+- **Prod AR images** (non-traffic-affecting push): `server-rust:v3.29.3`
+  (`@sha256:6d2de321cd0938182c85cfaa500ac922e31f128d046e6306816f0983b40e6d1e`) + `noetl-worker-rust:v5.35.0`
+  (`@sha256:9912b032473b20893a1f06c1ae0c13f9a0120c3a73ee6c616407622c990eac94`), linux/amd64 (Cloud Build, matches the GKE node
+  pool). Built from the pinned submodule checkouts (server `b6e5d31`, worker
+  `b910341`).
+- **GMP monitoring — APPLIED + VERIFIED LIVE** (`ci/manifests/noetl/gmp/`):
+  `podmonitoring-noetl.yaml` (GMP `PodMonitoring` for the worker pools + the
+  server `/metrics` — GMP does **not** honor `prometheus.io/scrape`
+  annotations, and the noetl namespace had **no** PodMonitoring before, so noetl
+  app metrics were not being scraped at all) + `rules-materializer-lag.yaml`
+  (GMP `Rules`, identical PromQL/thresholds to the kind VMRule). Proven via the
+  Managed Prometheus query API: `up{namespace="noetl"}` = 4 series all `1`
+  (server + 2 worker-rust + system-pool), `noetl_worker_nats_consumer_pending`
+  + `noetl_events_ingested_total` flowing. The materializer-specific series
+  appear once the v5.35.0 worker rolls.
+- **Staged (NOT applied) roll-forward manifests** —
+  `server-rust-deployment-prod.yaml` → v3.29.3 (explicit
+  `NOETL_EVENT_INGEST_PUBLISH_ONLY=false`), `worker-system-pool-deployment-prod.yaml`
+  → v5.35.0 (`NOETL_MATERIALIZER_ENABLED=false`). These roll **live** workloads,
+  so they are operator-gated.
+- **Runbooks** — `noetl-cqrs-publish-only-flip.md` gained a "Production (GKE) —
+  environment specifics" section (GMP not VM, secrets exist, image-roll
+  prerequisite, the exact 5-step operator sequence) + a GMP managedAlertmanager
+  pager-wiring section with a templated receiver stub; the #49 cutover runbook
+  got an "ALREADY EXECUTED — historical record" banner.
+
+**Operator-gated (surfaced, NOT done — conservative prod bias):**
+1. Roll the live system pool → v5.35.0 (low blast radius), then the live server
+   → v3.29.3 (zero-downtime rolling update of the traffic-serving deployment).
+2. Enable the materializer as a shadow (`NOETL_MATERIALIZER_ENABLED=true`,
+   server gate still off) — the green-baseline check.
+3. Wire the GMP managedAlertmanager pager (needs the receiver endpoint this prep
+   does not hold — templated stub in the runbook).
+4. The `PUBLISH_ONLY=true` flip itself, behind the live lag alerts, one revert
+   away.
+
+**Pointers.** ai-meta → ops `OPS_SHA_TBD` (GMP monitoring applied + staged
+manifests + runbook prod section). Tracks [#103](https://github.com/noetl/ai-meta/issues/103);
+refs [#49](https://github.com/noetl/ai-meta/issues/49) (cutover already done),
+[#107](https://github.com/noetl/ai-meta/issues/107) step 1,
+[#111](https://github.com/noetl/ai-meta/issues/111). Prod state restored to
+as-found except the three non-traffic artifacts (AR images, GMP monitoring,
+staged PR).
+
+---
+
 ## 2026-06-19 — 🛡️ #103: materializer-lag GUARDRAIL shipped — the pre-flip observability gate (worker v5.35.0 + ops VMRule/dashboard/runbook)
 
 **Headline.** The server was already FLIP-READY for `NOETL_EVENT_INGEST_PUBLISH_ONLY`; the one remaining operator gate was **observability of materializer lag** so the staged flip is safe and one revert away. That guardrail is now shipped end-to-end and kind-proven (induce → fire → recover → clear). `PUBLISH_ONLY` stays default-off; no prod default changed.
