@@ -14,6 +14,22 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-19 — 🐞 #114: offload oversized `command.issued` context (server v3.29.5); refs_in_state consume side (#101) is the remaining off-server-drive cutover blocker
+
+**Headline.** Fixed [#114](https://github.com/noetl/ai-meta/issues/114) — under the publish-only gate the off-server orchestrate drive (`refs_in_state=false`) embeds the full resolved upstream context into the next step's command, so its `command.issued` event reached ~1.32MB and exceeded NATS `max_payload` (1MB) → publish never acked → `step.enter` persisted, command never issued, wedge. The fix offloads an over-budget command context to the result store with a `noetl://` ref marker so the published event stays small.
+
+**What landed.**
+- **noetl/server#242** (squash `e44de49`, released **v3.29.5** `385d21f`): when a `command.issued` context's serialised `{tool_config, args, render_context}` exceeds `NOETL_COMMAND_CONTEXT_MAX_BYTES` (default **512KB**, half the NATS ceiling), `persist_engine_command(s)` offload it to `noetl.result_store` and write a tiny `{ "__context_ref__": "noetl://…" }` marker on the event + command row; `get_command`/`claim_command` resolve it before the worker sees the command (same result-store pattern as the #113 read-side fix). New metrics `noetl_orchestrate_drive_total{stage="context_offloaded"|"context_ref_resolved"}`. `apply_event` reads only `command.issued` meta (never context) → rebuild/replay, sole-writer, idempotency, ordering unaffected. Within-budget commands unchanged (one `to_vec` length check).
+- **noetl/e2e#64** (`9919392`): new fixture `test_oversize_command_context.yaml` (~900KB next-command context, no `_ref` lazy-load so it completes) + rig phase 8 in `kind_validate_orchestrate_offserver.sh` asserting COMPLETED + offload/resolve metrics + `MAX(command.issued ctx) < max_payload` + 0 `__orchestrate__` event rows.
+
+**Validation (kind gate-ON: PUBLISH_ONLY=true + PLUGIN_DRIVE=true + materializer sole-writer).** Off-server rig **PASS**: fan-out (#108) + #113 large-context + the new #114 fixture all COMPLETED; the #114 fixture offloaded (event **585B**) + resolved; **0** `__orchestrate__` rows in `noetl.event`; materializer pending=0 (drained==projected). Every `command.issued` event < 1MB across all fixtures (max 165KB on http_*; offloaded ones → 135–635B markers); zero resolve-failure WARNs, zero ack-timeouts. **6 of #113's 9 large-context fixtures now COMPLETE** (`http_to_postgres_direct/simple/bulk_python`, `test_large_result_extraction`, `test_pipeline_heavy_payload`, `save_edge_cases`).
+
+**The refs_in_state decision (the prompt's "choose and justify").** Chose ref-on-oversize (this offload) over flipping `refs_in_state=true` (candidate #1). A kind experiment under the gate settled it: `refs_in_state=true` keeps state small (no inline bloat — `kind_playbook_lease_expiry` COMPLETES, drive-state 29KB vs ~1MB loop) **but breaks the bulk-consuming fixtures** (`test_storage_tiers` fails at `load_kv_data`, `test_output_select` at `lazy_load_full_data`) because the worker render-time ref-resolution (the consume side) is **not implemented** — exactly the `AppConfig::refs_in_state` caveat. So flipping the default is unsafe today; the offload is orthogonal and stays useful regardless.
+
+**Remaining (distinct, → #101).** The other 3 of #113's 9 progress **past** the oversized-event wedge but hit DEEPER `refs_in_state=false` off-server-drive issues: `__orchestrate__` drive-state bloat (the drive command's `WorkflowState` reached **17.4MB** for `test_storage_tiers`; ~1MB + a non-convergent loop for `kind_playbook_lease_expiry`) and the `_ref`/bulk-resolve lazy-load gap (`test_output_select`). All are the refs_in_state consume side (**#101**) — keep over-budget results as refs in state + resolve at worker render time. So #113 stays open, and the off-server-drive prod cutover (#107/#111) is partially unblocked (oversized-event class removed) but still gated on #101.
+
+**Pointers.** ai-meta → server `385d21f` (v3.29.5) + e2e `9919392`. Issues #114/#113/#111/#101 updated; board #114 → In progress. No prod default flipped; prod runs the pre-#108 in-server drive (`batch-dispatch-v1`), unaffected.
+
 ## 2026-06-19 — 🐞 #113: off-server drive — recover offloaded drive result + stop drive on cancel (server v3.29.4); #114 opened for a distinct oversized-command stall
 
 **Headline.** Fixed the noetl/ai-meta#113 off-server-drive
