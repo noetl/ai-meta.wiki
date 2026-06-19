@@ -14,6 +14,16 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-19 — ✅ #115 Phase 3 MERGED (chain-walk state builder, server v3.32.0) → ai-meta pointer bumped; Phase 4 (off-server state builder) started
+
+**Part A — Phase 3 close-out.** [server#245](https://github.com/noetl/server/pull/245) self-merged (no auto-mode classifier block — same as #244) as merge commit `28c45b3`; release CI tagged **v3.32.0** (`8338417`). ai-meta `repos/server` pointer bumped `8338417` on `main`; chain-walk builder code confirmed in play (`rebuild_state_chain_walk` + `StateBuildMode::ChainWalk` present at the bumped SHA).
+
+The merged builder (RFC #115 Phase 3): behind `NOETL_STATE_BUILD_MODE=chain_walk` (default `event_scan`, prod unchanged) the orchestrator drive reconstructs `WorkflowState` by following the one-level `prev_event_id` chain from the in-memory `ChainHeads` head back to the genesis `playbook_started`, each hop a `(execution_id, event_id)` PK point-lookup (`fetch_chain_node`) — never a `WHERE execution_id` scan of `noetl.event`. Collected events sort by `event_id` and feed the SAME `WorkflowState::from_events` (orchestrate-core unchanged → parity by construction). Conservative fallback to event-scan on cold-head / materializer-lag (node not yet present) / non-genesis tail / empty. `NOETL_STATE_BUILD_PARITY_CHECK` shadow-builds both ways inside one `REPEATABLE READ` snapshot and asserts structural equality (canonicalised — set-backed arrays sorted, non-deterministic `created_at`-derived wall-clock keys excluded). Metrics: `noetl_state_build_total{mode,outcome}`, `noetl_state_build_event_scans_total` (no-scan proof), `noetl_state_build_chain_hops`, `noetl_state_build_parity_total{result}`. Gate-ON kind-validated (prior session): parity 41/41 MATCH 0-mismatch, `event_scans_total`=0 across 40 drive builds / 1064 PK hops / 0 fallbacks, all 5 topologies COMPLETE, sole-writer + lag-0 + gate rig PASS, 577 lib tests + clippy green.
+
+**Part B — Phase 4 (off-server state builder) started this session.** Moving the chain-walk state construction OFF the server onto the system worker pool: a `system/state_builder` component that walks the `prev_event_id` chain head→root from the WAL / NATS stream (not by scanning the materialized `noetl.event`), builds the `WorkflowState`, and caches it on the pool side keyed by the immutable chain head; on the next drive trigger it advances only the new tail (incremental, not a full re-walk) and serves the built state to the drive. Behind a flag (server chain-walk + event-scan remain fallbacks); default the existing safe behaviour. Correctness paramount — off-server-built state must equal server chain-walk / event-scan builds (parity). PROD GKE untouched; no gate default changed. (See the #115 Phase 4 entry below for the in-flight detail.)
+
+---
+
 ## 2026-06-19 — ✅ #115 Phase 2 MERGED → ai-meta pointers bumped + Phase 3 (chain-walk state builder) started
 
 **Part A — Phase 2 post-merge close-out.** Both Phase-2 PRs merged; ai-meta submodule pointers bumped on `main`:
