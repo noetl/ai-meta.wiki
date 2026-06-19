@@ -14,6 +14,20 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-19 — ✅ #115 Phase 2 MERGED → ai-meta pointers bumped + Phase 3 (chain-walk state builder) started
+
+**Part A — Phase 2 post-merge close-out.** Both Phase-2 PRs merged; ai-meta submodule pointers bumped on `main`:
+
+- **[server#244](https://github.com/noetl/server/pull/244) → v3.31.0 (`f5bd4a8`, merge `29a8d69`)** — `prev_event_id` chain links.
+- **[noetl#667](https://github.com/noetl/noetl/pull/667) → `ecd16a2`** — canonical `schema_ddl.sql` chain columns + `idx_event_prev_event_id`.
+- **ai-meta pointer bump `afdb365`.**
+
+**Post-merge verification (live kind, gate-ON baseline).** Both `prev_event_id` columns present in the running DB (`noetl.event` + `noetl.command`, information_schema check); server image in use `localhost/noetl-server:p2-chain` reflects the merged code; gate-ON baseline live (`NOETL_EVENT_INGEST_PUBLISH_ONLY=true` + `NOETL_ORCHESTRATE_PLUGIN_DRIVE=true` + system-pool `NOETL_MATERIALIZER_ENABLED=true`). PROD GKE untouched; no gate default changed. #115 → board "In progress".
+
+**Part B — Phase 3 started (chain-walk state builder, server-side, flagged).** A `WorkflowState` builder that follows `prev_event_id` head→root (each hop a `(execution_id, event_id)` PK lookup) instead of scanning `noetl.event`, behind `NOETL_STATE_BUILD_MODE=chain_walk|event_scan` (default `event_scan`, prod unchanged); event-scan kept as the fallback. Reuses the Phase-1 refs + Phase-2 chain + orchestrate-core `from_events` unchanged (parity by construction). Branch `kadyapam/115-phase3-chain-walk-builder` on noetl/server. *(Implementation + parity/no-scan validation logged in the follow-up entry.)*
+
+---
+
 ## 2026-06-19 — ✅ #115 Phase 2 implemented + kind-validated: one-level `prev_event_id` event chain (server#244 + noetl#667 open, awaiting merge)
 
 **What landed.** Phase 2 of [RFC #115](https://github.com/noetl/ai-meta/wiki/Umbrella-Decoupled-Context-Event-Chain) §4 — the **one-level event chain**. `noetl.event` gains `prev_event_id` (the immediately-previous event in causal order) and `noetl.command` gains the issuing-event link, so per-execution events form a walkable singly-linked list followable pointer-by-pointer **without scanning `noetl.event`**. Pure population — no reader consumes the link yet (that's Phase 3). No behavior change; no prod gate change.

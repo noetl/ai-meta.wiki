@@ -4,10 +4,13 @@
 **Status:** **Phase 1 shipped 2026-06-19** (references-in-state consume side —
 worker selective render-time ref-resolution + server `_ref`/`_store` surfacing +
 `refs_in_state` default true; server v3.30.0 + worker v5.36.0). Closed #113 +
-#114 (all 9 stalled fixtures green gate-ON). **Phase 2 implemented +
-kind-validated 2026-06-19** (one-level `prev_event_id` chain links;
-`noetl/server#244` + `noetl/noetl#667` **open, awaiting merge → pointer bump**).
-Phases 3–6 design-ratified, not yet started. Original RFC proposed 2026-06-19.
+#114 (all 9 stalled fixtures green gate-ON). **Phase 2 MERGED 2026-06-19**
+(one-level `prev_event_id` chain links; `noetl/server#244` → server **v3.31.0**
+`f5bd4a8` + `noetl/noetl#667` → noetl `ecd16a2`; ai-meta pointer **`afdb365`**;
+post-merge verified on live kind). **Phase 3 IN PROGRESS 2026-06-19** — the
+chain-walk state builder (server-side, flagged `NOETL_STATE_BUILD_MODE`, default
+`event_scan`). Phases 4–6 design-ratified, not yet started. Original RFC proposed
+2026-06-19.
 **Primary repo:** `noetl/server` (orchestrate-core + drive) — cross-repo:
 `noetl/worker`, `noetl/tools`, `noetl/ops`.
 **Reframes:** [noetl/ai-meta#101](https://github.com/noetl/ai-meta/issues/101)
@@ -506,6 +509,7 @@ extend `kind_validate_orchestrate_offserver.sh` with the bulk-consume assertion.
 
 | Date | What | Pointers |
 | :-- | :-- | :-- |
+| 2026-06-19 | **Phase 2 MERGED → ai-meta pointers bumped; Phase 3 started.** Both Phase-2 PRs merged: `noetl/server#244` → server **v3.31.0** (`f5bd4a8`, merge `29a8d69`) + `noetl/noetl#667` → noetl `ecd16a2`. ai-meta pointer bump **`afdb365`**. Post-merge verified on live kind: both `prev_event_id` columns present in the running DB (`noetl.event` + `noetl.command`), server image `noetl-server:p2-chain` reflects the merged code, gate-ON baseline live (PUBLISH_ONLY + off-server drive + materializer sole-writer). #115 → board "In progress". **Phase 3 (chain-walk state builder, server-side, flagged) started** — branch `kadyapam/115-phase3-chain-walk-builder`. | `afdb365` · `noetl/server#244` · `noetl/noetl#667` · [#115](https://github.com/noetl/ai-meta/issues/115) |
 | 2026-06-19 | **Phase 2 IMPLEMENTED + kind-validated — one-level `prev_event_id` chain links.** Each `noetl.event` carries `prev_event_id` (the immediately-previous event in causal order); each `noetl.command` carries the issuing-event link. The emit chokepoint `emit_events` stamps the event link from a per-execution chain-head watermark (`ChainHeads` in `AppState`) — covering drive events + `command.issued` + worker-lifecycle events (via `handle_event`) on both the gate-off INSERT and the gate-on publish (`to_stream_json`), with the materializer persisting it (`EventEnvelope` + `project_events`). Command link = the real `step.enter`/unblocking completion (chain head before the batch), so cursor-fan-out bodies share their branch origin (§4.4). Server-only (no `orchestrate-core` change — the chokepoint subsumes the "core carries prev" design since off-server-driven results re-enter the same emit path). **Chain-correctness proven** gate-ON across 6 executions (linear 13/13, loop 62/62, fan-out 25/25 with a real shared branch origin, sub-playbook 46/46, + Phase-1 `output_select` 31/31 & `storage_tiers` 55/55 bounded): every exec has 1 root, 0 dangling/0 duplicate event prev, 1 head, pointer-walk == full sequence (no gaps, no `noetl.event` scan), real-step command dangling=0. Gate sole-writer green (`kind_validate_orchestrate_gate.sh` PASS, lag 0); 573 lib tests + clippy green. PROD untouched; no gate default changed. PRs open, awaiting merge → pointer bump. | `noetl/server#244` · `noetl/noetl#667` · [#115](https://github.com/noetl/ai-meta/issues/115) |
 | 2026-06-19 | **Phase 1 SHIPPED — references-in-state consume side.** Worker `resolve_context_references` made **selective** (resolve a `noetl://` ref only when this command's tool input binds the step's bulk — a path the bounded `extracted` summary can't satisfy; predicate / scalar / `_ref` access reads off the summary, unconsumed refs stay references). Server `hydrate_result_references` surfaces `_ref`/`_store`/`_uri` on the kept summary (so `{{ step._ref }}` lazy-load + `{{ step._ref is defined }}`/`{{ step._store }}` predicates resolve without bulk); `refs_in_state` default flipped to **true**. Validated kind gate-ON (PUBLISH_ONLY + off-server drive + materializer sole-writer): **all 9 #113 stalls COMPLETE** (max command ctx 412KB, 0 `__orchestrate__` event rows, materializer lag 0); the 3 targets bounded (output_select 1.32MB→10KB, storage_tiers 17.4MB→36KB, lease_expiry 201 spinning orch cmds→16). **Closed #113 + #114.** PROD GKE untouched (pre-#108 drive); flip is a code default. | worker#117 (v5.36.0 `0a66b41`) · server#243 (v3.30.0 `3014f6f`) · [#115](https://github.com/noetl/ai-meta/issues/115) |
 | 2026-06-19 | **RFC proposed + filed.** Six-tenet reframe of the off-server-drive / event-sourcing model: reference-only `noetl.*` schema, one-level event chain (no `noetl.event` scan), off-server system-pool state builder + cache, atomic-working-item context. Reframes #101 (its consume side becomes Phase 1); subsumes #104's storage tier; state-construction design for #107 steps 2–4; unblocks #111; builds on #103's write path; #114 stays a safety cap. 6-phase plan; Phase 1 = the #101 consume side (immediate unblock for the 3 stuck #114 fixtures + the prod cutover). | [#115](https://github.com/noetl/ai-meta/issues/115) · this page |
@@ -515,16 +519,24 @@ extend `kind_validate_orchestrate_offserver.sh` with the bulk-consume assertion.
 1. ~~**Phase 1 (#101 consume side)**~~ — ✅ **DONE** (worker#117 v5.36.0 +
    server#243 v3.30.0). Closed #113 + #114; off-server cutover unblocked on the
    size axis.
-2. ~~**Phase 2 — prev-event chain links**~~ — ✅ **IMPLEMENTED + kind-validated
-   2026-06-19** (`noetl/server#244` + `noetl/noetl#667`, **awaiting merge →
-   pointer bump**). Additive linkage proven walkable / no-gap / no-scan across
-   6 gate-ON executions; sole-writer + Phase-1 bounded sizes intact.
-3. **Phase 3 — chain-walk state builder (server-side, flagged)** — replace
-   `rebuild_state`'s `noetl.event` scan (`ORCH_EVENT_COLS`, `from_events`) with
-   a chain-walk that follows `prev_event_id` head→root, behind a flag with the
-   event-scan kept as the `=false` fallback. Assert the **no-event-scan**
-   invariant on kind (0 `SELECT … FROM noetl.event` on the drive path). Builds
-   directly on the Phase-2 linkage. *(A derivable prev-URN — the WAL/object-tier
+2. ~~**Phase 2 — prev-event chain links**~~ — ✅ **MERGED 2026-06-19**
+   (`noetl/server#244` → server v3.31.0 `f5bd4a8` + `noetl/noetl#667` → noetl
+   `ecd16a2`; ai-meta pointer `afdb365`). Additive linkage proven walkable /
+   no-gap / no-scan across 6 gate-ON executions; sole-writer + Phase-1 bounded
+   sizes intact. Post-merge verified on live kind.
+3. **Phase 3 — chain-walk state builder (server-side, flagged)** — 🔶 **IN
+   PROGRESS 2026-06-19.** Replace `rebuild_state`'s `noetl.event` scan
+   (`ORCH_EVENT_COLS`, `from_events`) with a chain-walk that follows
+   `prev_event_id` head→root (each hop a `(execution_id, event_id)` PK lookup),
+   behind `NOETL_STATE_BUILD_MODE=chain_walk|event_scan` (default `event_scan`,
+   prod unchanged); event-scan kept as the fallback. The chain head comes from
+   the in-memory `ChainHeads` watermark (no DB read); a cold head / materializer
+   lag / non-genesis root falls back to event-scan (counted), so correctness is
+   never sacrificed. Reuses orchestrate-core `from_events` **unchanged** (server-
+   only; parity by construction). Assert the **no-event-scan** invariant on kind
+   (0 `SELECT … FROM noetl.event` *scans* on the drive path — walk is PK lookups
+   only) + parity (chain-walk state == event-scan state). Builds directly on the
+   Phase-2 linkage. *(A derivable prev-URN — the WAL/object-tier
    twin of `prev_event_id` — and an `OrchestrationResult`-carried prev were left
    out of Phase 2 deliberately: the chokepoint watermark already stamps every
    path, so they're only needed when the off-server builder walks the WAL — fold
