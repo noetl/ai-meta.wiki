@@ -14,6 +14,26 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-19 — 📐 RFC #115: Decouple result data from context — reference-only schema + one-level event chain + worker-side state builder
+
+**Headline.** Filed a design RFC (no feature code) directed by the platform owner that reframes the off-server-drive / event-sourcing model. The off-server-drive cutover (#107/#111) has been blocked by a series of payload-size symptoms (#113 oversized drive result, #114 oversized `command.issued`); the RFC names the **root cause** they all share — orchestrator context grows **unbounded** because every step passes the *entire* accumulated context to the next — and specifies the architecture that removes the growth.
+
+**The six tenets (the spec).**
+1. **Root cause = unbounded context growth.** `WorkflowState::build_context` (`orchestrate-core/src/state.rs`) folds the workload + **every** completed step's full result + the durable `ctx` overlay; `orchestrator.rs` (~L1339) clones that whole context per arc; `commands.rs build_command` hands the full map to every command. Evidence: 17.4MB `__orchestrate__` drive-state (`storage_tiers`), 1,324,800B next-command context (`output_select`), 5.4MB `command.issued` events (CQRS 2d). #114 caps the symptom, not the cause.
+2. **Decouple result DATA from CONTEXT** — the `noetl.*` schema holds **references only**; data lives in the result/object store addressed by the `noetl://` URN (`result_store.rs` physical ref + worker `stamp_logical_uri` derivable logical URN). Rows carry `{ref, extracted}` (the bounded navigable predicate block, `build_extracted`/`summarise_value`, ≤4KB).
+3. **No scan of `noetl.event` at any time** in the state/drive read path — beyond #103's sole-*writer*, this removes the event-table *reads* (`rebuild_state`'s `SELECT … FROM noetl.event`; `from_events` full replay).
+4. **One-level event chain** — each event carries `prev_event_id`, each command points to the event that issued it; state is followed pointer-by-pointer, not by a table scan or full replay. Fan-out kept as frame-indexed branch links off the claim node.
+5. **Worker-side state builder + cache** — a `system/state_builder` WASM playbook (system pool, #105 capability ring) walks the chain, resolves the needed refs, and caches the assembled state keyed by the immutable chain head (no `COUNT(*)` consistency check; cache is a pure function of an immutable prefix; cold-rebuild by re-walking from the WAL ack offset).
+6. **Atomic-working-item context** — a tool worker receives only its minimal item slice (refs for bulk, its `extracted` predicates, its fan-out coordinate), not the whole playbook/steps/loops; the builder owns the topology. Depends on Explicit Input Binding (#77).
+
+**How it reframes the program.** **Reframes #101** — its "resolve refs into a rebuilt `WorkflowState`" is inverted to "never put data in state, never scan events"; #101's remaining consume side (worker selective render-time ref-resolution) becomes **Phase 1** (the immediate unblock for the 3 stuck #114 fixtures + the prod cutover), and the incremental `OrchStateCache` is superseded by the chain cache. **Subsumes the storage tier of #104** (URN derivation, NATS-as-WAL, Feather). **State-construction design for #107 steps 2–4**; **unblocks #111** (removes the server-side state rebuild + event scan it flagged). **Builds on #103's write path** — the sole-writer gate is unaffected and the kind gate state was NOT changed; #103's *read* side (2c projection-snapshot read + freshness gate) is superseded. **#114 stays a safety cap.**
+
+**Phased plan.** P1 schema-holds-refs-only (= #101 consume side; worker/server/tools) → P2 prev-event chain links (server/orchestrate-core) → P3 chain-walk state builder server-side, flagged (server/orchestrate-core) → P4 off-server `system/state_builder` + cache (server/worker/tools/ops) → P5 atomic-item context contract (orchestrate-core/worker/server, needs #77) → P6 retire the event read path (server/ops).
+
+**Filed.** Issue [#115](https://github.com/noetl/ai-meta/issues/115) (`ai-task`, `repo:server`, `enhancement`) + roadmap board 3 (Todo) + full RFC on the wiki ([Umbrella: Decoupled Context + Event Chain](Umbrella-Decoupled-Context-Event-Chain)); cross-linked from #101/#107/#111 and the Orchestrator-Scaling umbrella. No code, no pointer bumps to submodules; prod GKE / the unmerged CQRS branch / the kind gate state untouched.
+
+---
+
 ## 2026-06-19 — 🐞 #114: offload oversized `command.issued` context (server v3.29.5); refs_in_state consume side (#101) is the remaining off-server-drive cutover blocker
 
 **Headline.** Fixed [#114](https://github.com/noetl/ai-meta/issues/114) — under the publish-only gate the off-server orchestrate drive (`refs_in_state=false`) embeds the full resolved upstream context into the next step's command, so its `command.issued` event reached ~1.32MB and exceeded NATS `max_payload` (1MB) → publish never acked → `step.enter` persisted, command never issued, wedge. The fix offloads an over-budget command context to the result store with a `noetl://` ref marker so the published event stays small.

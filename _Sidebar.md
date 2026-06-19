@@ -9,7 +9,8 @@
 
 - **[Secrets Wallet](Umbrella-Secrets-Wallet)** ([#61](https://github.com/noetl/ai-meta/issues/61)) — SECURITY (design)
 - **[Rust Server Port](Umbrella-Rust-Server-Port)** ([#49](https://github.com/noetl/ai-meta/issues/49)) — PRIMARY
-- [Orchestrator Scaling](Umbrella-Orchestrator-Scaling) ([#101](https://github.com/noetl/ai-meta/issues/101)) — server#197 + worker#89, in progress
+- **[Decoupled Context + Event Chain](Umbrella-Decoupled-Context-Event-Chain)** ([#115](https://github.com/noetl/ai-meta/issues/115)) — RFC (design), reframes #101
+- [Orchestrator Scaling](Umbrella-Orchestrator-Scaling) ([#101](https://github.com/noetl/ai-meta/issues/101)) — reframed by #115; consume side = #115 Phase 1
 - [Event WAL + Derivable Storage](Umbrella-Event-WAL-Storage) ([#104](https://github.com/noetl/ai-meta/issues/104)) — Round 01 (locator) PR open
 - [WASM Plug-in Compilation](Umbrella-WASM-Plugin-Compilation) ([#105](https://github.com/noetl/ai-meta/issues/105)) — system-pool plug-in hot-reload (ADR Phase 4)
 - **[System Pool Design](Umbrella-System-Pool-Design)** ([#46](https://github.com/noetl/ai-meta/issues/46)) — PRIMARY

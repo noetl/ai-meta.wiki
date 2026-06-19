@@ -7,6 +7,20 @@ stage 2 (references-in-state + frame pruning) + the GKE-tier benchmark still ahe
 
 > **See also:** [Design note — CQRS event log + batched projection](#design-note--cqrs-event-log--batched-projection) (the write-path scaling direction).
 
+> **⤴ Reframed 2026-06-19 by [#115](https://github.com/noetl/ai-meta/issues/115)
+> — [RFC: Decoupled Context + Event Chain](Umbrella-Decoupled-Context-Event-Chain).**
+> #115 names the root cause this umbrella's incremental-state + results-by-reference
+> work bounded but did not remove: orchestrator context grows **unbounded** because
+> every step passes the entire accumulated context to the next (17.4MB drive-state /
+> 1.32MB command observed). It **inverts** #101's "resolve over-budget refs back into
+> a rebuilt `WorkflowState`" to "never put data in state, never scan `noetl.event` to
+> build state": the schema carries references only, state is reconstructed by walking
+> a one-level event chain (no event-table scan), and the walk-and-cache moves
+> off-server onto a system-pool `system/state_builder`. **#101's remaining consume
+> side (worker selective render-time ref-resolution) becomes #115 Phase 1** — the
+> immediate unblock for the 3 stuck #114 fixtures + the off-server-drive prod cutover.
+> The incremental `OrchStateCache` here is superseded by #115's immutable-chain cache.
+
 ## Update 2026-06-15 — block b landed (server v3.9.0)
 
 [noetl/server#197](https://github.com/noetl/server/pull/197) → v3.9.0 (`1760c19`):

@@ -1,0 +1,535 @@
+# Umbrella / RFC: Decoupled Context + One-Level Event Chain (#115)
+
+**Issue:** [noetl/ai-meta#115](https://github.com/noetl/ai-meta/issues/115)
+**Status:** Design / RFC — proposed 2026-06-19, under owner review.
+**Primary repo:** `noetl/server` (orchestrate-core + drive) — cross-repo:
+`noetl/worker`, `noetl/tools`, `noetl/ops`.
+**Reframes:** [noetl/ai-meta#101](https://github.com/noetl/ai-meta/issues/101)
+· **Subsumes storage tier of:** [noetl/ai-meta#104](https://github.com/noetl/ai-meta/issues/104)
+· **State-construction design for:** [noetl/ai-meta#107](https://github.com/noetl/ai-meta/issues/107)
+steps 2–4 · **Unblocks:** [noetl/ai-meta#111](https://github.com/noetl/ai-meta/issues/111)
+· **Builds on write path of:** [noetl/ai-meta#103](https://github.com/noetl/ai-meta/issues/103)
+· **#114 stays as a safety cap.**
+
+> This is a design deliverable. No feature code ships from this page. The
+> phased plan at the bottom is the implementation contract; each phase is its
+> own PR set with its own kind validation.
+
+---
+
+## 0. One-paragraph statement
+
+Today an orchestrator step receives the **entire accumulated execution context**
+— every prior step's full result, every loop variable, the whole workload — and
+the drive rebuilds that context by **scanning and replaying the whole
+`noetl.event` log**. Both grow with the execution: O(n) context per step, O(n²)
+work over a run, a 17.4 MB drive-state and a 1.32 MB command observed on real
+fixtures. This RFC removes the growth at the source. **Result data is decoupled
+from context**: the `noetl.*` schema carries **references only**, never bulk
+payloads. State is reconstructed not by scanning the event table but by walking a
+**one-level event chain** (each event points to its predecessor), pointer by
+pointer, resolving only the references a step actually needs. The walk-and-build
+runs **off the server on a system worker pool** that caches the assembled state.
+Each worker that runs a tool receives only its **atomic working-item context** —
+not the playbook, not the other steps. The invariant that ties it together:
+**nothing in the state/drive read path ever scans `noetl.event`.**
+
+---
+
+## 1. Problem statement — unbounded context growth
+
+### 1.1 The growth, in code
+
+The accumulated context is assembled and then **cloned forward at every arc**:
+
+- `repos/server/orchestrate-core/src/state.rs` — `WorkflowState::build_context`
+  (~L953–1060) folds, in order: the workload (top-level + `workload` namespace),
+  **every completed step's full result** (both `steps.<name>` envelope and the
+  flattened user-data), then the durable `ctx` loop-variable overlay. The result
+  is a `HashMap` whose size is the **sum of all step outputs so far**.
+- `repos/server/orchestrate-core/src/state.rs` — `WorkflowState` (~L263–315)
+  holds `steps: HashMap<String, StepInfo>`, and each `StepInfo.result`
+  (~L107–208) is the **full result envelope**. Nothing caps it.
+- `repos/server/orchestrate-core/src/orchestrator.rs` — at ~L1339
+  `let mut step_context = context.clone();` clones the **whole** accumulated
+  context per transition arc, renders the arc's `set:` against it, and hands it on.
+- `repos/server/orchestrate-core/src/commands.rs` — `build_command` (~L88–142)
+  takes `context: &HashMap<…>` — the **entire** map — so every emitted command's
+  `render_context` carries all upstream results.
+
+### 1.2 The replay, in code
+
+The drive reconstructs `WorkflowState` from the event table:
+
+- `repos/server/src/handlers/events.rs` — `rebuild_state` (~L1829) runs
+  `SELECT … FROM noetl.event WHERE execution_id = $1 ORDER BY event_id ASC`
+  (`ORCH_EVENT_COLS`, ~L1705) — a **full scan** of the execution's events on the
+  no-snapshot path; even with a `projection_snapshot` it scans the **delta**
+  (`event_id > $2 OR created_at > $3`).
+- `repos/server/orchestrate-core/src/state.rs` — `from_events` (~L367–417)
+  **requires all events** and applies them in a single forward pass:
+  `for event in events { state.apply_event(event); }`. There is no incremental
+  entry point in the core itself; #101's `OrchStateCache` works around this by
+  caching the built state and re-applying only newer events.
+
+### 1.3 The evidence
+
+| Symptom | Measure | Source |
+| :-- | :-- | :-- |
+| `__orchestrate__` drive-state bloat | **17.4 MB** (`test_storage_tiers`) | #114 / [Umbrella-Orchestrator-Scaling](Umbrella-Orchestrator-Scaling) |
+| Next-command context over NATS `max_payload` | **1,324,800 B** (`test_output_select`; `ctx[start]` 1,059,444 + `ctx[steps]` 265,134) | #114 root cause |
+| `command.issued` events seen during CQRS 2d | **5.4 MB** (cursor fan-out rendered context) | server#206 note |
+| Runaway replay pre-#101 | **20,844 events**, work-queue stuck at `pending=5` | #101 |
+
+### 1.4 Why the existing fixes don't reach it
+
+- **#101** made the rebuild *incremental* (cache + apply-delta) and resolved
+  over-budget refs *back into* the state (`hydrate_result_references`,
+  `src/handlers/events.rs:1582`). It bounded the *replay cost* but kept **data in
+  the state** — the context a step receives is still the sum of upstream results.
+- **#114** offloads a `command.issued` context over
+  `NOETL_COMMAND_CONTEXT_MAX_BYTES` (512 KB) to `noetl.result_store` with a
+  `{__context_ref__}` marker (`src/handlers/execute.rs` `maybe_offload_command_context`).
+  It caps the *event payload* but the worker still receives and renders the full
+  context after resolution — the growth is intact, just relocated.
+- **`refs_in_state=true`** (`src/config/app.rs:53`) keeps `{reference, extracted}`
+  on events instead of resolving inline — the *publish* side of the answer. But
+  the **consume side is unimplemented**: the worker's `resolve_context_references`
+  (`repos/worker/src/executor/command.rs` ~L1411) resolves refs back to full data
+  at render time unconditionally, so turning the flag on bloats the worker render
+  instead, and bulk-consuming fixtures (`storage_tiers`, `output_select`) break.
+  That gap is exactly **Phase 1** below.
+
+**Conclusion:** the cause is architectural — *data travels inside context, and
+state is built by scanning the log*. Bounding payloads is necessary plumbing but
+cannot stop the growth. This RFC changes the data model and the read path.
+
+---
+
+## 2. Design tenets (the spec)
+
+1. **Root cause = unbounded context growth.** Each step passes the entire
+   accumulated context to the next. Capping oversized payloads (#114) is a safety
+   net, not the fix.
+2. **Decouple result DATA from CONTEXT.** No result/payload data lives in the
+   `noetl.*` schema — the schema holds **references (pointers) only**. Data lives
+   in the result/object store, addressed by reference.
+3. **No scan of `noetl.event` at ANY time** in the state/drive read path. True
+   write/read segregation — beyond #103's sole-*writer*, this removes the
+   event-table *reads* from the drive entirely.
+4. **One-level event chaining.** A command refers to its immediately-previous
+   event; each event refers to its previous event by reference. State is followed
+   **pointer-by-pointer, one level at a time** — not a full-table scan, not a full
+   replay.
+5. **Worker-side state construction + cache.** A dedicated **system** worker-pool
+   playbook walks the reference chain, builds the context, and caches it. State
+   assembly leaves the server.
+6. **Atomic-working-item context only.** A worker running a tool/step receives
+   only the minimal, self-contained item context it needs — not the whole
+   playbook with its steps, loops, and tool list. Large data passed by reference.
+
+---
+
+## 3. The reference / pointer data model (tenets 2)
+
+### 3.1 Where data lives, where pointers live
+
+| Lives in | Holds |
+| :-- | :-- |
+| **Object store** (`noetl.result_store` today → Feather/Parquet/JSON tier per #104) | the **payload bytes** — tabular as Arrow IPC (`noetl_tools::arrow_codec::try_encode_tabular_json`, media `application/vnd.apache.arrow.stream`), non-tabular as JSON/Parquet |
+| **`noetl.event` row** | event identity + chain link + a **reference** to its result + a bounded **`extracted`** predicate block. **No bulk `result`/`context` JSON.** |
+| **`noetl.command` row** | command identity + chain link + a **reference** to its render-context + the tool kind + the bounded item slice. **No full `render_context`.** |
+| **System-pool cache** | the assembled `WorkflowState` / item context, keyed by chain position (§5) |
+
+This is the strict form of the #101 follow-up ("`event.result` and
+`command.context` carry references **only**, never inline data") and the #104
+"results addressed by derivable URN" model, applied to **all** `noetl.*` rows.
+
+### 3.2 How a result is addressed
+
+Two URN forms already exist and are kept:
+
+- **Physical store ref** — `noetl://execution/<eid>/result/<name>/<id>`
+  (`repos/server/src/services/result_store.rs:202`). Minted on write; resolved by
+  `ResultStoreService::resolve` (parse → `queries::get_by_ref`).
+- **Logical locator URN (derivable)** — `noetl://<tenant>/<project>/results/<eid>/<step>/<frame>/<row>/<attempt>`
+  (worker `stamp_logical_uri`, `repos/worker/src/executor/command.rs` ~L1320;
+  `noetl_tools::locator::ResultCoordinates`). Because it is **derivable from the
+  execution coordinates**, a consumer can address a result *without the producer
+  carrying the string* — the #104 derivability property. `attempt` fixed at `1`
+  so retries overwrite the same key (idempotent-overwrite).
+
+A reference in a row is the small triple
+`{ ref: <urn>, extracted: <bounded predicate block>, ipc?: <hint> }`. The
+`extracted` block (`build_extracted`/`summarise_value`, worker ~L1446, bounded to
+`MAX_EXTRACTED_BYTES = 4096`) is **navigable** — it preserves object keys and the
+first array element so `when:` / `set:` / cursor-fan-out predicates like
+`{{ output.data.rows[0].facility_mapping_id }}` evaluate **without resolving the
+payload**. This is the mechanism that lets the drive make routing decisions
+against references, never bulk.
+
+### 3.3 What changes vs today
+
+- The over-budget path (worker stages to the store + emits `{data:{_ref}}` +
+  `reference`, ~L1135) becomes the **only** path for any non-predicate data, not
+  just over-budget data. Small scalars used directly in predicates can stay inline
+  (they *are* the `extracted` block); bulk never does.
+- `hydrate_result_references` (server) stops splicing payloads back into events on
+  the read path. Its `keep_refs=true` branch (which already keeps the reference +
+  surfaces `extracted` as `context.data`) becomes the default and only behavior.
+- The worker's `resolve_context_references` becomes **lazy + selective** (Phase 1):
+  resolve a `noetl://` ref **only** when the tool's actual input binding consumes
+  the bulk (not for predicate-only access), and resolve **only** the refs that
+  step needs — closing the consume-side gap.
+
+---
+
+## 4. The one-level event chain (tenet 4)
+
+### 4.1 Shape
+
+Each event is a node carrying a pointer to its **immediately-previous** event;
+each command carries a pointer to the event that authorized it. The chain is an
+append-only, immutable singly-linked list along the control spine, with
+frame-indexed side-links for fan-out (§4.4).
+
+```
+genesis ◄── e1 ◄── e2 ◄── e3 ◄── … ◄── e_head
+                                          ▲
+                                  command (prev = e_head)
+```
+
+Concretely, each `noetl.event` gains a **`prev_event_id`** (and, in the WAL/object
+tier, a derivable **prev-URN**) naming the predecessor in the execution's causal
+order. Each `noetl.command` gains **`prev_event_id`** = the event whose
+application issued it (the `step.enter` / unblocking completion). These are
+**additive** columns; populating them is Phase 2.
+
+### 4.2 What each event node carries
+
+- `event_id`, `execution_id`, `event_type`, `node_name`, `status`
+- `prev_event_id` — the chain link (tenet 4)
+- `result_ref` — a reference (§3.2), never bulk
+- `extracted` — the bounded predicate block (§3.2)
+- `meta` — small routing (pool segment, W3C trace) — already kept tiny per #103
+
+A node is **self-describing**: from it you can read the step's status and
+predicate fields, follow `prev_event_id` one level back, and resolve `result_ref`
+on demand. Nothing about a node requires reading any *other* node by query.
+
+### 4.3 Walking the chain (no scan)
+
+To build the context for the next atomic item, the builder starts at the chain
+head named by the command's `prev_event_id` and walks **backward one level at a
+time**, collecting node summaries until it has covered the upstream steps the
+target item binds (§6). It resolves a `result_ref` **only** when the binding
+consumes the bulk. The walk is bounded by the chain depth it must cover —
+typically the few upstream steps an item references, **not** the whole execution.
+
+Crucially the walk follows **pointers in the WAL / object tier**, not
+`SELECT … WHERE execution_id`. The chain *is* the index. This is what makes
+tenet 3 (no `noetl.event` scan) achievable: the head pointer comes in on the
+command; every subsequent node is reached by following a link, not by querying a
+table keyed on `execution_id`.
+
+### 4.4 Fan-out / loops / joins
+
+Linear chains don't directly express N-way cursor fan-out. The design keeps the
+control spine linear and adds **frame-indexed branch links**:
+
+- The cursor *claim* event is a spine node; each *body* command is stamped with
+  its `{phase:"body", frame, row}` coordinate (already done — worker
+  `stamp_logical_uri` reads `__cursor_frame`/`__cursor_row`; core `CursorFrame`
+  at `state.rs:210` tracks `claim_completed`, `body_issued`, `body_completed`,
+  `claim_ref`).
+- A body event's `prev_event_id` points to its **claim** event (its fan-out
+  origin), not to a sibling body. Bodies are independent leaves off the claim
+  node — they never need to see each other.
+- A **join/aggregation** step references the claim node and resolves the per-frame
+  body results by their derivable logical URNs (`…/<step>/<frame>/<row>/1`) — a
+  bounded set named by coordinate, not a scan. `StepInfo.cursor_frames`
+  (`BTreeMap<i64, CursorFrame>`) already holds the per-frame progress to enumerate
+  them.
+
+This preserves the existing cursor semantics while keeping every individual node
+reachable by pointer.
+
+---
+
+## 5. Worker-side state construction + cache (tenet 5)
+
+### 5.1 The system-pool state builder
+
+Today `rebuild_state` + `evaluate_state` run **in the server** (or, post-#108, the
+drive runs off-server but the server still rebuilds `WorkflowState` from events
+and resolves cursor refs to bound the input — the gap #111 names). This RFC moves
+**state construction** off-server too:
+
+- A new **`system/state_builder`** playbook (WASM, on the system worker pool,
+  behind the #105 capability ring) takes a command's chain head + the target
+  step's declared input bindings, **walks the chain** (§4.3), resolves the needed
+  references, and assembles the `WorkflowState` / atomic-item context.
+- It runs as an ordinary system playbook — dispatched off NATS, releasing its slot
+  when done — honoring `execution-model.md` (workers = atomic compute blocks) and
+  `data-access-boundary.md` (it reaches `noetl.*` only via server-API/internal
+  endpoints + the object store, never direct DB).
+- New capability-ring host functions it needs: `event_get_by_ref(urn)` (one chain
+  node), `result_resolve(urn)` (object-store payload), `state_cache_get/put`.
+  These extend the deny-by-default syscall surface in #105.
+
+The orchestrate-core (`from_events`/`evaluate_state`) is already
+referentially-transparent and wasm-compiled (`repos/server/plugins/orchestrate`,
+`run`/`run_state` ABI) — the builder reuses the same core, fed by a chain walk
+instead of an event vector.
+
+### 5.2 The cache and its consistency model
+
+- **Key:** `(execution_id, chain-head event_id)` — i.e. the immutable chain
+  prefix the state summarizes. Because the chain is **append-only and immutable**,
+  a cached node/state for a given head is valid **forever** — there is no stale
+  read. Advancing = extend from the cached head by walking only the **new tail**
+  (the mechanical analogue of #101's `last_event_id` incremental advance, but the
+  watermark is a **chain pointer**, not a Postgres `COUNT(*)`).
+- **No consistency `COUNT(*)`.** #101's `OrchStateCache` runs an O(events)
+  `COUNT(*)` to detect a late straggler before trusting the cache
+  (`ExecOrchState.applied_count`, `last_count_check`). The chain removes the need:
+  continuity is verified by **pointer linkage** (does the new tail's
+  `prev_event_id` reach the cached head?), not by counting rows.
+- **Invalidation:** none in the staleness sense — only **eviction** for memory
+  (terminal execution, or LRU on the pool). A cold miss rebuilds deterministically
+  by re-walking from any durable chain head (§7.3).
+- **Composition with the sole-writer gate (#103):** the materializer stays the
+  sole **writer** of `noetl.event` (audit/query materialization). The builder's
+  cache is built from the **WAL chain**, not from the materialized table — so
+  there is **no read-your-writes lag** against Postgres and the #103 freshness
+  gate (2c) is **not needed on this path**. The materializer and the builder read
+  the same WAL; they don't serialize against each other.
+
+### 5.3 Why this is the right home
+
+State assembly is compute over an immutable log → a pure function → ideal for the
+ephemeral, horizontally-scaled system pool. Moving it off the server is the
+remaining half of program step 2 (#107): #108 moved the *drive* off-server; this
+moves the *state construction the drive depends on* off-server, which is the
+prerequisite for steps 3–4 (Postgres demotion) — the server no longer rebuilds
+state, so it no longer needs the event table for the hot path.
+
+---
+
+## 6. Atomic-working-item context contract (tenet 6)
+
+### 6.1 What a tool worker receives
+
+Today a command's `render_context` carries the whole accumulated context and the
+worker rebuilds `ctx`/`workload` shims over all of it
+(`repos/worker/src/executor/command.rs` ~L311–342). Under this contract a
+tool-running worker receives only:
+
+- the **tool kind** + the step's **render template** (the step definition, not the
+  playbook),
+- the **resolved minimal inputs** for *this* item — by reference where large,
+- the bounded **`extracted`** predicate block for any reference it routes on,
+- its **fan-out coordinate** (`__cursor_frame`/`__cursor_row`) when applicable.
+
+It does **not** receive the other steps' results, the loop definition, the full
+workload, or the tool list. It is a true atomic compute block: *run tool T on
+input I (ref R); write result to URN U; emit a boundary event.*
+
+### 6.2 How loops/fan-out work when the worker can't see the playbook
+
+The **state builder owns the topology**, the worker owns one item:
+
+- The builder computes each body item's slice from the claim rows and issues a
+  body command carrying that item's coordinate + the row reference for **just that
+  slice**. The worker resolves its one slice, runs the tool, writes its result to
+  the derivable URN, emits its boundary event. It never enumerates the loop.
+- Aggregation/joins are a separate step the builder schedules once the frame's
+  bodies are complete (it tracks `cursor_frames`), resolving the per-frame results
+  by coordinate URN.
+
+### 6.3 Dependency: explicit input binding
+
+For the builder to hand a step exactly the upstream results it needs (and to
+**bound the chain walk**), each step must **declare what it consumes**. This is
+the existing [Umbrella: Explicit Input Binding](Umbrella-Explicit-Input-Binding)
+work — it becomes a **prerequisite** for Phase 5. Where a step uses an undeclared
+implicit `{{ steps.X.y }}`, the builder must conservatively walk further (or the
+linter rejects it). Tightening implicit access is called out as a risk (§8).
+
+---
+
+## 7. The "never scan `noetl.event`" invariant + correctness
+
+### 7.1 How reads are served without a scan
+
+| Read need | Served by |
+| :-- | :-- |
+| Hot-path state for the next drive step | system-pool **state cache** (§5.2) |
+| Cache miss / cold rebuild | **chain walk** from a durable head (§4.3) over WAL + object store |
+| Result payload | **object store** by URN (§3.2) |
+| Predicate eval (`when:`/`set:`/fan-out) | the inline **`extracted`** block — no resolve |
+| Audit / external query / replay-for-humans | the **materialized `noetl.event`** table (written by the materializer, #103) — read by *operators/tools*, **never** by the drive |
+
+`noetl.event` keeps existing as the audit/query projection; the invariant is
+scoped: **the state/drive read path issues zero `SELECT`s against it.** The
+concrete deletions are `rebuild_state`'s `ORCH_EVENT_COLS` query and the
+`projection_snapshot` read-model dependency on the hot path (Phase 6).
+
+### 7.2 Ordering & idempotency
+
+- **Ordering:** the chain's `prev_event_id` links define a total order along the
+  spine and a deterministic partial order for fan-out (claim → bodies → join).
+  Per-node sequence is intrinsic to the link, so ordering needs no global sort.
+- **Idempotency:** commands remain at-least-once; apply is keyed by chain position
+  / `event_id`. Result writes are **idempotent-overwrite** via the
+  `attempt`-fixed logical URN (§3.2), so a re-run lands on the same key. The
+  builder's cache put is keyed by the immutable head, so concurrent builders
+  converge.
+
+### 7.3 Crash recovery
+
+Rebuild the state cache by **re-walking from the last durable chain head** — the
+WAL ack offset (#104) is the resume point. No truth lives in the worker; a crashed
+builder or tool worker loses only in-flight compute, re-derivable from the chain +
+object store. This is the #104 "resume from last acked offset, replay the
+local-only tail" model applied to state construction.
+
+### 7.4 Cache-vs-chain consistency & replay
+
+- The cache is a **pure function of an immutable chain prefix** → a cached entry
+  can never disagree with the chain; it can only be *behind* (missing tail), which
+  the pointer-continuity check detects and the tail-walk repairs.
+- **Replay** walks the chain from genesis → deterministic state at any point —
+  same guarantee as today's `from_events`, but by link-following instead of table
+  scan. Human/audit replay can still use the materialized table.
+
+---
+
+## 8. Open questions & risks (red-team)
+
+1. **DAG vs linked-list for complex joins.** The frame-indexed branch model (§4.4)
+   covers cursor fan-out. A step that joins **multiple distinct upstream steps**
+   (not loop frames) needs either multiple `prev` links or resolution-by-name
+   against the declared bindings. Decide: a `prev_event_ids` set on join nodes vs.
+   binding-driven multi-walk. *(Leaning binding-driven: §6.3 already names the
+   upstream steps.)*
+2. **Implicit context access.** Steps that read `{{ steps.X.y }}` without an
+   explicit binding break the "hand exactly what's needed" contract and force a
+   conservative full walk. Requires the explicit-input-binding lint to graduate
+   from advisory to enforced before Phase 5 — a migration cost across existing
+   playbooks.
+3. **Does #103's read side get superseded?** Yes — 2c (orchestrator reads
+   `projection_snapshot`) and the freshness gate are **not needed** once the drive
+   reads the chain. The **write** side (publish-only + materializer sole writer)
+   **stays**. The already-shipped sole-writer gate (`NOETL_EVENT_INGEST_PUBLISH_ONLY`,
+   flip-ready, kind-proven) is **unaffected** — this RFC layers a new *read* path;
+   it does not touch the gate's write semantics or default. **We do not change the
+   kind gate state.**
+4. **Does #104 get superseded or subsumed?** Subsumed as the **storage substrate**
+   (URN derivation, NATS-as-WAL, Feather tier, side-effect barrier). #104's open
+   questions (attempt semantics in the URN, local tail bound, non-tabular format,
+   side-effecting-tool attribute) become this umbrella's data-tier questions.
+5. **Cache memory on the system pool.** Even bounded `extracted` blocks (4 KB ×
+   steps) accumulate; cursor fan-out with many frames needs an eviction policy
+   (LRU + terminal eviction). The win is huge (4 KB/step vs the 17.4 MB observed)
+   but not zero — size it.
+6. **Walk depth on deep chains.** A step binding a *very* early upstream result
+   forces a long walk. Mitigations: the cache short-circuits most walks; the
+   builder can persist periodic **chain checkpoints** (a chain node summarizing
+   state-so-far by reference) so a walk stops at the nearest checkpoint — the
+   chain-native analogue of `projection_snapshot`, but reference-only and built by
+   the system pool, not the server.
+7. **Two URN namespaces.** Physical `…/result/<name>/<id>` and logical
+   `…/results/<eid>/<step>/<frame>/<row>/<attempt>` coexist today. The
+   reference-only model should converge on the **logical (derivable)** one as the
+   addressing key; sequencing that migration is a sub-question.
+8. **Predicate completeness.** If a routing predicate needs a field the bounded
+   `extracted` block truncated (`_truncated: true`), the drive can't decide
+   without a resolve. Need either a guaranteed-fields declaration per step or a
+   fallback single-resolve path — quantify how often real playbooks hit it.
+
+---
+
+## 9. Phased implementation plan
+
+Each phase is independently shippable, reversible, and kind-validated. Phase 1 is
+the immediate unblock (it *is* #101's consume side) and can ship before the rest
+is ratified.
+
+| Phase | What ships | Repos | Unblocks / depends |
+| :-- | :-- | :-- | :-- |
+| **1 — schema-holds-refs-only** | Events/commands carry `{reference, extracted}` only (no inline bulk); worker resolves refs **lazily + selectively** at render time (close the `resolve_context_references` consume-side gap); `hydrate_result_references` stops splicing payloads on the read path; flip `refs_in_state` default once the consume side holds. | `worker`, `server`, `tools` | Unblocks the 3 stuck #114 fixtures (`output_select`, `storage_tiers`, `lease_expiry`) **and** the off-server-drive prod cutover (#107/#111). This is #101 reframed. |
+| **2 — prev-event chain links** | Add `prev_event_id` (+ derivable prev-URN) to `noetl.event` + `noetl.command`; populate on emit (`apply_orchestration_result` / `persist_engine_commands_batch`); core `OrchestrationResult` carries prev. Additive, backward-compatible. | `server`, `orchestrate-core` | Foundation for §4; no behavior change. |
+| **3 — chain-walk state builder (server-side, flagged)** | New chain-walk builder behind a flag replaces `rebuild_state`'s `noetl.event` scan; event-scan kept as the `=false` fallback. Validate the **no-event-scan** invariant on kind (assert 0 `SELECT … FROM noetl.event` on the drive path). | `server`, `orchestrate-core` | Proves tenet 3/4 in-process before moving off-server. |
+| **4 — off-server state builder + cache** | `system/state_builder` WASM playbook on the system pool; capability-ring host fns (`event_get_by_ref`, `result_resolve`, `state_cache_*`); pool-side cache keyed by chain head; cold-rebuild path. | `server` (host fns + dispatch), `worker` (cache + pool), `tools` (playbook), `ops` (system-pool wiring) | Realizes tenet 5; completes the off-server half of #107 step 2; prerequisite for step 4 (Postgres demotion). |
+| **5 — atomic-item context contract** | Builder hands each worker only the minimal item slice (refs for bulk); worker stops receiving the full `WorkflowState`/playbook. **Requires** explicit-input-binding enforced. | `orchestrate-core`, `worker`, `server` | Realizes tenet 6; depends on [Explicit Input Binding](Umbrella-Explicit-Input-Binding). |
+| **6 — retire the event read path** | Drop `projection_snapshot` from the hot path + the #103 read-side (2c) freshness gate; `noetl.event` becomes audit-only. End-to-end never-scan validation. | `server`, `ops` | Closes the invariant; folds into #107 step 4 (Postgres demotion). |
+
+### 9.1 Phase 1 in detail (the part to start)
+
+**Goal:** the worker resolves `noetl://` references **only** for the inputs a step
+actually consumes as bulk, and **only** those refs — so over-budget upstream
+results stay as references in state and a step's `render_context` never carries
+foreign bulk. This is precisely the "consume side" that the #114 kind experiment
+proved missing (turning `refs_in_state=true` fixed the state bloat but broke
+`storage_tiers`/`output_select` because the worker render couldn't resolve refs
+selectively).
+
+**Touch points:**
+- `repos/worker/src/executor/command.rs` — make `resolve_context_references`
+  (~L1411) **selective**: resolve a step's ref only when the rendered template /
+  declared input binds its bulk (not for `extracted`-only predicate access), and
+  resolve only the named refs — not every `steps.*` entry.
+- `repos/server/src/handlers/events.rs` — `hydrate_result_references` (~L1582):
+  default to the `keep_refs=true` behavior on the drive read path (surface
+  `extracted` as `context.data`, keep the reference); stop the inline splice.
+- `repos/server/src/config/app.rs:53` — once validated, flip `refs_in_state`
+  default to true (the on-ramp; reversible).
+- `repos/tools` — ensure the result-store ref + `extracted` round-trip is the
+  shared contract both sides read.
+
+**Acceptance:** the 3 fixtures (`test_output_select`, `test_storage_tiers`,
+`kind_playbook_lease_expiry`) reach `playbook.completed` under
+`NOETL_ORCHESTRATE_PLUGIN_DRIVE=true` on kind gate-ON with **no** `command.issued`
+/ drive-state over budget and **no** per-step foreign bulk in `render_context`;
+extend `kind_validate_orchestrate_offserver.sh` with the bulk-consume assertion.
+
+---
+
+## 10. Recent activity
+
+| Date | What | Pointers |
+| :-- | :-- | :-- |
+| 2026-06-19 | **RFC proposed + filed.** Six-tenet reframe of the off-server-drive / event-sourcing model: reference-only `noetl.*` schema, one-level event chain (no `noetl.event` scan), off-server system-pool state builder + cache, atomic-working-item context. Reframes #101 (its consume side becomes Phase 1); subsumes #104's storage tier; state-construction design for #107 steps 2–4; unblocks #111; builds on #103's write path; #114 stays a safety cap. 6-phase plan; Phase 1 = the #101 consume side (immediate unblock for the 3 stuck #114 fixtures + the prod cutover). | [#115](https://github.com/noetl/ai-meta/issues/115) · this page |
+
+## 11. Next concrete steps
+
+1. **Owner review of this RFC** — ratify the data model (§3), the chain shape
+   (§4.4 DAG question), and the explicit-input-binding dependency (§6.3) before
+   any code.
+2. **Phase 1 (#101 consume side)** — scope the worker selective-resolve PR + the
+   server read-path default; it ships independently and unblocks the 3 fixtures +
+   the off-server cutover regardless of the rest of the RFC.
+3. Resolve the red-team questions §8.1 (join DAG) and §8.8 (predicate
+   completeness) — both gate Phase 5.
+
+## 12. Related
+
+- [Umbrella: Orchestrator Scaling (#101)](Umbrella-Orchestrator-Scaling) — the
+  incremental-state + results-by-reference work this reframes; its "follow-up"
+  becomes Phase 1.
+- [Umbrella: Event WAL Storage (#104)](Umbrella-Event-WAL-Storage) — the storage
+  substrate (URN derivation, NATS-as-WAL, Feather tier).
+- [Umbrella: System Pool Design](Umbrella-System-Pool-Design) /
+  [Umbrella: WASM Plugin Compilation](Umbrella-WASM-Plugin-Compilation) — the
+  host for the off-server state builder + its capability ring.
+- [Umbrella: Explicit Input Binding](Umbrella-Explicit-Input-Binding) —
+  prerequisite for the atomic-item contract (Phase 5).
+- [`agents/rules/execution-model.md`](https://github.com/noetl/ai-meta/blob/main/agents/rules/execution-model.md)
+  — "workers = atomic compute blocks" / "shared cache is the state vehicle" is
+  what tenets 5–6 finally honor end-to-end.
+- [`agents/rules/data-access-boundary.md`](https://github.com/noetl/ai-meta/blob/main/agents/rules/data-access-boundary.md)
+  — the system-pool builder reaches `noetl.*` only via server-API/internal
+  endpoints.
+- Program doc: [`docs/architecture/noetl_server_dissolution_and_global_grid.md`](https://github.com/noetl/docs/blob/main/docs/architecture/noetl_server_dissolution_and_global_grid.md)
+  — this RFC is the state-construction kernel design for steps 2–4.
