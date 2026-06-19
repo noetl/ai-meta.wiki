@@ -14,6 +14,44 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-19 — 🎯 #103: server CQRS cutover COMPLETE — FLIP-READY (cancel/finalize through the chokepoint, server v3.29.3)
+
+**Headline:** the third and final `PUBLISH_ONLY` flip blocker is closed. The
+two `ExecutionService` terminal writers — `POST /api/executions/{id}/cancel`
+(`playbook_cancelled`) and `POST /api/executions/{id}/finalize`
+(`playbook_completed`/`playbook_failed`) — now route their `noetl.event` writes
+through the `emit_event` chokepoint, so they honour
+`NOETL_EVENT_INGEST_PUBLISH_ONLY` like the other 13 producer sites instead of
+INSERTing synchronously under the gate. **The server is now a complete
+non-writer of the event log when `PUBLISH_ONLY` is on.**
+
+**What shipped (default-off):**
+- **[server#240](https://github.com/noetl/server/pull/240) → v3.29.3 (`b6e5d31`)** — `ExecutionService` carries the full `AppState` (cheap, all-`Arc`; no cycle — `AppState` doesn't reference the service). `cancel`/`finalize` build an `EventRow` and call `emit_event`. New `resolve_catalog_id` falls back `noetl.event` → `noetl.command` (mirrors #236) because `noetl.event` is empty under the gate for a fresh exec. `require_state` guards the pool-less test shim so there's exactly one event write path. 558 lib tests + clippy green.
+- **[e2e#62](https://github.com/noetl/e2e/pull/62) (`dee459f`)** — dual-mode rig `kind_validate_cancel_finalize_gate.sh` (auto-detects the gate; sibling of the #61 orchestrate-gate rig).
+
+**Kind proof — both modes:**
+- **gate-OFF:** cancel → CANCELLED, finalize → FAILED; both INSERT synchronously (`published_delta=+0`), byte-identical columns (`node_id`=`node_name`='playbook', finalize `error` preserved); `rows==distinct`, 0 `catalog_id=0`; natural completion still COMPLETED (25==25) — no regression.
+- **gate-ON** (`PUBLISH_ONLY=true`, materializer = system pool sole writer): server `noetl_event_ingest_published_total{playbook_cancelled}=1`, `{playbook_failed}=1` — **PUBLISHED, not inserted**; materializer cycles `drained→projected→acked duplicates=0`; both terminal events materialized with byte-identical columns + correct `catalog_id` (command fallback held); both executions reach the correct terminal state; `rows==distinct`, 0 `catalog_id=0`, no loss/dup.
+
+**No remaining synchronous server `noetl.event` writers under the gate.** The only
+`INSERT INTO noetl.event` left server-side are the chokepoint's own gate-off
+INSERT and the two materializer sinks (`events_project` + `project_events`,
+which ARE the sole writer under the gate). `claim_command` / `handle_batch_events`
+in-tx INSERTs are `should_publish`-gated. `EventService` / `db::queries::event`
+is dead code (never instantiated).
+
+**Flip-readiness (for the operator).** All three flip blockers are now closed —
+(1) ack-after-materialize durability, (2) off-server-drive × gate reconciliation
+(#104), (3) cancel/finalize. **Flipping `NOETL_EVENT_INGEST_PUBLISH_ONLY` on
+(materializer sole writer) is a staged operator decision**, behind a
+materializer-lag metric/alert, one revert away. **No production default changed.**
+
+Pointers: ai-meta `repos/server` → `b6e5d31` (v3.29.3), `repos/e2e` → `dee459f`.
+Cluster restored to baseline (server/system-pool → oc-pool, gate off, materializer
+off, stream purged). Closes [server#239](https://github.com/noetl/server/issues/239).
+
+---
+
 ## 2026-06-19 — #104: off-server-drive × gate reconciliation PROVEN (server v3.29.2 cold-cache rebuild + committed gate e2e rig)
 
 **Headline:** the last real blocker before the `PUBLISH_ONLY` sole-writer
