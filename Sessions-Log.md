@@ -14,6 +14,31 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-20 — ✅ #115 Phase 4 REMAINDER SHIPPED + gate-ON validated — the off-server drive edge is now STATELESS (server v3.35.0 + worker v5.39.0 + e2e)
+
+**Headline.** Removed the server's residual chain-walk bookkeeping on the
+drive path. Under `NOETL_STATE_BUILDER=offserver` the server now performs
+**ZERO state rebuild + ZERO `noetl.event` reads** on the drive path — it
+just routes commands + persists events through the sole-writer gate. This
+completes **#107 step 2** server-side.
+
+**What landed.**
+- **noetl-server v3.35.0** ([server#248](https://github.com/noetl/server/pull/248), `6e30fc3`) — a per-execution `ExecDescriptor` (in `state.rs`): catalog_id + routing_meta seeded at `playbook_started` (execute-time), plus a `terminal` flag stamped at the `emit_events` chokepoint when a terminal event (cancel/finalize/playbook completed|failed) is written. `trigger_orchestrator_inner` gains a stateless branch (`dispatch_offserver_stateless_drive`): with a warm descriptor it routes `system/orchestrate` WITHOUT building `WorkflowState` — catalog_id+routing from the descriptor, `expected_head` from the in-memory `ChainHeads`, `trigger_event_id` passed (worker resolves the trigger type off its WAL), no server-built `state` (`__stateless__`). `apply_worker_orchestration` sources catalog_id+routing from the descriptor (skips the cold-rebuild) + evicts on a terminal worker-built `result.state`. Cold descriptor (server restart) falls through to the server-built path, which re-seeds → chain_walk + event_scan stay the fallbacks.
+- **noetl-worker v5.39.0** ([worker#120](https://github.com/noetl/worker/pull/120), `8e1f651`) — `ExecutionChain::event_type_of` + `build_offserver_input(trigger_event_id)` resolve `trigger_event_type` off the pool WAL index when the server omits it. `resolve_offserver_orchestrate_input` returns `OffserverDispatch{Wasm|Noop}`: under the stateless edge an incomplete WAL after the bounded retry is a benign `{__offserver_retry__:true}` no-op that the server's reconcile poller re-drives — never a partial state, never a wedge.
+- **e2e** ([e2e#66](https://github.com/noetl/e2e/pull/66), `f4bb342`) — `kind_validate_state_builder_offserver.sh` now asserts the zero-rebuild invariant (section C2): server `noetl_state_build_total` Δ0 + `dispatched_offserver_stateless`/`applied_stateless` advance.
+
+**Validation (gate-ON kind — PUBLISH_ONLY + off-server drive + materializer sole-writer).**
+- Stateless-edge proof: server `noetl_state_build_total` Δ**0** (zero rebuild — neither event_scan nor chain_walk), `event_scans` Δ**0**, `dispatched_offserver_stateless` **+3**, `applied_stateless` **+3**.
+- Live parity: `fanout_reduce_phase6` offserver==server fingerprint `[enrich_customer:1,normalize_customer:1,reduce_customer:1,start:1]`, both COMPLETED, fan-in fires once; linear(13)/loop(62)/output_select(31) all COMPLETE off-server with `state_build_total` Δ0 across the batch.
+- WAL-build authoritative + scan-free (worker served +3, scans 0, wal_events +25, cache cold+1/incr+2); sole-writer 25==25, `__orchestrate__` event rows 0, materializer dup 0, lag-0; committed gate rig PASS.
+- 583 server + 218 worker tests + clippy green; baseline restored; **default `server`, prod GKE untouched, no runtime gate flipped**.
+
+**Remaining on #115.** Phase 5 (atomic-item context, needs #77) + Phase 6 (retire the event read path entirely; `noetl.event` audit-only).
+
+**Pointers.** ai-meta `repos/server`→`6e30fc3` (v3.35.0), `repos/worker`→`8e1f651` (v5.39.0), `repos/e2e`→`f4bb342`.
+
+---
+
 ## 2026-06-19 — ✅ #115 Phase 4 DRIVE CUTOVER SHIPPED + gate-ON parity-validated — off-server WAL build authoritative (worker v5.38.0 + server v3.34.0 + ops + e2e)
 
 **Headline.** The orchestrator drive now constructs its `WorkflowState`
