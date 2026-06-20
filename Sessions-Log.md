@@ -14,6 +14,67 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-20 — ✅ #116 program-scale step 2 SHIPPED + multi-replica gate-ON validated — execution-affinity single-owner WRITE ORDERING (server v3.39.0 + e2e)
+
+**Headline.** Step 1 (KV data coherence) made 2+ replicas resolve the same
+chain head/descriptor but was **necessary-not-sufficient**: the `command.issued`
+prev-read (`handlers::execute`) and the head CAS-advance (`emit_events`) are two
+non-atomic steps, so concurrent cross-replica emits **forked the chain** and
+executions stuck RUNNING. Execution-affinity closes it by routing **every**
+trigger for an execution (`POST /api/events`, which also fires the drive) to the
+single replica that `sharding::ShardConfig::owns(execution_id)` owns (stable
+XxHash64); a non-owner forwards a transparent reverse-proxy POST to the owner
+(one-hop loop guard, degrade-to-local on failure). On the owner the existing
+single-process drive lock + in-memory `ChainHeads` make the read→advance atomic
+with **no distributed lock**; KV coherence composes as the
+genesis-on-other-replica + handoff vehicle (the owner resolves head/descriptor
+from its LOCAL write-through cache, so `kv_remote_hit` trends to 0 by design).
+Chose forwarding over a per-drive NATS-KV lease (option ii) — one mechanism fixes
+both the chain fork AND the double-drive, reusing `src/sharding.rs` verbatim.
+
+**Landed.** `noetl-server` [server#252](https://github.com/noetl/server/pull/252)
+→ **v3.39.0** `5e00d0a`: `src/affinity.rs` (`ExecutionAffinity` router +
+`shard_index_from_hostname`); flags `NOETL_EXECUTION_AFFINITY` /
+`NOETL_PEER_URL_TEMPLATE` / `NOETL_SHARD_INDEX_FROM_HOSTNAME` (**all default off,
+prod unchanged**); `handle_event` forwards when not owned + reconcile poller
+skips non-owned; metric `noetl_execution_affinity_total{outcome}` (`forwarded_ok`
+= the write-ordering proof). `noetl/e2e`
+[e2e#71](https://github.com/noetl/e2e/pull/71) `66b6e1b`: 2-replica StatefulSet
+topology (`manifests/replica-affinity/` — distinct shard index per pod via
+hostname ordinal + headless DNS) + `deploy_replica_affinity_topology.sh` (up/down,
+flips the system-pool worker to offserver) + the rig flipped HARD
+(`forwarded_ok` proof; `kv_remote_hit` informational under affinity; workload
+auto-detects Deployment-or-StatefulSet).
+
+**Validation (multi-replica gate-ON kind).** 2-replica StatefulSet, server
+offserver+audit_only+nats_kv+**affinity**+publish_only, worker offserver:
+`NOETL_COHERENCE_DRIVE_AFFINITY=shipped` **PASS** — linear/loop/fanout COMPLETE;
+**every chain `roots=1/dangling=0/walk==total`** (no fork — exactly the chains
+that forked without affinity, incl. the validated cross-execution `prev` the
+data-layer session caught); `forwarded_ok +9` (cross-replica single-owner
+routing); `state_build_event_scans +0` + `hotpath scan +0` (never-scan across
+replicas); sole-writer `rows==distinct`, `__orchestrate__` event=0; `degraded
++0`; single-replica unchanged. 595 server tests + 7 new affinity unit tests +
+clippy green; baseline restored.
+
+**Known follow-up [#117](https://github.com/noetl/ai-meta/issues/117)** (separate,
+pre-existing): the worker's off-server `from_events` spine is ordered by
+`event_id` (`ordered.sort_unstable()`); under a chain-order≠id-order inversion
+(affinity's forwarding makes it likelier under high-concurrency fan-out) the
+fan-in reduce wedged on 1/9 execs in a 9-way concurrent run — the chain stayed
+**clean** (roots=1), only the id-order replay assumption broke. Fix = order the
+spine by the `prev_event_id` chain walk. Linear/loop already reliable.
+
+**Prod multi-replica verdict.** Write-ordering is COMPLETE (no fork) — prod can
+horizontally scale the off-server stack for linear/loop workloads reliably;
+high-concurrency FAN-OUT completion needs #117 first. All affinity flags default
+off; PROD GKE untouched.
+
+**Pointers.** server `5e00d0a` (v3.39.0) · e2e `66b6e1b` · ai-meta pointer bump ·
+[#116](https://github.com/noetl/ai-meta/issues/116) (closed) ·
+[#117](https://github.com/noetl/ai-meta/issues/117) (opened) ·
+[#115](https://github.com/noetl/ai-meta/issues/115) · [#107](https://github.com/noetl/ai-meta/issues/107).
+
 ## 2026-06-20 — ✅ #115 program-scale step 1 SHIPPED — multi-replica coherence DATA LAYER (NATS-KV-backed `ChainHeads` + `ExecDescriptor`); execution-affinity STAGED (server v3.38.0 + e2e)
 
 **Headline.** The off-server drive keys two execution-scoped facts off in-memory
