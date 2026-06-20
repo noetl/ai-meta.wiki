@@ -14,6 +14,34 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-20 — ✅ #115 program-scale step 1 SHIPPED — multi-replica coherence DATA LAYER (NATS-KV-backed `ChainHeads` + `ExecDescriptor`); execution-affinity STAGED (server v3.38.0 + e2e)
+
+**Headline.** The off-server drive keys two execution-scoped facts off in-memory
+`AppState` maps — the `ChainHeads` `prev_event_id` watermark + the
+`ExecDescriptor` (catalog_id + routing + terminal) — both single-replica-local.
+Behind **`NOETL_REPLICA_COHERENCE=nats_kv`** (default `local`, **prod
+unchanged**) both are backed by JetStream **KV buckets** (`noetl_chain_heads`,
+`noetl_exec_descriptors`) so 2+ replicas resolve the same value: the head advance
+is a **CAS** (one chain under concurrent emits), the descriptor a CAS
+read-modify-write (seed + terminal merge). The in-process maps become a
+write-through cache / degraded-mode fallback (KV down / `local` → bit-identical
+to today).
+
+**What landed.**
+- **noetl-server v3.38.0** ([server#251](https://github.com/noetl/server/pull/251), `8f39a79`): new `src/coherence.rs` (`CoherenceKv` + `KvRead` + CAS helpers; lazy buckets, same shape as the event-stream publisher); `ChainHeads`/`ExecDescriptors` methods now `async` (all call sites already async); `ExecDescriptor` serde-derived for KV storage; proof metric `noetl_replica_coherence_total{structure,op,outcome}` — load-bearing series `outcome="kv_remote_hit"` (a head/descriptor another replica seeded, resolved from KV = a server-built cold fallback avoided). `NOETL_REPLICA_COHERENCE` config enum (`local`|`nats_kv`).
+- **e2e** ([e2e#70](https://github.com/noetl/e2e/pull/70), `e222877`): `kind_validate_replica_coherence.sh` (new) + un-staled the #113/#114 offload-advance asserts behind `NOETL_RIG_EXPECT_OFFLOAD` (default false — under `refs_in_state=true` events/commands carry references, so the offload paths legitimately stay flat; the COMPLETE + no-oversized-event + zero-`__orchestrate__`-event invariants stay HARD).
+
+**Validation (kind).**
+- **Single-replica `nats_kv` = bit-for-bit parity with `local`:** `kind_validate_replica_coherence.sh` PASS — linear(13)/loop(62)/fan-out(25) ×2 all COMPLETE, chain integrity perfect (roots=1, dangling=0, head-walk==total), `state_build_event_scans` +0, hotpath `scan` +0, sole-writer intact, `__orchestrate__` event rows = 0. Default `local` likewise unaffected (588 lib tests cover it; baseline sanity exec COMPLETED).
+- **2-replica `nats_kv`:** the **coherence resolves provably happen** — `noetl_replica_coherence_total{outcome="kv_remote_hit"}` advanced for **both** `structure=chain_head` and `structure=descriptor`; no `kv_unavailable`; `link_batch` CAS `kv_ok` in the hundreds. The KV layer is doing exactly what it was built to do across replicas.
+- **Necessary but NOT sufficient (the key finding):** on 2+ replicas executions do **not** reliably COMPLETE — concurrent cross-replica emits **fork the chain**. Diagnosed precisely: the `command.issued` explicit prev is read from the chain head in `execute.rs` (`issuing_event = chain_heads.head()`), then the head is CAS-advanced in `emit_events`; across two replicas these two steps are **not atomic**, so another replica advances the head between them → a stale explicit prev + a 2-head fork (validation also observed a `command.started` whose `prev` belonged to a *different* execution). The data-coherence layer alone cannot fix this; it needs **single-owner write ordering**.
+
+**What this means for #107 / the prod cutover.** The off-server architecture is now **multi-replica-COHERENT (data)** — any replica resolves the same watermark/descriptor — but **not yet multi-replica-COMPLETE (write-ordering)**. The remaining piece is **execution-affinity** (one replica owns an execution's drive + chain write), which is **option (ii)** from the design space and the genuine **program-scale step 2**. The substrate is already present (`src/sharding.rs` `shard_for` / `ShardConfig::owns`, the stable XxHash64 keyed by `execution_id`). **Prod GKE stays single-replica** for the off-server stack until affinity lands; this PR is the data substrate affinity builds on. No prod default changed; the kind gate state was restored after validation.
+
+**Pointers.** ai-meta → server `8f39a79` (v3.38.0) + e2e `e222877`. [server#251](https://github.com/noetl/server/pull/251) · [e2e#70](https://github.com/noetl/e2e/pull/70) · [#115](https://github.com/noetl/ai-meta/issues/115) · [#107](https://github.com/noetl/ai-meta/issues/107) · [#111](https://github.com/noetl/ai-meta/issues/111).
+
+---
+
 ## 2026-06-20 — ✅ #115 Phase 5 SHIPPED + gate-ON validated — atomic-working-item context (tenet 6): the drive hands a worker only its minimal declared slice (server v3.37.0 + worker v5.40.0 + e2e)
 
 `NOETL_ATOMIC_ITEM_CONTEXT=true|false` (**default false, prod unchanged**). Realizes RFC #115 tenet 6: a tool-running worker stops receiving the whole accumulated execution context and instead gets only the minimal slice of base-context keys the step statically references.
