@@ -14,6 +14,66 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-20 — ✅ #117 SHIPPED — off-server spine ordered by prev_event_id chain + walked from the real tip (worker v5.40.1 + e2e); high-concurrency fan-out reduce wedge FIXED
+
+**Headline.** The off-server drive's `from_events` spine was built by sorting
+events by `event_id` ascending, assuming id order == causal (`prev_event_id`)
+chain order. Under high-concurrency fan-out two branch completions arrive at the
+owner reordered relative to their producer-assigned ids, so `emit_events` stamps
+a **higher-id event as the predecessor of a lower-id one**. Two failures
+followed: (1) the worker tracked the chain head as `max(event_id)`, but
+`ChainHeads.link_batch` advances the watermark to `event_ids.last()` — the
+**last-arrived** event = the real causal tip; under the inversion `max(id) != tip`,
+so a max-id walk started one branch up and **missed the inverted tip entirely**,
+`from_events` never saw that branch's `command.completed`, and the fan-in reduce
+never fired (execution wedged RUNNING, reproduced ~1/9 on the 2-replica affinity
+topology); (2) even reaching every event, the `event_id` sort replayed the
+inverted pair out of causal order.
+
+**Fix (worker-only, inside `NOETL_STATE_BUILDER=offserver` — PROD's in-server
+drive untouched).** `build_offserver_input` builds the spine from `expected_head`
+(the server's `ChainHeads` watermark = the real tip) via new
+`build_spine_to`/`advance_to`/`chain_walk_from`, reaching every event regardless
+of id monotonicity, and orders it by the `prev_event_id` chain walk (head→root,
+reversed to root→head) — `SpineOrder::Causal` (default;
+`NOETL_OFFSERVER_SPINE_ORDER=event_id` is the instant revert). The staleness
+guard is now intrinsic (`advance_to` is `Incomplete` until the tip is indexed,
+replacing the pre-#117 `max_id >= expected` check an inversion could satisfy
+without the real tip present). For any monotonic chain the new causal order is
+**byte-identical** to the old sort — single-replica + low-concurrency unchanged.
+
+**Shipped.** noetl-worker **v5.40.1** ([worker#122](https://github.com/noetl/worker/pull/122),
+`baeae78`) + e2e ([e2e#72](https://github.com/noetl/e2e/pull/72), `cdf1768`,
+`NOETL_COHERENCE_FANOUT_BURST` stress knob). 15 unit tests (5 new for the
+inversion: tip-rooted vs max-id walk, causal vs legacy order, intrinsic
+staleness, incremental==cold-rebuild through inversion) + 223 lib tests pass;
+clippy clean.
+
+**Kind validation (gate-ON: offserver + publish_only + materializer sole-writer).**
+*2-replica execution-affinity topology* (nats_kv coherence + affinity, server
+v3.39.0): acceptance pass RUNS=3 → 9/9 COMPLETE, chain integrity HARD
+(roots=1/dangling=0/walk==total), sole-writer (orch_events=0, rows==distinct),
+never-scan (build_scans=0/hotpath=0), forwarded_ok +31; high-concurrency stress
+**6/6 iterations PASS, 108/108 executions COMPLETE** (12 concurrent fanout each),
+zero scans. **Direct proof:** 15 executions carried a real id-inversion
+(`prev_event_id > event_id`) on the `normalize_customer`/`enrich_customer`
+branches — **all 15 fired `reduce_customer` and reached terminal completion**
+(pre-#117 these wedged). *Single-replica off-server*: 7/8 iterations PASS, **zero
+#117 wedges** — the 1 FAIL was a separate pre-existing terminal-finalize race
+(the `playbook.completed` event stamped NULL `prev_event_id` → 2 roots + a benign
+event-scan fallback; non-wedging, reduce still fired). Filed as a #116/#115
+write-ordering follow-up; absent under multi-replica affinity (which serializes
+the finalize write to the owner).
+
+**Verdict.** Off-server fan-out is high-concurrency-ready at horizontal scale on
+the **multi-replica execution-affinity** topology (linear/loop/sequential +
+concurrent fan-out all complete, chain coherent, real inversions handled). For
+single-replica off-server the #117 reduce wedge is fixed; a residual
+terminal-finalize chain-linking race (non-wedging) is staged as the next
+write-ordering item.
+
+---
+
 ## 2026-06-20 — ✅ #116 program-scale step 2 SHIPPED + multi-replica gate-ON validated — execution-affinity single-owner WRITE ORDERING (server v3.39.0 + e2e)
 
 **Headline.** Step 1 (KV data coherence) made 2+ replicas resolve the same
