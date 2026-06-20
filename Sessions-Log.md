@@ -14,6 +14,27 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-20 — ✅ #115 Phase 6 SHIPPED + gate-ON literal-zero validated — the hot-path `noetl.event` read class is RETIRED; the table is AUDIT-ONLY (server v3.36.0 + ops + e2e)
+
+`NOETL_EVENT_READ_PATH=event_scan|audit_only` (default `event_scan`, **prod unchanged**). Phase 4 removed the *drive*'s state-rebuild scan under `NOETL_STATE_BUILDER=offserver`; Phase 6 retires the **remaining** execution-lifecycle readers of `noetl.event` — the `WHERE execution_id` replay class that runs *outside* the drive.
+
+**What landed (merged + ai-meta pointers bumped on `main`):**
+- **noetl-server v3.36.0** ([server#249](https://github.com/noetl/server/pull/249), `b71ca1d`) — under `audit_only`, `get_catalog_id` (per-ingest: `normalize_event_to_row` + batch), `inherit_parent_trace`, the subscription dedup-audit + container-callback catalog/existence reads serve from the in-memory execute-time `ExecDescriptor`; on a **cold descriptor** (a post-terminal straggler after the descriptor is evicted on terminal, or a restart mid-execution) catalog_id resolves from **`noetl.command`** (the synchronous command queue, authoritative under the gate) — **never a `noetl.event` scan**. A cold descriptor never re-seeds (re-seeding an evicted terminal exec would re-accumulate the per-execution memory the eviction frees). New proof metric `noetl_event_hotpath_reads_total{site,outcome}` (`served_descriptor`|`served_command`|`scan`). The `event_scan` default path is unchanged byte-for-byte.
+- **noetl-ops** ([ops#199](https://github.com/noetl/ops/pull/199), `e5b0737`) — pins `NOETL_EVENT_READ_PATH=event_scan` on the prod server manifest (operator-gated flip, taken with `offserver`).
+- **noetl-e2e** ([e2e#67](https://github.com/noetl/e2e/pull/67) + [e2e#68](https://github.com/noetl/e2e/pull/68), `0ab3c0a`) — `kind_validate_event_read_path_phase6.sh` asserts the end-to-end never-scan invariant.
+
+**Validation (gate-ON kind — PUBLISH_ONLY + offserver + materializer sole-writer + audit_only):**
+1. **Never-scan, ingest/callback/execute path** — `noetl_event_hotpath_reads_total{outcome="scan"}` Δ**0** (served_descriptor +96 live + served_command +3 terminal-stragglers). Root cause of the residual cold read found + fixed: the scan held flat through the entire live run and only ticked at terminal (the descriptor is evicted on terminal → trailing straggler was cold) → cold path now resolves from `noetl.command`.
+2. **Never-scan, drive path** — `noetl_state_build_total` Δ0 + `noetl_state_build_event_scans_total` Δ0 (Phase-4 stateless edge). (1)+(2) ⇒ **ZERO `noetl.event` scans anywhere on the hot path, end-to-end.**
+3. **COMPLETE** — linear(13)/loop(62)/fan-out(25)/output_select(31, Phase-1) all reach COMPLETED.
+4. **Sole-writer + lag-0 + bounded** — `event_rows==distinct`, `catalog0=0`, `__orchestrate__` event rows 0, materializer dup 0.
+5. **Audit still works** — direct `SELECT FROM noetl.event` returns the rows, status API COMPLETED, replay `GET /api/replay/state` folds `event_count=25` (audit-only, not gone).
+6. Committed orchestrate-gate rig **PASS** with `audit_only` on (no regression); 585 server tests + clippy green; baseline restored.
+
+**Scope.** The RFC's never-scan end state (tenet 3) is **reached under the flag**. **PROD GKE untouched; default `event_scan`; no gate/mode/builder default flipped.** ai-meta pointers → server `b71ca1d` (v3.36.0) + ops `e5b0737` + e2e `0ab3c0a`. Remainder: **Phase 5** (atomic-item context contract, needs #77) + program-scale (per-shard WAL, multi-replica descriptor coherence).
+
+---
+
 ## 2026-06-20 — ✅ #115 Phase 4 REMAINDER SHIPPED + gate-ON validated — the off-server drive edge is now STATELESS (server v3.35.0 + worker v5.39.0 + e2e)
 
 **Headline.** Removed the server's residual chain-walk bookkeeping on the
