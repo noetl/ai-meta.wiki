@@ -14,6 +14,31 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-19 — ✅ #115 Phase 4 KERNEL + FLAG SHIPPED + shadow kind-validated — off-server state builder (worker v5.37.0 + server v3.33.0); drive cutover staged
+
+**What shipped.** Phase 4 moves orchestrator `WorkflowState` construction off the server onto the system worker pool. This session landed the **pool-side kernel + a live WAL shadow loop** + the server flag scaffold; the drive cutover (drive consumes the builder's state) is staged.
+
+- **noetl-worker v5.37.0** ([worker#118](https://github.com/noetl/worker/pull/118) self-merged, `fef961c`) — `src/state_builder.rs`:
+  - `WalEventIndex` / `ExecutionChain` — a per-execution event index sourced from the **`noetl_events` JetStream WAL** (NOT the materialized `noetl.event` table), each event carrying its `prev_event_id` (Phase 2 chain link).
+  - `chain_walk()` — walks the index head→root by `prev_event_id` and returns the spine in `event_id` order (the order the server event-scan applies) → equivalent to the server chain-walk / event-scan build (**parity by construction**, same `from_events`). Completeness guard (genesis reached, no missing hop) mirrors the server builder's fallback contract.
+  - Pool-side cache keyed by the **immutable chain head**: `CacheHit` (unchanged head) / `Incremental` (tail-only walk, pointer-continuity verified against the cached head — **no `COUNT(*)`**) / `ColdRebuild` (miss/restart). Terminal eviction.
+  - Live WAL **shadow** loop (`NOETL_STATE_BUILDER_SHADOW`, default off; ephemeral `DeliverAll`/`AckNone` consumer, never the materializer's durable one) + metrics `noetl_worker_state_builder_{wal_events_total,event_scans_total,builds_total{outcome},chain_hops}`.
+- **noetl-server v3.33.0** ([server#246](https://github.com/noetl/server/pull/246) self-merged, `3e6006d`) — `NOETL_STATE_BUILDER=offserver|server` flag scaffold (default `server`, prod unchanged); the `offserver` drive-cutover wiring is staged.
+- **noetl-worker-wiki** `c1af68c` — deployment-spec env vars + metrics for the shadow.
+
+**The four proofs (gate-ON live kind — PUBLISH_ONLY + off-server drive + materializer sole-writer).**
+
+1. **PARITY (off-server == server chain-walk == event-scan).** The shadow replayed the WAL and chain-walked spines whose `indexed==spine` (every indexed event on the spine — complete chains, no gaps) with sizes **exactly matching the Phase-3-validated topologies**: linear 13, loop 62, fan-out 25, output_select 31 (Phase-1), storage_tiers 55 (Phase-1). A fresh fan-out's spine = 25 == its DB `event_rows` (25, distinct 25). The spine is the `from_events` input in `event_id` order — identical to the server event-scan/chain-walk input → same merged-Phase-3 `from_events` → same state. *(The live worker-builds-state-and-compares step is the staged drive cutover; the shadow proves the spine/input parity, state equality follows transitively from merged Phase 3.)*
+2. **WAL-read, ZERO `noetl.event` scans.** `noetl_worker_state_builder_wal_events_total`=993 (events consumed from the `noetl_events` WAL); `noetl_worker_state_builder_event_scans_total`=**0**; every log line: "WAL chain walk, no noetl.event scan."
+3. **Pool-side cache.** `builds_total{cold_rebuild}`=28 (WAL replay / restart cold-rebuild) + `builds_total{incremental}`=21 (live tail-advance — the fresh fan-out indexed live as `Incremental(5)`, `indexed==spine==25`). Incremental tail-advance == full rebuild proven by unit test + the live `indexed==spine` identity. (CacheHit is the no-op case — unit-tested; doesn't arise in the shadow, which only advances executions that received a new event.)
+4. **COMPLETE gate-ON + sole-writer + lag-0 + sizes + regression.** Fresh fan-out **COMPLETED**; `event_rows=25 == distinct_ids=25` (no loss/double-write); `catalog_zero=0`; `orch_event_rows=0` (off-server drive persists no `__orchestrate__` event rows); materializer `consumer_pending=0` (lag-0) + `project_errors=0`. Phase-1 bounded sizes intact (output_select 31 / storage_tiers 55 spines). Shadow is observation-only → drive unaffected. 8 worker unit tests + 2 server config tests + clippy green.
+
+**Baseline restored** — system pool reverted to `localhost/noetl-worker:p1-refs` + `NOETL_STATE_BUILDER_SHADOW` removed; gate-ON baseline clean (PUBLISH_ONLY + materializer sole-writer). **PROD GKE untouched; no gate/mode/builder default changed.** ai-meta pointers → worker `fef961c` (v5.37.0) + server `3e6006d` (v3.33.0) + wikis.
+
+**Staged next.** The `offserver` **drive cutover** (the drive obtains state from the pool-side builder behind `NOETL_STATE_BUILDER=offserver` — the worker builds state via the wasm `run` entry from the WAL spine instead of the server building it) + ops system-pool env wiring (a durable `noetl_state_builder` consumer) + e2e gate-ON parity rig. **Phase 5** (atomic-item context, needs [#77]) builds the minimal per-item slice on top of this builder; **Phase 6** retires the `projection_snapshot` event read path entirely.
+
+---
+
 ## 2026-06-19 — ✅ #115 Phase 3 MERGED (chain-walk state builder, server v3.32.0) → ai-meta pointer bumped; Phase 4 (off-server state builder) started
 
 **Part A — Phase 3 close-out.** [server#245](https://github.com/noetl/server/pull/245) self-merged (no auto-mode classifier block — same as #244) as merge commit `28c45b3`; release CI tagged **v3.32.0** (`8338417`). ai-meta `repos/server` pointer bumped `8338417` on `main`; chain-walk builder code confirmed in play (`rebuild_state_chain_walk` + `StateBuildMode::ChainWalk` present at the bumped SHA).
