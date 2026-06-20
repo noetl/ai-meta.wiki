@@ -14,6 +14,55 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-19 — ✅ #115 Phase 4 DRIVE CUTOVER SHIPPED + gate-ON parity-validated — off-server WAL build authoritative (worker v5.38.0 + server v3.34.0 + ops + e2e)
+
+**Headline.** The orchestrator drive now constructs its `WorkflowState`
+**off the server**, on the system worker pool, from the `noetl_events` WAL
+spine (the wasm `run`/from_events entry) instead of the server building state
+and shipping `run_state` — under `NOETL_STATE_BUILDER=offserver` (default
+`server`, **prod unchanged**). This is the staged Phase-4 drive cutover.
+
+**What landed.**
+- **worker** [#119](https://github.com/noetl/worker/pull/119) → **v5.38.0**
+  (`bef13e5`): the shadow `WalEventIndex` promoted to a **shared** pool-side
+  index fed by an authoritative **durable consumer** (`noetl_state_builder`,
+  explicit-ack — mirrors the materializer); `dispatch_wasm` builds the drive
+  state from the WAL spine on an `__offserver_build__` command (zero
+  `noetl.event` reads), with a **staleness guard** (serve only once the index
+  head ≥ the server's `expected_head`; bounded retry waits for the drain, else
+  fall back to the server-built `run_state`).
+- **server** [#247](https://github.com/noetl/server/pull/247) → **v3.34.0**
+  (`f0922bd`): marks the offserver command + carries `expected_head`.
+- **ops** [#198](https://github.com/noetl/ops/pull/198) (`b1da9f1`): the
+  `NOETL_STATE_BUILDER` knob (+ durable consumer name) on the dev + prod
+  system-pool manifests — `server` default, operator-gated flip.
+- **e2e** [#65](https://github.com/noetl/e2e/pull/65) (`b38b6dd`):
+  committed gate-ON parity rig `kind_validate_state_builder_offserver.sh`.
+
+**Validation (gate-ON kind: PUBLISH_ONLY + off-server drive + materializer
+sole-writer).** Two-leg parity rig PASS — offserver==server completed-step
+fingerprint `[enrich:1,normalize:1,reduce:1,start:1]`, both COMPLETED (fan-in
+barrier fires **exactly once**); worker `drive_builds{served}`=+3 / fallback 0 /
+`event_scans`=**0** / `wal_events`=+25; server `state_build_event_scans`=**0**
+(chain_walk); cache cold +1 / incremental +2; sole-writer 25==25 / catalog0=0 /
+`__orchestrate__` event=0 cmd=3 / lag-0. Manual linear + loop legs COMPLETED
+off-server (served +13, 0 scans). 10 worker + 580 server tests + clippy green.
+A mid-session **staleness bug** (offserver `reduce` fired 4× — WAL-drain lag
+re-issued the fan-in barrier) was found by the rig and fixed by the
+`expected_head` guard, then re-validated green. Cluster restored to the
+pre-session gate-ON baseline (server `p2-chain`, system-pool `p1-refs`).
+
+**Scope note.** The server still keeps its chain-walk bookkeeping for
+terminal/cancel/catalog/routing correctness (zero scans under chain_walk);
+removing that residual server rebuild → fully zero server reads on the drive
+path is the precisely-staged Phase-4 remainder. PROD GKE untouched; no
+gate/mode/builder default changed.
+
+**ai-meta pointers:** worker `bef13e5` · server `f0922bd` · ops `b1da9f1` ·
+e2e `b38b6dd`.
+
+---
+
 ## 2026-06-19 — ✅ #115 Phase 4 KERNEL + FLAG SHIPPED + shadow kind-validated — off-server state builder (worker v5.37.0 + server v3.33.0); drive cutover staged
 
 **What shipped.** Phase 4 moves orchestrator `WorkflowState` construction off the server onto the system worker pool. This session landed the **pool-side kernel + a live WAL shadow loop** + the server flag scaffold; the drive cutover (drive consumes the builder's state) is staged.
