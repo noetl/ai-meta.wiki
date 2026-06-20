@@ -14,6 +14,27 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-20 — ✅ #115 Phase 5 SHIPPED + gate-ON validated — atomic-working-item context (tenet 6): the drive hands a worker only its minimal declared slice (server v3.37.0 + worker v5.40.0 + e2e)
+
+`NOETL_ATOMIC_ITEM_CONTEXT=true|false` (**default false, prod unchanged**). Realizes RFC #115 tenet 6: a tool-running worker stops receiving the whole accumulated execution context and instead gets only the minimal slice of base-context keys the step statically references.
+
+**#77 dependency resolved (the ambiguity).** The RFC's "gated on #77" is §6.3 + §8.2. **#77 (Explicit Input Binding) is CLOSED** (2026-06-09, BREAKING v3.0.0) — it shipped the *declaration surface* (`input:`/`args:` on steps + tool items; arc/step `set:`→`input:` forward-only propagation). What Phase 5 needed and #77 did **not** provide: an *extractor* that turns those declarations into the minimal upstream slice + the drive narrowing (the server attached the **full** accumulated context to every command regardless of `input:`). Phase 5 adds exactly that — #77 is the foundation, not a gap.
+
+**What landed (merged + ai-meta pointers bumped on `main`):**
+- **noetl-server v3.37.0** ([server#250](https://github.com/noetl/server/pull/250), `a96ade8`) — new `orchestrate-core::input_binding`: `analyze(step)` statically extracts the base dispatch-context keys a step references (minijinja `undeclared_variables` over the serialized tool def + step input; `ctx.X`→`X`, `workload`→`workload`, bare step-name→key, injected roots `iter`/`_prev`/`output`/…→none), **conservative** (any unbounded ref — whole-context `{{ ctx }}` spread, unparseable fragment — reports `bounded=false`); `project_context` narrows the flat context to the referenced keys or returns `None` (caller keeps full context). `CommandBuilder`/`WorkflowOrchestrator::with_atomic_item_context` narrow the **persisted** worker-bound context for plain non-loop steps while server-side rendering still runs against the full context. Plugin `OrchestrateInput`/`OrchestrateStateInput` carry a `#[serde(default)]` flag. `NOETL_ATOMIC_ITEM_CONTEXT` (default false); metric `noetl_atomic_item_context_total{outcome}`.
+- **noetl-worker v5.40.0** ([worker#121](https://github.com/noetl/worker/pull/121), `2484d17`) — `build_offserver_input` forwards the flag onto the off-server `from_events` `OrchestrateInput` so the off-server drive narrows too (the run_state fallback already carries it).
+- **noetl-e2e** ([e2e#69](https://github.com/noetl/e2e/pull/69), `79505fa`) — `atomic_item_context.yaml` (`consumer` binds only `{{ producer_a.tag }}`) + `kind_validate_atomic_item_context.sh`.
+
+**Validation (gate-ON kind — server p5-atomic, `NOETL_ATOMIC_ITEM_CONTEXT=true`, STATE_BUILDER=server + PLUGIN_DRIVE=true + PUBLISH_ONLY=true):**
+1. **Minimal slice** — flag-ON consumer `render_context` = **`[producer_a]` ONLY**; `producer_b` + `start` + `steps` + `workload` + `execution_id` + `catalog_id` + `path` all dropped; execution **COMPLETED**; `noetl_atomic_item_context_total{narrowed}` +1.
+2. **Back-compat** — flag-OFF consumer `render_context` = `[catalog_id, execution_id, path, producer_a, producer_b, start, steps, workload]` (full context), **COMPLETED**.
+3. **No regression** — offserver rig core assertions green at the default: all fixtures COMPLETED, `__orchestrate__` event rows = 0, dispatched/applied advance, system-pool isolation, lag-0. (The rig's `#113/#114` offload-metric-advance assertions are pre-existing-stale under the `refs_in_state=true` default — they fail identically with this flag off.)
+4. 7 input_binding + 132 orchestrate-core + 584 server + 10 worker state_builder tests green; clippy clean (no new warnings); baseline restored.
+
+**Scope.** Realizes tenet 6 behind the flag. **PROD GKE untouched; default `false`; no gate/mode/builder default flipped.** ai-meta pointers → server `a96ade8` (v3.37.0) + worker `2484d17` (v5.40.0) + e2e `79505fa`. Remainder #115: program-scale (per-shard WAL, multi-replica descriptor coherence).
+
+---
+
 ## 2026-06-20 — ✅ #115 Phase 6 SHIPPED + gate-ON literal-zero validated — the hot-path `noetl.event` read class is RETIRED; the table is AUDIT-ONLY (server v3.36.0 + ops + e2e)
 
 `NOETL_EVENT_READ_PATH=event_scan|audit_only` (default `event_scan`, **prod unchanged**). Phase 4 removed the *drive*'s state-rebuild scan under `NOETL_STATE_BUILDER=offserver`; Phase 6 retires the **remaining** execution-lifecycle readers of `noetl.event` — the `WHERE execution_id` replay class that runs *outside* the drive.
