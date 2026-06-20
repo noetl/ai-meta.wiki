@@ -14,6 +14,67 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-20 — 🔧 #118 fix shipped for review — single-replica off-server terminal-finalize chain fork (FinalizedGuard); integration blocked by #119 (off-server WAL-drain stall)
+
+**Headline.** Implemented + unit-tested the fix for [#118](https://github.com/noetl/ai-meta/issues/118)
+(single-replica off-server: a duplicate `playbook.completed` orphans the
+per-execution chain with a NULL `prev_event_id` second root). PRs opened
+under `kadyapam`, left **open for review**; ai-meta pointer bumps **staged**
+(not merged) because the end-to-end repro could not be validated this session.
+
+**Root cause (corrected).** The terminal event already goes through
+`ChainHeads.link_batch` — it is **not** a chain-linker bypass. The defect is a
+**duplicate finalize**: under `NOETL_STATE_BUILDER=offserver` + `PUBLISH_ONLY`
+on a single replica, the first drive emits the terminal event (chain-linked)
+and evicts the chain head + descriptor; a straggler trigger then falls through
+to the server-built path, rebuilds from the materializer-lagged WAL (state not
+yet terminal), drives again, and emits a **second** `playbook.completed`. That
+second event reaches `link_batch` after the head was evicted → `prev_event_id =
+NULL` → second chain root (orphan) → off-server spine walk can't reach it → a
+benign `noetl_state_build_event_scans_total` fallback. Multi-replica
+execution-affinity (#116) serialises finalize to the owner, so it never forks
+there.
+
+**Fix.** A bounded, process-local `FinalizedGuard`
+(exactly-one-terminal-per-execution; HashSet + FIFO `VecDeque`, default cap
+8192). `emit_events` suppresses any later terminal for the same execution
+**before** it reaches the chain linker (a suppressed duplicate never
+advances/consumes the head). First terminal wins → single root including the
+terminal. Gate-off byte-identical (a duplicate never occurs on the synchronous
+in-process drive). New metric `noetl_terminal_dedup_total{outcome="suppressed"}`.
+597 server lib tests green incl. 2 new guard tests.
+
+**What landed (open for review).**
+- [server#253](https://github.com/noetl/server/pull/253) — `FinalizedGuard` +
+  `emit_events` dedup + metric + unit tests (branch
+  `kadyapam/118-finalize-chain-link`).
+- [e2e#73](https://github.com/noetl/e2e/pull/73) — HARD per-exec `terminals == 1`
+  assertion in `kind_validate_replica_coherence.sh` (branch
+  `kadyapam/118-terminals-assertion`).
+
+**Validation status — integration BLOCKED, not closed.** The local-kind
+single-replica off-server drive did **not** complete executions this session
+(even a single `simple_python` stalled at `command.completed`, the drive
+looping `offserver_retry`), so the 2-root symptom could not be reproduced. Cause
+is upstream + orthogonal: the worker's authoritative WAL drain delivers+acks
+`noetl_events` on the durable `noetl_state_builder` consumer but the in-memory
+`WalEventIndex` stays empty after a worker restart (`wal_events_total=0`) — the
+durable cursor persists across restarts while the index rebuilds empty →
+`build_offserver_input` always `Incomplete`. Filed as
+[#119](https://github.com/noetl/ai-meta/issues/119). The `noetl_terminal_dedup`
+path never engaged (completion blocked before any finalize).
+
+**Cluster state.** Local kind restored to its working in-process-drive baseline
+(server `STATE_BUILDER=server`, image `p6-audit-only`; a single exec COMPLETES
+in ~9s); `noetl_events`/`NOETL_COMMANDS` purged, tables truncated. The
+`noetl-server:118-finalize` image remains in the registry for a future
+offserver validation once #119 is resolved. PROD GKE untouched; all defaults
+unchanged.
+
+**Board.** #118 → In progress; #119 → Todo (board 3).
+
+---
+
 ## 2026-06-20 — ✅ #117 SHIPPED — off-server spine ordered by prev_event_id chain + walked from the real tip (worker v5.40.1 + e2e); high-concurrency fan-out reduce wedge FIXED
 
 **Headline.** The off-server drive's `from_events` spine was built by sorting
