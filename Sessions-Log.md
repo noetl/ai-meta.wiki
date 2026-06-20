@@ -14,6 +14,77 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-20 — ✅ #119 + #118 SHIPPED + gate-ON kind-validated + CLOSED — off-server WAL-drain restart-rehydration (#119) unblocks the terminal-finalize FinalizedGuard (#118); single- AND multi-replica off-server now blemish-free + restart-robust
+
+**Headline.** Fixed [#119](https://github.com/noetl/ai-meta/issues/119) (the
+off-server WAL-drain stall that, the prior session, prevented executions from
+completing and so *hid* the #118 symptom), then used the now-healthy cluster to
+land the end-to-end validation that closes [#118](https://github.com/noetl/ai-meta/issues/118).
+**Both single- and multi-replica off-server are now blemish-free** (every chain
+single-root *including* the terminal event, zero event-scan fallback) **AND
+restart-robust** (the WAL index rehydrates on a worker pod restart). All three
+PRs merged, pointers bumped to `main`, both issues CLOSED.
+
+**#119 root cause + fix.** The authoritative WAL state-builder drain
+(`state_builder.rs::run_drain_loop`) used a **durable** `noetl_state_builder`
+consumer whose cursor persists across worker pod restarts, but the in-memory
+`WalEventIndex` rebuilds **empty** on each boot → after a restart the cursor sat
+past the events the fresh index needed (delivered+acked to a prior process,
+never redelivered) → `build_spine_to(expected_head)` permanently `Incomplete` →
+the off-server drive looped `offserver_retry` and single-replica executions
+never reached a terminal event (`wal_events_total=0` while the consumer showed
+delivered+acked). Fix (worker-only, gated by `NOETL_STATE_BUILDER=offserver`;
+PROD runs the in-server drive so it is untouched): the authoritative drain now
+**defaults to an ephemeral `DeliverPolicy::All` consumer** — the same shape
+shadow already uses — rebuilding the **full** index from the retained
+`noetl_events` WAL on **every boot**. There is no persisted cursor to outrun;
+it is also correct for >1 worker pod (each holds the complete event set for the
+executions it may drive, not the load-balanced subset a shared durable would
+give). Ack-policy is keyed on durable-presence, advance-timing on mode (the two
+are now decoupled). Instant revert `NOETL_STATE_BUILDER_DURABLE=1` restores the
+pre-#119 durable consumer (not restart-safe without an index snapshot). Proof:
+a one-shot `index rehydrated from retained noetl_events WAL` log + a new
+`noetl_worker_state_builder_indexed_executions` gauge. Never reintroduces a
+`noetl.event` scan (the rebuild reads the WAL stream only). **noetl-worker
+v5.40.2** ([worker#123](https://github.com/noetl/worker/pull/123), `48b0bde`);
+224 lib tests green incl. `fresh_index_rebuilds_from_full_replay_after_restart`.
+
+**#118 fix (now integration-validated).** A bounded process-local
+`FinalizedGuard` (exactly-one-terminal-per-execution) suppresses a **duplicate
+finalize** at `emit_events` *before* it reaches the chain linker (so a suppressed
+duplicate never advances/consumes the head), keeping the chain single-root
+including the terminal event. Gate-off byte-identical; metric
+`noetl_terminal_dedup_total{suppressed}`; rig gains a HARD per-exec
+`terminals==1` assertion. **noetl-server v3.39.1**
+([server#253](https://github.com/noetl/server/pull/253), `c5f8cb2`) + **e2e**
+([e2e#73](https://github.com/noetl/e2e/pull/73), `fe97d92`).
+
+**Validation (gate-ON kind, server `118-finalize` v3.39.1 + worker
+`119-rehydrate` v5.40.2; offserver + publish_only + audit_only + plugin_drive).**
+(1) **Restart-rehydration** — a forced mid-flight `kubectl delete pod --force`
+of the system-pool worker → the new pod logged `index rehydrated …
+indexed_executions=17 wal_events=200` (pre-fix this gauge was 0 → the stall).
+(2) **Single-replica #118** — `kind_validate_replica_coherence.sh` with
+`NOETL_COHERENCE_FANOUT_BURST=12` × **6 consecutive iterations** (~126 execs,
+post-restart): **6/6 PASS, 0 anomalies** — every chain `roots=1` (incl. the
+terminal), `dangling=0`, `walk==rows`, `terminals=1`, `orch_events=0`; **zero**
+`state_build_event_scans` + **zero** hot-path `noetl.event` scans. (No genuine
+duplicate-finalize arose this run, so the `terminal_dedup` suppression counter
+stayed 0 — the fork simply never happened, which is the goal; the suppression
+path itself is unit-proven.) (3) **Multi-replica** — the 2-replica
+execution-affinity StatefulSet (`NOETL_COHERENCE_DRIVE_AFFINITY=shipped`,
+burst=12): 21 execs COMPLETE, every chain `roots=1`/`terminals=1`,
+`forwarded_ok +202`, `kv_remote_hit +12`, zero scans. Cluster restored to the
+clean single-replica baseline; PROD GKE + all defaults untouched.
+
+**Verdict.** Single- AND multi-replica off-server are blemish-free (single-root
+incl. finalize, zero fallback) and restart-robust (the index rehydrates).
+Closes the off-server hardening gap [#117](https://github.com/noetl/ai-meta/issues/117)
+left open; part of [#115](https://github.com/noetl/ai-meta/issues/115) Phase 4 /
+[#107](https://github.com/noetl/ai-meta/issues/107).
+
+---
+
 ## 2026-06-20 — 🔧 #118 fix shipped for review — single-replica off-server terminal-finalize chain fork (FinalizedGuard); integration blocked by #119 (off-server WAL-drain stall)
 
 **Headline.** Implemented + unit-tested the fix for [#118](https://github.com/noetl/ai-meta/issues/118)
