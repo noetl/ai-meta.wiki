@@ -14,6 +14,33 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-21 — ✅ #120 SHIPPED + CLOSED — reduce barrier no longer deadlocks (commands=0) on open/asymmetric loop joins (orchestrate-core)
+
+**Headline.** Merged the already-reviewed #120 fix and landed the standard
+post-merge bookkeeping. [noetl/server#254](https://github.com/noetl/server/pull/254)
+(squash `fbb855f`) adds a runtime **liveness filter** to the orchestrate-core
+reduce barrier: an open/asymmetric loop back-edge predecessor that never runs
+on the taken path (a declared inbound arc whose forward return path is absent —
+`T` does not forward-reach upstream `U`) is no longer counted as a pending
+fan-in dependency, so dispatch is no longer deferred forever (`commands=0`).
+`build_incoming_arcs` is unchanged (an open back-edge is still a genuine
+static fan-in); the fix is in the barrier's *runtime* check — only an upstream
+that is live on the current path (entered/in-flight, or reachable from an
+active step) blocks. Affects the in-server and off-server drives identically
+(shared `orchestrate-core`). New unit test
+`test_open_loop_back_edge_does_not_block_dispatch`; `cargo test` 133/133 +
+clippy clean; kind-validated (post-fix the 2×2 off-server/gate matrix all
+COMPLETE, `fanout_reduce`/`pagination`/`loop` spot-checks green). Semantic
+release → **noetl-server v3.39.2** (`28e8950`); ai-meta pointer bumped + #120
+closed + roadmap board 3 → Done. PROD GKE + all defaults untouched.
+
+**Pointers.** server PR#254 `fbb855f` → release `28e8950` (v3.39.2) ·
+ai-meta pointer bump · closes [noetl/ai-meta#120](https://github.com/noetl/ai-meta/issues/120).
+#121 (scheduled_cleanup chain gap) + #123 (loop-non-iterable observability)
+stay OPEN — separate, not resolved by this.
+
+---
+
 ## 2026-06-20 (late) — ✅ PROD CQRS rollout RECORDED (ops#200 merged + pointer bumped) + LIVE-PROD e2e validation of the gate-ON cutover — 24/26 fixtures PASS, sole-writer + clean-chain + never-scan held on every execution incl. the failure path
 
 **Headline.** Closed the rollout paperwork and then *validated the live cutover
