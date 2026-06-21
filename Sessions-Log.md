@@ -14,6 +14,43 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-21 — ✅ #124 SHIPPED + CLOSED — distributed task_sequence forward set:/sibling bindings no longer render empty (orchestrate-core)
+
+**Headline.** Merged the already-reviewed #124 fix and landed the standard
+post-merge bookkeeping. [noetl/server#255](https://github.com/noetl/server/pull/255)
+(squash `d53e095`) fixes a distributed `task_sequence` forward-data-binding
+regression: inside a multi-tool (`task_sequence`) step, a later sub-task's
+templates that reference a value a **prior** sub-task produces at runtime — a
+forward `set:`, a policy-rule `set:`, or a sibling result — were rendered to
+**empty** at command-build time, before the worker's per-sub-task binding ran.
+`orchestrate-core/src/commands.rs::render_pipeline_config` preserved
+`set`/`args`/`spec`/`command` verbatim but rendered every **other** sub-task
+field (`url`/`params`/`method`/…) against the step-entry context under
+`UndefinedBehavior::Chainable`, so runtime-only references (`{{ iter.* }}`,
+sibling labels) silently collapsed to empty — concretely in `pft_flow_test`'s
+batch path, `claim_batch` writes `iter.data_type` via its policy `set:`, then
+`fetch_batch`'s `url: …/api/v1/pft/batch/{{ iter.data_type }}` pre-rendered to
+`…/batch/` → 404 → 0 rows. Fix: new
+`TemplateRenderer::render_value_deferring_unresolved` renders only templates
+whose variable paths **all** resolve in the build-time context; any template
+referencing an unresolved path is preserved **verbatim** so the worker
+re-renders it against the per-sub-task running context (a superset). `cargo
+test` 134/134 + clippy clean; kind-verified (`fetch_batch` now hits the real
+per-type URLs). Semantic release → **noetl-server v3.39.3** (`365d3be`);
+ai-meta pointer bumped + #124 closed + roadmap board 3 → Done. PROD GKE + all
+defaults untouched.
+
+**Pointers.** server PR#255 `d53e095` → release `365d3be` (v3.39.3) ·
+ai-meta pointer bump · closes [noetl/ai-meta#124](https://github.com/noetl/ai-meta/issues/124).
+#121 (orphaned-spine-head WAL-chain-incomplete loop), #123 (loop-non-iterable
+observability), #125 (`task_sequence` `do: jump/break/retry` ignored), and
+#126 (http tool `data.body` vs `output.data.data` contract) stay OPEN —
+separate, not resolved by this. The batch PFT benchmark remains blocked behind
+#125/#126 (further distinct Python→Rust regressions surfaced behind the
+binding fix).
+
+---
+
 ## 2026-06-21 — ✅ #120 SHIPPED + CLOSED — reduce barrier no longer deadlocks (commands=0) on open/asymmetric loop joins (orchestrate-core)
 
 **Headline.** Merged the already-reviewed #120 fix and landed the standard
