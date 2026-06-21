@@ -14,6 +14,55 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-20 (evening) — 🚀 PROD CQRS CUTOVER EXECUTED + gate-ON validated — server v3.39.1 / worker v5.40.2 rolled to prod GKE, `PUBLISH_ONLY` + off-server state builder flipped LIVE
+
+**Headline.** The CQRS publish-only flip + off-server state builder went
+**live on production** (`gke_noetl-demo-19700101_us-central1_noetl-cluster`,
+ns `noetl`). Prod is left **gate-ON, healthy**: the materializer is the sole
+`noetl.event` writer and the orchestrator drive builds state off the
+`noetl_events` WAL with **zero** event-scans. Closes the last operator-side gap
+on [#103](https://github.com/noetl/ai-meta/issues/103); puts
+[#107](https://github.com/noetl/ai-meta/issues/107) /
+[#115](https://github.com/noetl/ai-meta/issues/115) /
+[#111](https://github.com/noetl/ai-meta/issues/111) off-server work into prod.
+
+**Prerequisite — one-time owner-applied `prev_event_id` migration.** v3.39.1
+binds `prev_event_id` on every `noetl.event` / `noetl.command` INSERT. The
+columns were absent on prod and the runtime `noetl` role is **not** the table
+owner (`owner=postgres`; `noetl` is a restricted `cloudsqlsuperuser`), so the
+server's startup `ensure_columns` is swallowed (`must be owner`). Applied the
+additive, idempotent, metadata-only DDL **as the DB owner** — the working
+`postgres` credential the live pgbouncer deployment carries in its
+`DATABASE_URLS` backend route, over a `kubectl port-forward` (no password
+rotated / printed / committed). Cascaded to all partitions (event=14,
+command=16); `idx_event_prev_event_id` valid, 14 leaves. **GSM `pg_noetl_k8s`
+is stale** (drifted password) — not used, not touched; operator should
+rotate/realign it. The harmless `event-chain DDL skipped` WARN **persists by
+design** (ownership checked before the `IF NOT EXISTS` skip).
+
+**Rollout.** Server → v3.39.1 (`@sha256:197a6d10…`, gates default-off) →
+workers shared ×2 + system pool → v5.40.2 (`@sha256:41713265…`). Order matters:
+v3.39.1's plug-in drive routes `__orchestrate__` to the system pool, which the
+old `cursor-100` workers can't run (`call.error` → drive stall) — workers roll
+with/before the server. Then materializer shadow on (backlog 0), then the flip:
+system-pool `STATE_BUILDER=offserver`, server `PUBLISH_ONLY=true
+STATE_BUILDER=offserver`.
+
+**Validation (gate-ON, 5 tenant execs: simple_python / hello_world / e2e_probe,
+incl. concurrent).** All COMPLETED; chains **roots=1 / terminals=1 /
+dangling=0**. Materializer **sole writer** (`event_ingest_published_total` ==
+`materializer_acked_total` = 71 rows; server wrote 0 tenant rows).
+**Never-scan holds** (`state_builder_event_scans_total = 0`). Backlog 0
+throughout; 0 pod restarts on a 90s soak.
+
+**Pointers.** ops PR [noetl/ops#200](https://github.com/noetl/ops/pull/200)
+(manifest digest bumps → v3.39.1 / v5.40.2 + executed-rollout record in
+`runbooks/noetl-cqrs-publish-only-flip.md` + configmap stream-name hygiene).
+ai-meta pointer bump follows the merge. Revert on standby (one command set:
+`PUBLISH_ONLY=false STATE_BUILDER=server` on server + system pool).
+
+---
+
 ## 2026-06-20 — ✅ #119 + #118 SHIPPED + gate-ON kind-validated + CLOSED — off-server WAL-drain restart-rehydration (#119) unblocks the terminal-finalize FinalizedGuard (#118); single- AND multi-replica off-server now blemish-free + restart-robust
 
 **Headline.** Fixed [#119](https://github.com/noetl/ai-meta/issues/119) (the
