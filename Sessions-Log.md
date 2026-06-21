@@ -14,6 +14,63 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-20 (late) — ✅ PROD CQRS rollout RECORDED (ops#200 merged + pointer bumped) + LIVE-PROD e2e validation of the gate-ON cutover — 24/26 fixtures PASS, sole-writer + clean-chain + never-scan held on every execution incl. the failure path
+
+**Headline.** Closed the rollout paperwork and then *validated the live cutover
+with the e2e suite against real prod*. Merged [ops#200](https://github.com/noetl/ops/pull/200)
+(prod manifests pinned to the executed digests — server-rust `@sha256:197a6d10`
+v3.39.1 `c5f8cb2` + worker-rust `@sha256:41713265` v5.40.2 `48b0bde`, worker
+replicas 1→2, configmap event-stream keys aligned to the live lowercase
+`noetl_events` stream, executed-flip runbook record) → bumped the ai-meta
+`repos/ops` pointer (`ops@d6633f6`, ai-meta `08c73e5`). Then ran the Rust e2e
+regression + specialized playbooks **against LIVE PROD** (the same
+`gke …noetl-cluster` ns `noetl`, server v3.39.1 / worker v5.40.2,
+`PUBLISH_ONLY=true` + `STATE_BUILDER=offserver`, materializer sole writer).
+
+**Prod e2e matrix — 28/30 executions PASS (24/26 distinct fixtures + 4
+composition-spawned children).** Coverage: python / args / vars / loops /
+control-flow / output-select / large-result / actions / **fan-out-reduce** /
+**duckdb** / **http (in-cluster)** / **save-to-postgres** (json_serialization_save,
+pg_k8s) / **sub-playbook composition** (parent + 4 spawned children, pg_k8s).
+For **every** execution under the gate-ON path: COMPLETED, **sole-writer**
+(event rows == distinct ids, 0 `catalog_id=0`, 0 `__orchestrate__` event rows,
+≥1 `__orchestrate__` command), **clean chain** (roots=1 / terminals=1 /
+dangling=0 / head-walk == total), **never-scan** (worker
+`noetl_worker_state_builder_event_scans_total` Δ0 across all batches; cumulative
+still 0), materializer **lag 0** throughout.
+
+**The 2 FAILs are a prod-env credential difference, NOT a cutover bug.**
+`postgres_test` (`pg_noetl_k8s`, stale) and `postgres_jsonb_test` (`pg_local`)
+failed with `Failed to get connection: error connecting to server` — those
+aliases point at DB hosts unreachable from this prod cluster. **Even on
+failure the gate-ON path stayed correct**: both produced a clean
+`playbook.failed` terminal with sole-writer + single-root chain intact (proving
+the FinalizedGuard + chain linker work on the failure terminal too). No
+ai-task issue filed — no genuine platform bug surfaced.
+
+**SKIP+note (external dep, not present in prod):** `pagination/*` (needs
+`paginated-api.test-server.svc`), `http_to_postgres_*` (external jsonplaceholder
+egress + pg_local), `save_simple/save_all/storage_tiers` (`pg_local`;
+storage_tiers also #101 bloat), `auth0_login` / `keychain/google_id_token` /
+amadeus / openai / IB / snowflake (external creds/services),
+`server_oom_stress_*` / `heavy_payload_*` / `heavy_loop_aggregation` /
+`lease_expiry` (heavy/OOM/#101 — deliberately avoided against prod).
+
+**Prod left healthy on the new path** — `/api/health` ok, db+nats connected,
+materializer lag 0, all pods Running 0 restarts across the ~45-min run.
+**Test-data footprint** (uncleanable — no DELETE API, 365-day retention):
+tenant/catalog prefix **`prod-e2e-20260620-1946`** — 26 catalog entries, 30
+executions, 947 `noetl.event` rows. All identifiable by the prefix for operator
+cleanup.
+
+**Verdict:** the CQRS publish-only + off-server state-builder cutover is
+**validated under real production load** across the functional playbook surface.
+Refs [#103](https://github.com/noetl/ai-meta/issues/103),
+[#107](https://github.com/noetl/ai-meta/issues/107),
+[#111](https://github.com/noetl/ai-meta/issues/111).
+
+---
+
 ## 2026-06-20 (evening) — 🚀 PROD CQRS CUTOVER EXECUTED + gate-ON validated — server v3.39.1 / worker v5.40.2 rolled to prod GKE, `PUBLISH_ONLY` + off-server state builder flipped LIVE
 
 **Headline.** The CQRS publish-only flip + off-server state builder went
