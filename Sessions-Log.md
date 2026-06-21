@@ -14,6 +14,61 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-21 — ✅ #125 + #126 SHIPPED + CLOSED — task_sequence control flow and http tool body data-shape fixed; 10×1000 batch pft_flow_test clean
+
+**Headline.** Fixed the two Python→Rust regressions that blocked the batch
+`pft_flow_test` after #124 unblocked the forward-binding path. Both live in
+`noetl-tools`; the worker adopts them via a Cargo.lock bump.
+
+**#126 — `http` tool body data-shape** ([tools#72](https://github.com/noetl/tools/pull/72)):
+the Rust `http` tool exposed the parsed response body under `data.body`, but
+playbooks written against the Python-era contract read `output.data.data` (or
+equivalently `output.data` for the body). The `pft_flow_test` `save_batch` step
+passed the http result to `jsonb_to_recordset`, which received a non-array value
+→ Postgres error → zero rows written. Fix: expose the parsed body under `data`
+again; keep `body` as a back-compat alias. Squash `86f0216` → semantic release
+**noetl-tools v3.13.1** (`8dd0e1f`).
+
+**#125 — `task_sequence` `do: jump/break/retry`** ([tools#73](https://github.com/noetl/tools/pull/73)):
+the Rust `task_sequence` runner parsed `do:` but matched only `"fail"`, so `do:
+jump`/`break`/`retry` were silently ignored — each slot ran its steps once and
+returned regardless of the directive. In `pft_flow_test`, the batch loop's `do:
+jump` never re-entered, leaving 16 batches done and the rest pending (patient
+loss across slots). Fix: honour `do: jump`/`to:` (loop to named step with
+infinite-jump guard), `do: break` (exit the sequence), `do: retry` (with
+configurable `attempts`/`backoff`). Squash `62d0948` → semantic release
+**noetl-tools v3.14.0** (`638c3c6`).
+
+**Worker adoption** ([worker#124](https://github.com/noetl/worker/pull/124)):
+bumps the `noetl-tools` Cargo.toml pin `3.13`→`3.14` (Cargo.lock resolves
+3.14.0) so the worker binary actually runs both fixes at runtime. No worker
+source change; clippy clean. Squash `87b85e8` → semantic release
+**noetl-worker v5.40.3** (`6dd3449`).
+
+**Result.** With tools#72 + tools#73 in place, the full **10×1000 = 10,000-patient**
+batch `pft_flow_test` passes end-to-end on kind — **zero patient loss, invariants
+clean** (roots=1/dangling=0/forks=0, materializer sole-writer, never-scan).
+
+**Perf follow-up [#127](https://github.com/noetl/ai-meta/issues/127).** The
+benchmark plateaus at ~60 patients/s (10k in ~166–172 s), roughly 3× slower than
+the Python ~54 s kind baseline. Throttled (50 req/s, 172 s) ≈ unthrottled (166–168
+s) — the rate limiter is NOT the bottleneck. Capped by the NoETL pipeline (worker
+concurrency 4×2 + serial per-slot drain + off-server/publish-only per-step
+overhead). Correctness is clean; throughput is a perf-investigation task, not a
+tools bug.
+
+**Still open.** #121 (orphaned-spine-head WAL-chain-incomplete loop) + #123
+(loop-non-iterable observability) are separate; not resolved by this. PROD GKE +
+all defaults untouched.
+
+**Pointers.** tools PR#72 `86f0216` → release `8dd0e1f` (v3.13.1) · tools PR#73
+`62d0948` → release `638c3c6` (v3.14.0) · worker PR#124 `87b85e8` → release
+`6dd3449` (v5.40.3) · closes [noetl/ai-meta#125](https://github.com/noetl/ai-meta/issues/125)
++ [noetl/ai-meta#126](https://github.com/noetl/ai-meta/issues/126) · perf follow-up
+[noetl/ai-meta#127](https://github.com/noetl/ai-meta/issues/127).
+
+---
+
 ## 2026-06-21 — ✅ #124 SHIPPED + CLOSED — distributed task_sequence forward set:/sibling bindings no longer render empty (orchestrate-core)
 
 **Headline.** Merged the already-reviewed #124 fix and landed the standard
