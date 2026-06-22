@@ -14,6 +14,54 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-22 — ✅ #127 CLOSED — `task_sequence` per-sub-task context optimization merged, released, and shipped to prod
+
+**Headline.** Landed the structural half of #127: the behavior-preserving
+`task_sequence` per-sub-task context optimization is merged, released to
+crates.io, adopted by the worker, built into a prod image, and rolled onto
+prod under the live off-server CQRS cutover. The code-opt now compounds with
+the CPU-limit bump applied earlier this session — more headroom AND less work
+per slot on the batch hot path. **#127 fully closed.**
+
+**What landed.**
+
+- **noetl-tools v3.14.1** — merged [tools#74](https://github.com/noetl/tools/pull/74)
+  (squash `9dd9aa6`); semantic-release cut `c8656c1` and the release-tools
+  workflow published the crate to crates.io. The `task_sequence` drain
+  rebuilt the template context per sub-task (`running_ctx.clone()` +
+  2–4× `to_template_context()` deep-clones + per-block `ExecutionContext`
+  clones + a fresh `context_to_value()` per templated field).
+  `TemplateEngine::render_value` now builds the proxied minijinja context
+  ONCE and threads it through the recursion (`render_value_with` /
+  `render_with`; minijinja `Value` is `Arc`-backed → reuse is a refcount
+  bump — helps every tool dispatch); new
+  `build_context_with_overlay(&variables, overlay)` builds straight from
+  `&variables` + a small overlay, skipping the intermediate
+  `to_template_context()` HashMap deep-clone + per-block `ExecutionContext`
+  clones in the set/policy paths. Isolated micro-bench (CPU held constant):
+  per-sub-task context cost 2988.9µs→1147.1µs (**−61.6%, 2.6×**). 407 lib
+  tests + 2 new equivalence pins + clippy clean.
+- **noetl-worker v5.40.4** — merged [worker#125](https://github.com/noetl/worker/pull/125)
+  (squash `1a10a73`); semantic-release cut `0afbf5c`. Cargo.lock pin
+  `noetl-tools 3.14`→`3.14.1`; deps-only, no worker source change; `cargo
+  clippy --all-targets` clean (no new warnings vs baseline).
+- **Prod rollout** — built the worker image via Cloud Build
+  (`us-central1-docker.pkg.dev/noetl-demo-19700101/noetl/noetl-worker-rust:0afbf5c`)
+  and rolled it onto prod `noetl-worker-rust` + `noetl-worker-system-pool`.
+  Server left on v3.39.5/.6 (worker-only change). Worker CPU req 250m /
+  limit 2 kept. Rolling restart clean (pods Ready, 0 crashloop) and the
+  off-server CQRS cutover stayed healthy throughout — materializer
+  sole-writer projected==acked, lag ~0, command consumer lag 0, executions
+  completing, and the system-pool rehydrated its WAL index on restart
+  (#119 proof).
+
+**Pointers + bookkeeping.** ai-meta `repos/tools`→`c8656c1` +
+`repos/worker`→`0afbf5c`; Home dashboard + this log + Releases + ecosystem
+map updated; #127 closed + board 3 → Done. PROD gate env vars / server image
+/ DB untouched.
+
+---
+
 ## 2026-06-22 — ⚡ #127 PROD WORKER CPU LIMIT RAISED 1→2 + APPLIED LIVE — ~20% batch-throughput win materialized on prod
 
 **Headline.** Raised the CPU limit `1→2` (request `100m→250m`) on
