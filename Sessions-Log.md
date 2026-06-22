@@ -14,6 +14,72 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-22 — 🐘 #95 CLOSED — postgres `pg_value_to_json` temporal/identity serialization shipped to prod
+
+**Headline.** Shipped the [#95](https://github.com/noetl/ai-meta/issues/95)
+postgres timestamp fix to prod end-to-end (same pattern as the #127 worker
+ship): merge tools#75 → release noetl-tools **v3.14.2** → bump the worker pin
+→ build + roll the worker to prod under the live off-server CQRS cutover →
+close #95.
+
+**Root cause.** `noetl_tools::tools::postgres::pg_value_to_json` probed
+`i64`/`i32`/`f64`/`bool`/`String`/`serde_json::Value`/`DateTime<Utc>` and fell
+through to `Value::Null` for everything else. A `timestamp without time zone`
+column (chrono `NaiveDateTime`) hit that fall-through and serialized to `null`
+even though the value was present — the #95 repro, where `auth.sessions.expires_at`
+came back null and tripped the gateway's `expires_at` validation. `timestamptz`
+(`DateTime<Utc>`) already had an arm and was unaffected.
+
+**Fix ([tools#75](https://github.com/noetl/tools/pull/75)).** Added arms for the
+temporal + identity types that shared the gap: `timestamp` → `NaiveDateTime`
+(ISO-8601 with NO offset suffix — a tz-naive value carries no zone), `date` →
+`NaiveDate`, `time` → `NaiveTime`, `uuid` → hyphenated lowercase string,
+`numeric`/`decimal` → exact decimal string via a direct lossless decode of the
+postgres numeric binary wire format (matches the duckdb decimal-as-string
+convention), `bytea` → base64. 409 lib tests + clippy clean + a kind-gated
+live-postgres before/after integration test (`tests/postgres_temporal_kind.rs`,
+behind `NOETL_PG_KIND_DSN`) proving the pre-fix arm nulled
+timestamp/date/time/uuid/numeric/bytea while `PostgresTool` now returns the real
+values.
+
+**What landed.**
+
+- [tools#75](https://github.com/noetl/tools/pull/75) squash-merged `06302ac` →
+  semantic-release **noetl-tools v3.14.2** (`6d9b674`), published to crates.io.
+- [worker#126](https://github.com/noetl/worker/pull/126) bumps the `noetl-tools`
+  pin `3.14.1`→`3.14.2` — deps-only, no worker source change; `cargo check` +
+  `cargo clippy --all-targets` clean. Squash `60a849d` → semantic-release
+  **noetl-worker v5.40.5** (`da24952`).
+- Built the prod worker image via Cloud Build us-central1 — tag
+  `noetl-worker-rust:v5.40.5`, digest
+  `@sha256:45212dbe7410920aaa6311074bb9ef78f161c369dbd995364cda2ecfda2f0af2`
+  (`--machine-type=e2-highcpu-8 --timeout=5400s` per the #127 cold-musl-build
+  lesson; ~24 min).
+- Rolled by digest onto prod `noetl-worker-rust` + `noetl-worker-system-pool`
+  via `kubectl set image` (server stays **v3.39.5** `@feaac0c5`; worker CPU
+  req 250m / limit 2 preserved).
+
+**Rollout health (live).** Rolling restart clean — `noetl-worker-rust` 2/2 +
+`noetl-worker-system-pool` 1/1 Ready, 0 crashloop/restarts after a ~3-min soak,
+both on the new digest, resources preserved. Off-server CQRS cutover stayed
+healthy: materializer started (ack-after-materialize, sole `noetl.event`
+writer), `noetl_worker_nats_consumer_pending{consumer="noetl_materializer"}`=0,
+system command lag (`NOETL_COMMANDS_RUST`)=0, `materializer_project_errors`=0,
+`duplicates`=0, and the system-pool WAL index rehydrated from the retained
+`noetl_events` WAL (`indexed_executions=5`, `wal_events=198`, `durable=false` —
+the #119 ephemeral rebuild). Server untouched. No rollback needed.
+
+**Prod fix confirmation.** Relied on the kind-gated before/after integration
+test (`postgres_temporal_kind.rs`) rather than running a new postgres playbook
+against prod — the test already proves the before/after on a live postgres, and
+running a fresh playbook would touch prod data. Rollout was clean.
+
+**Pointers.** ai-meta `repos/tools`→`6d9b674` (v3.14.2) + `repos/worker`→`da24952`
+(v5.40.5); wiki Home/Sessions-Log/Releases + ecosystem-map cells updated; board
+3 → Done; #95 closed.
+
+---
+
 ## 2026-06-22 — 📐 #104 RFC upgraded for review (Event WAL + derivable result storage)
 
 **Headline.** With the event-WAL half now live on prod, upgraded the
