@@ -1,106 +1,518 @@
-# Umbrella: Event WAL + Derivable Result Storage
+# Umbrella / RFC: Event WAL + Derivable Result Storage (#104)
 
 Tracking issue: [noetl/ai-meta#104](https://github.com/noetl/ai-meta/issues/104)
 · Board: [roadmap 3](https://github.com/orgs/noetl/projects/3/views/1)
 · Blueprint: [`docs/architecture/event_wal_and_derivable_storage.md`](https://github.com/noetl/docs/blob/main/docs/architecture/event_wal_and_derivable_storage.md)
+· Program roof: [Umbrella: Server Dissolution → Global Grid (#107)](https://github.com/noetl/ai-meta/issues/107)
 
-## Goal
+> **Status (2026-06-22): RFC for review — the event-WAL half is LIVE on
+> prod; the result-data half is the remaining work.** The original
+> blueprint (2026-06-16) folded #103 (CQRS split) and #101
+> (references-in-state) into one model. Since then the **event** side of
+> that model shipped and went live: the materializer is the sole writer
+> of `noetl.event`, the off-server drive builds state from the
+> `noetl_events` JetStream WAL by walking the `prev_event_id` chain (never
+> scanning `noetl.event`), and the full off-server CQRS cutover is live on
+> prod (server v3.39.5, 2026-06-22). What remains — and what this RFC
+> ratifies the design for — is the **result-DATA** half: move result
+> bytes off Postgres `noetl.result_store` into a derivable-URN-addressed
+> Arrow **Feather** tier in object store, add the resolve-by-URN read
+> path, and place the durability barrier at side-effecting tool
+> boundaries. This page is the RFC; review requested on the issue.
 
-Make the event/result path fast **and** crash-resilient at the same
-time, folding the CQRS event-log split
-([#103](https://github.com/noetl/ai-meta/issues/103)) and
-references-in-state ([#101](https://github.com/noetl/ai-meta/issues/101))
-into one model instead of parallel tracks.
+---
 
-The model in one paragraph: each atomic cycle (a tool result **or** a
-condition evaluation) appends to a local in-process buffer the running
-orchestrator/worker reads immediately, and publishes the same event to a
-NATS JetStream stream in parallel. The JetStream publish-ack is the
-durability boundary — the stream is the write-ahead log, and the
-synchronous `noetl.event` INSERT leaves the hot path. Two pools drain the
-log: a **projector** → `projection_snapshot` (read model) and a
-**materialiser** → Arrow Feather in object store. Result locations are
-**derived from a URN** computed from execution identity, so state carries
-predicate fields and derivable coordinates, never a payload and never an
-opaque reference string. A crashed instance resumes from the last acked
-offset and replays only the local-only tail.
+## 0. One-paragraph statement
 
-## The load-bearing decisions
+Every atomic cycle of an execution publishes its event to the
+`noetl_events` NATS JetStream stream; the publish-ack is the durability
+boundary, so the stream **is** the write-ahead log and the synchronous
+`noetl.event` INSERT is gone from the hot path. Independent system-pool
+consumers drain that log: a **materializer** folds it into `noetl.event`
+(now an audit/query projection, not the source of truth) and the
+**off-server drive** rebuilds `WorkflowState` from the WAL by walking the
+one-level `prev_event_id` chain. *(All of the preceding is shipped and
+live on prod.)* The remaining design, proposed here, is that **result
+data** stops living inline/Postgres and instead is materialized as Arrow
+**Feather** files in object store, addressed by a **derivable logical
+URI** (`noetl://<tenant>/<project>/results/<execution_id>/<step>/<frame>/<row>/<attempt>`)
+that resolves to a physical cell/shard key with zero central lookup;
+state carries only the bounded `extracted` predicate block plus the
+derivable coordinates, never the payload and never an opaque reference
+string; and a crashed instance resumes from the last acked offset,
+re-running re-runnable cycles and **skipping a side-effecting cycle whose
+result URN already exists.**
 
-- **Durability barrier sits at side-effecting tool boundaries only.**
-  Pure condition evaluations and re-runnable tools go local +
-  asynchronous publish (never block). A side-effecting tool (charges a
-  card, sends a message) is durable at its boundary, and a resume skips a
-  cycle whose completion is already durable (URN exists / cycle acked).
-  Not every cycle (that's the synchronous write we're escaping); not
-  never (that re-charges cards on crash).
-- **Topology-resolving names — the existing Resource Locator, not a new
-  scheme.** The super-cluster spans cloud providers, regions, zones,
-  hybrid datacenters, and Kubernetes clusters, so names must resolve to
-  where the bytes live. Two layers (from the
-  [Global Hybrid Supercluster Blueprint](https://github.com/noetl/docs/blob/main/docs/architecture/noetl_global_hybrid_cloud_grid_distributed_architecture_blueprint.md)
-  §4/§7/§8): the **stable logical URI**
-  `noetl://<tenant>/<project>/results/<execution_id>/<step>/<frame>/<attempt>@<version>`
-  (location-independent, never renamed on failover), resolved to a
-  physical cell/shard prefix via
-  `shard_key = hash(tenant_id + project_id + execution_affinity) %
-  shard_count → region + cell + shard`. The frame index is mandatory for
-  fan-out. Derivable from (tenant, project, execution_id) with zero
-  central lookup; only the small cell endpoint map needs a registry;
-  replication/DR via the §8 location descriptor + `resolve()`. Buys
-  idempotent overwrite, prefix GC, deterministic replay, locality-aware
-  routing.
-- **Result tiers.** Small → inline; over-budget tabular → Arrow Feather;
-  over-budget non-tabular → JSON/Parquet. The navigable predicate
-  `extracted` block stays inline in all tiers; only the carried
-  `reference.ref` string is superseded by derivation.
+---
 
-## What already exists vs new
+## 1. Problem statement — what #104 solves now
 
-**Scaffolded (do not rebuild):** `noetl_events` stream + projector
-consumer + shadow materialiser consumer (#103); Arrow IPC encoder + shm
-lease cache; result store + `NOETL_EVENT_RESULT_CONTEXT_MAX_BYTES`
-threshold; the bounded navigable `extracted` block (the references-in-
-state stall fix); application-side snowflake IDs.
+### 1.1 The event-WAL half is shipped; the result-data half is not
 
-**New (the three pieces):** derivable URN addressing; local-first dual
-write (extends 2d-3 worker-publish); Arrow Feather durable tier under the
-materialiser.
+The 2026-06-16 blueprint described one model spanning two halves. The
+event half landed through #103 + #115 and is live on prod:
 
-## Recent activity
+- **NATS-as-WAL for events.** The worker publishes events to the
+  `noetl_events` JetStream stream; the **materializer**
+  (`repos/worker/src/materializer.rs`, durable consumer `noetl_materializer`,
+  `AckMode::Defer`) drains the stream, POSTs `/api/internal/events/project`,
+  and acks **only on 2xx** — making it the **sole writer** of `noetl.event`
+  (`materializer.rs:8,22,46,50,184,195`).
+- **State off the WAL, no event scan.** The off-server drive builds
+  `WorkflowState` from the WAL via `WalEventIndex` + `ExecutionChain`,
+  walking the `prev_event_id` chain from the server's authoritative tip
+  (`expected_head`) — `repos/worker/src/state_builder.rs` `chain_walk_from`,
+  `AdvanceOutcome`. It **never scans `noetl.event`** (that table is
+  audit-only under `NOETL_EVENT_READ_PATH=audit_only`).
+- **One-level chaining.** `ChainHeads.link_batch`
+  (`repos/server/src/state.rs:230`) stamps each event's `prev_event_id`;
+  multi-replica coherence CAS-advances a shared NATS-KV head.
+- **Live on prod.** The full off-server CQRS cutover (`PUBLISH_ONLY=true` +
+  `STATE_BUILDER=offserver`) is live on prod as of server v3.39.5
+  (2026-06-22): server writes zero `noetl.event` rows, materializer is the
+  sole writer, materializer-lag alert is the guardrail.
+
+So the question #104 still owns is **not** "how do events become
+durable" — it's "how does result **data** become durable, addressable,
+and tiered" on top of that now-live WAL.
+
+### 1.2 Where result bytes live today (the gap)
+
+Today an over-budget tool result is **not** in object store and **not**
+Feather. It is a JSONB row in Postgres:
+
+- The inline-vs-reference threshold (default 100 KB, env
+  `NOETL_EVENT_RESULT_CONTEXT_MAX_BYTES`) gates inline-vs-durable
+  (`repos/server/src/handlers/events.rs:3456`).
+- Over-budget results are written to **`noetl.result_store`** — one row
+  per result, the payload in a `data JSONB` column
+  (`repos/server/src/db/queries/result_store.rs`).
+- They are addressed by a **server-minted opaque ref**
+  `noetl://execution/<eid>/result/<name>/<id>` (`events.rs:3463`).
+- The worker **additively** stamps the canonical logical URI
+  `reference.uri = noetl://default/default/results/<eid>/<step>/<frame>/<row>/<attempt>`
+  via `ResultCoordinates::logical_uri()` (`command.rs:1547`) — but **nothing
+  consumes it**; the server result-store path and the materializer still
+  use the legacy opaque ref.
+- A bounded, navigable **`extracted` predicate block** (≤ ~4 KB) is spliced
+  inline in all tiers so the drive can evaluate `when:` / `set:` / cursor
+  fan-out without a fetch (`build_extracted`/`summarise_value`,
+  `repos/worker/src/executor/command.rs:1859`).
+
+This leaves three concrete problems #104 closes:
+
+1. **Result bytes bloat Postgres and the connection pool** — the same
+   small-synchronous-DB pressure CQRS removed for events, still present
+   for result payloads. They belong in object store, not a JSONB column.
+2. **Addressing is an opaque carried string, not derivable** — replay,
+   dedup, and topology-aware routing all want a name computed from
+   identity, not a pointer threaded through state.
+3. **There is no result-durability barrier** — a crash mid-execution can
+   re-run a side-effecting tool because nothing checks "is this cycle's
+   result already durable" by URN existence.
+
+---
+
+## 2. Design tenets — decided / proposed / open
+
+Honest separation of what is settled, what this RFC proposes, and what is
+still open. (Open items are detailed in §7.)
+
+| # | Tenet | Status |
+| :-- | :-- | :-- |
+| T1 | JetStream publish-ack is the event durability boundary; `noetl.event` is a derived audit projection. | **Decided + shipped** (#103/#115, live on prod). |
+| T2 | The drive builds state by walking the one-level `prev_event_id` chain off the WAL; never scans `noetl.event`. | **Decided + shipped** (#115). |
+| T3 | State carries the bounded `extracted` predicate block + derivable coordinates only — never payload, never an opaque ref string. | `extracted` **shipped**; drop-the-opaque-ref is **proposed** (this RFC). |
+| T4 | Result names are a two-layer derivable scheme: a stable logical URI resolved to a physical cell/shard key. | Naming module **shipped** (locator); production adoption **proposed**. |
+| T5 | Over-budget tabular results materialize to Arrow **Feather** in object store; non-tabular to JSON/Parquet; small stays inline. | **Proposed** (this RFC). Arrow encoder + a worked-example plug-in exist; no production object-store writer. |
+| T6 | The durability barrier sits at **side-effecting tool boundaries only** — resume skips a cycle whose result URN already exists. | **Proposed** (this RFC). Not implemented; needs a tool-registry side-effect attribute. |
+| T7 | All drain/materialise/resolve work runs as **system-pool playbooks** (plug-in ring), not bespoke Rust services. | **Decided** (system-pool ADR); materializer already runs this way. |
+
+---
+
+## 3. NATS-as-WAL (the durable write-ahead log)
+
+### 3.1 What is live
+
+The "treat JetStream as the WAL" decision is implemented for events:
+
+```
+   atomic cycle (tool result | condition eval)
+                    │  worker emit path (compiled core)
+                    ▼
+          noetl_events JetStream stream  ──  the WAL
+          publish-ack = durable, replicated
+                    │
+        ┌───────────┴────────────┐
+        ▼                        ▼
+   materializer pool        off-server drive (state_builder)
+   → noetl.event (audit     → WalEventIndex + ExecutionChain;
+     projection; sole         walks prev_event_id chain from
+     writer; ack-after-2xx)   expected_head; NEVER scans noetl.event
+```
+
+- The **local in-process buffer** the blueprint describes is realized as
+  the worker's `WalEventIndex` — a per-process read cache rebuilt from the
+  retained `noetl_events` WAL on boot (ephemeral `DeliverPolicy::All`
+  consumer; `NOETL_STATE_BUILDER_DURABLE=1` to revert to a persisted
+  cursor). It accelerates a process reading its own recent appends; it is
+  **not** a shared cache.
+- **`noetl.event` is now a projection.** Its role is audit + ad-hoc query
+  + replay reconstruction, not the source of truth and not on the drive's
+  read path.
+
+### 3.2 What this RFC adds for the result-event path
+
+The WAL today carries event envelopes. For the result-data tier, the same
+WAL is the trigger source for a **result materializer** (a second
+system-pool consumer of `noetl_events`, sibling to the event
+materializer):
+
+- It reads `call.done` events whose `reference` indicates an over-budget
+  result, derives the physical Feather key from the logical URI (§4), and
+  writes the Feather file to object store (§5).
+- It is at-least-once and idempotent: dedup on `event_id`; overwrite at the
+  resolved key (same property the event materializer already relies on via
+  `ON CONFLICT`).
+- **Decision (proposed):** the result materializer is a **separate
+  consumer** from the event materializer, not folded into it — so result
+  I/O (object-store latency) never back-pressures the `noetl.event` audit
+  fold that the lag alert guards.
+
+### 3.3 The result-event durability framing
+
+For **events**, publish-ack is already the boundary. For **results**, the
+boundary is the side-effecting-tool rule (§4.4): the result's
+publish-ack + URN existence is the commit point a resume checks. This is
+the one place the local-ahead-of-durable window has correctness bite, and
+it is scoped to side-effecting tools only — not every cycle.
+
+---
+
+## 4. Convention URNs (derivable addressing)
+
+### 4.1 Two layers (the naming module is shipped)
+
+Result names reuse the platform's existing Resource Locator (§4/§7/§8 of
+the [Global Hybrid Supercluster Blueprint](https://github.com/noetl/docs/blob/main/docs/architecture/noetl_global_hybrid_cloud_grid_distributed_architecture_blueprint.md)),
+**not** an invented `urn:noetl:result:...` grammar. The module exists and
+is unit-tested in `repos/tools/src/locator.rs` (`noetl_tools::locator`,
+v3.12.0):
+
+**Layer 1 — stable logical URI** (location-independent; what state
+carries; dedup/replay key on it; never renamed on
+migration/failover):
+
+```
+noetl://<tenant>/<project>/results/<execution_id>/<step>/<frame>/<row>/<attempt>@<version>
+```
+
+- `tenant`/`project` lead (multitenancy + sharding dimensions).
+- `frame`/`row` are mandatory for cursor fan-out — without them two rows
+  of one step collide. (`ResultCoordinates` carries both;
+  `command.rs` threads `cursor.{frame,row}` into `render_context`.)
+- `attempt`/`@version` disambiguate retries.
+
+**Layer 2 — topology resolution** (derivable, then one small registry):
+
+```
+shard_key = FNV1a(tenant + project + execution_affinity) % shard_count
+          → region + cell + shard           (ResultCoordinates::shard_key)
+physical  = noetl/env=…/region=…/cell=…/shard=…/tenant=…/project=…/
+            date=…/execution=…/results/<step>/<frame>/<row>/<attempt>.<ext>
+                                            (ResultCoordinates::physical_key)
+```
+
+A consumer that knows `(tenant, project, execution_id)` **derives** the
+home cell/shard and the object key with zero central lookup. The only
+registry is the small, slow-changing **cell endpoint map** (cell →
+provider/bucket/endpoint).
+
+### 4.2 What's wired vs unconsumed
+
+- **Wired:** the worker stamps `reference.uri` (the logical URI)
+  additively on over-budget results (`stamp_logical_uri`, `command.rs:1547`).
+- **Unconsumed:** nothing reads `reference.uri` yet. The server still
+  mints + resolves the legacy opaque `noetl://execution/...` ref; the
+  result store is still Postgres JSONB.
+- **Proposed (R02c + materializer):** server/orchestrator parse accepts
+  **both** shapes (back-compat); the materializer writes Feather at
+  `physical_key`; the read path resolves the logical URI → physical key →
+  object fetch. Flip minting so the logical URI **is** the stored ref only
+  after the read path proves out.
+
+### 4.3 The cell endpoint registry (new)
+
+The derivation gives `(region, cell, shard)`; turning a cell into a
+concrete bucket/endpoint needs the cell endpoint map. **Proposed:** a
+small server-served, cacheable registry (`GET /api/internal/cells` →
+`cell → {provider, bucket, endpoint, region}`), seeded from ops config —
+dozens of entries, not a per-fetch SPOF. Single-cell deployments (today)
+resolve every cell to the one configured bucket; the registry is the seam
+that lets the grid grow without changing names.
+
+### 4.4 The side-effect durability barrier
+
+The load-bearing correctness decision. Three atomic kinds, different
+treatment:
+
+| Atomic kind | Replay safety | Treatment |
+| :-- | :-- | :-- |
+| Condition evaluation | Pure — re-derives free | Local + async publish; never blocks. |
+| Tool, no side effect | Re-runnable | Local + async publish. |
+| Tool **with** side effect | **Not** replay-safe | Resume must not re-dispatch a cycle whose result URN already exists. |
+
+Before a resumed execution re-dispatches a side-effecting tool for
+`(execution_id, step, frame, row, attempt)`, it checks whether the derived
+result URN already exists (object HEAD / cycle acked). If it does, the
+cycle is skipped and the recorded result adopted. **Open (§7):** how a
+tool declares itself side-effecting — proposed as a **tool-registry
+attribute** (`side_effecting: true`) so the barrier knows where to block.
+
+---
+
+## 5. The Feather result tier
+
+### 5.1 What is stored vs derived
+
+- **Stored** (in object store): the result **payload bytes** — Arrow
+  Feather for tabular, JSON/Parquet for non-tabular.
+- **Derived** (never carried): the **location** — computed from the
+  logical URI via `physical_key`.
+- **Carried inline** (in the event, all tiers): the bounded `extracted`
+  predicate block — enough to evaluate guards/fan-out without a fetch.
+
+The size threshold that gates inline-vs-reference selects the tier:
+
+1. **Small result** → inline in the event; no object-store write.
+2. **Over-budget tabular** → Arrow **Feather** at the resolved key.
+   Feather is the on-disk form of the Arrow IPC stream the worker already
+   encodes (`noetl_tools::arrow_codec::try_encode_tabular_json` →
+   `TabularEncoding`, media type `ARROW_STREAM`); mmap-able, zero-copy from
+   `pyarrow` and the Rust `arrow` crate.
+3. **Over-budget non-tabular** (shell stdout, opaque HTTP JSON) →
+   JSON or Parquet at the same resolved key. **Open (§7):** JSON vs
+   Parquet as the fallback default.
+
+### 5.2 Tiering, eviction, GC
+
+- **Idempotent overwrite:** a fixed `@version` rewrites the same key; a
+  bumped version keeps every attempt (§7 open question on the default).
+- **GC by prefix:** per-execution / per-shard prefix delete on TTL or
+  explicit cleanup — the `system/scheduled_cleanup` playbook gains a
+  Feather-prefix sweep keyed off `expires_at` (already a `result_store`
+  column today).
+- **No hot-path eviction concern:** the drive never reads the Feather tier
+  for guard evaluation (the `extracted` block covers that); only an
+  explicit downstream consume (`input:` binding that needs the full
+  payload) fetches it.
+
+### 5.3 Relationship to the existing object-store refs + shm Arrow cache
+
+Three caches/stores, three distinct roles — the RFC keeps them separate:
+
+- **shm Arrow IPC cache** (`noetl-arrow-cache`, lease expiry) — **same-node
+  acceleration** for a payload handed between colocated blocks. Volatile;
+  not durable; survives this model unchanged.
+- **`noetl.result_store` (Postgres JSONB)** — today's durable store. The
+  Feather tier **replaces it** for over-budget payloads; small inline
+  results need no store at all. `result_store` may remain for a transition
+  window (dual-write behind a flag) then retire.
+- **Feather in object store** — the new **durable, cross-node, cross-cell**
+  tier, addressed by derived URN, replicated/DR'd via the §8 location
+  descriptor.
+
+### 5.4 The worked example → production path
+
+A WASM worked-example already proves the host-capability shape: the
+`reference-materializer` plug-in
+(`repos/worker/plugins/reference-materializer/src/lib.rs`) writes an
+Arrow/Feather buffer to object store via the granted `noetl.object_put`
+capability ring (it currently writes a hardcoded key
+`noetl/results/reference/0/0/1.feather`). **Production path (proposed):**
+generalize this into the `system/result_materializer` playbook that (a)
+derives the real `physical_key` from the event's logical URI, (b) calls
+`object_put`, and (c) is driven by the `noetl_events` WAL consumer — same
+plug-in-ring shape as the event materializer, hot-reloadable via catalog
+version bump (system-pool ADR Phase 4).
+
+---
+
+## 6. Correctness — idempotency, crash recovery, replay
+
+1. **Restart** reads the read model + the WAL up to the last offset its
+   executions were durably acked at (the off-server drive already does
+   this from `expected_head`; the result materializer from its durable
+   consumer cursor).
+2. **Replay the local-only tail:** pure conditions re-derive; re-runnable
+   tools re-run; **side-effecting tools are skipped if their result URN
+   already exists** (§4.4), else dispatched.
+3. **Both materializers are at-least-once + idempotent:** event
+   materializer dedups on `event_id` (`ON CONFLICT`); result materializer
+   overwrites at the resolved key. Neither reintroduces a `noetl.event`
+   scan.
+4. **Replay determinism:** the location is computed from the envelope +
+   shard function, never carried — so a replay of the same events resolves
+   to the same keys. This is the property the carried opaque ref could not
+   guarantee across migration/failover.
+
+---
+
+## 7. Open questions & risks (red-team)
+
+- **OQ1 — attempt/version semantics.** Overwrite-on-retry (fix `@version`)
+  vs keep-every-attempt (bump). Overwrite is GC-friendly; keep-every is
+  better for forensic replay. *Proposed default: overwrite; keep-every
+  behind a debug flag.*
+- **OQ2 — local tail bound before back-pressure.** How far local may run
+  ahead of the last ack. Too far widens the replay window + idempotency
+  burden; too tight approaches the synchronous write. *Needs a configurable
+  bound + a metric.*
+- **OQ3 — non-tabular fallback format.** JSON vs Parquet for the
+  over-budget non-tabular tier. *Leaning JSON for round-trip simplicity;
+  Parquet if columnar non-tabular shows up.*
+- **OQ4 — side-effect classification.** Tool-registry attribute
+  (`side_effecting`) is the proposed home; open whether some tools are
+  *conditionally* side-effecting (e.g. `http` GET vs POST) and need a
+  per-invocation predicate rather than a static flag.
+- **OQ5 — `result_store` retirement.** Dual-write window length; whether to
+  migrate historical rows or let them age out.
+- **OQ6 — cell endpoint registry ownership.** Server-served vs ops-config
+  static; cache TTL; behavior on registry miss (fail closed vs fall back to
+  default cell).
+- **Risk — object-store latency on the result path.** Mitigated by keeping
+  the result materializer a **separate** consumer (§3.2) so it never
+  back-pressures the event audit fold / lag alert.
+- **Risk — two writers of the same key.** Avoided: exactly one result
+  materializer instance per shard owns the write (execution-affinity, the
+  same single-owner property #116 established for the drive).
+
+---
+
+## 8. Phased rollout plan
+
+Phased + reversible, mirroring the #103 / #115 program. Each phase is
+behind a flag and kind-validated before the next.
+
+- **R-naming (done).** `noetl_tools::locator` module + worker stamps
+  `reference.uri` additively. ✅
+- **Phase A — server accepts the canonical URI (R02c).** Server +
+  orchestrator parse both legacy and canonical shapes (server adds the
+  `noetl-tools` dep). No behavior change; unblocks consumption. Repos:
+  `server`, `tools`.
+- **Phase B — result materializer writes Feather (flagged, shadow).**
+  Generalize the `reference-materializer` worked example into
+  `system/result_materializer`: WAL-driven, derives `physical_key`, writes
+  Feather to object store **in shadow** (writes the file; does not yet
+  serve reads). Add the cell endpoint registry (single-cell seed). Repos:
+  `worker`, `tools`, `ops`.
+- **Phase C — resolve-by-URN read path.** The `input:`/consume side
+  resolves the logical URI → physical key → object fetch, with the shm
+  Arrow cache in front for same-node hits. Validate Feather payload
+  round-trips. Repos: `server`, `worker`.
+- **Phase D — minting flip + `result_store` dual-write retirement.** The
+  logical URI becomes the stored ref; over-budget payloads stop writing
+  `noetl.result_store` (dual-write window, then drop). Repos: `server`,
+  `worker`, `ops`.
+- **Phase E — side-effect durability barrier.** Tool-registry
+  `side_effecting` attribute; resume skips a side-effecting cycle whose
+  result URN exists. Repos: `tools`, `worker`, `server`.
+- **Phase F — GC + DR.** Feather-prefix sweep in `system/scheduled_cleanup`;
+  §8 location-descriptor replication for multi-cell. Repos: `ops`,
+  `server`.
+
+Each phase ships its span + metric + `execution_id` correlation in the
+same change set (observability rule). Kind-validation gate per
+`deployment-validation.md` before any GKE rollout.
+
+---
+
+## 9. Dependencies & sequencing (vs #115 remainder, #107, #101)
+
+- **#103 (CQRS split) — CLOSED, live on prod.** Provides the stream, the
+  materializer, the sole-writer guarantee. This RFC's result materializer
+  is a sibling consumer on the same stream. **No blocker.**
+- **#101 (references-in-state) — CLOSED, reframed by #115.** Provides the
+  `extracted` predicate block (kept). Its carried `reference.ref` is the
+  thing this RFC supersedes by derivation. **No blocker.**
+- **#115 (decoupled context + event chain) — in progress, far along.**
+  Provides T1–T3 (chain walk, never-scan, reference-only schema). #104's
+  result-data tier is the **storage substrate** #115 Phase 1's
+  "schema-holds-refs-only" assumes. **Sequencing:** Phase A (canonical URI
+  acceptance) should land **after or with** #115's reference-only schema so
+  both agree the event carries `{logical_uri, extracted}` only. #115's
+  atomic-item context (Phase 5) and #104's resolve-by-URN read path (Phase
+  C) touch the same worker consume path — coordinate to avoid a merge
+  collision.
+- **#107 (server dissolution → global grid) — program roof.** #104 is
+  **program step 3** ("per-shard NATS-as-WAL; Postgres demoted to a derived
+  projection"). The event half of step 3 is done (Postgres-event is now a
+  projection); #104's result-data tier finishes step 3 by demoting the
+  *result* store too. Step 4 ("drop Postgres-as-source-of-truth →
+  projection-on-demand") **depends on** #104 Phase D landing. The cell
+  endpoint registry (§4.3) is the seam step 5 (cross-shard federation)
+  builds on. **#104 is on the critical path for #107 steps 4–5.**
+
+**Prerequisites before starting Phase B:** (1) #115 reference-only schema
+ratified so the event shape is settled; (2) a default tenant/project
+source threaded (single-tenant `default/default` today is fine for Phase
+A–C); (3) the object-store capability (`object_put`) confirmed available to
+the system pool in the target cluster (the worked example proves the kind
+path).
+
+---
+
+## 10. Out of scope
+
+- **Cross-shard federation / NATS superclusters** (#107 step 5) — the URN
+  scheme is designed to support it (topology resolves from the name), but
+  the federation routing + consistency design is its own note.
+- **The shm Arrow cache internals** (`noetl-arrow-cache`) — unchanged by
+  this RFC; same-node acceleration only.
+- **Event-WAL mechanics** — settled and shipped (#103/#115); this RFC does
+  not revisit publish-ack, the event materializer, or the chain walk.
+- **Multi-tenant tenant/project provisioning** — the URN carries the
+  coordinates; how tenants are created/billed is elsewhere.
+- **Re-charting the prod cutover** — the off-server CQRS cutover is live;
+  this is design-only and changes no prod default.
+
+---
+
+## 11. Recent activity
 
 | Date | What | Pointer |
 | :-- | :-- | :-- |
-| 2026-06-19 | **Off-server-drive × gate reconciliation PROVEN — the last real blocker before the `PUBLISH_ONLY` flip.** Gate-ON (`PUBLISH_ONLY=true`) **with** the off-server worker-driven drive (`PLUGIN_DRIVE=true`) + materializer sole writer is green on kind (the combo #103 only validated with the in-process drive): fresh exec + cursor fan-out → COMPLETED, server wrote 0 `noetl.event` rows (all PUBLISHED), materializer materialized all exactly once (rows==distinct, 0 dup, 0 catalog_id=0), read-your-writes held via the relocated trigger. The off-server drive does **not** read `noetl.event`; the server rebuilds `WorkflowState` from the committed log and passes the bounded state into `__orchestrate__`, so no worker-side read-cache was needed for steady state. Server v3.29.2 adds the WAL-rebuild for the crash-recovery edge: cold-cache apply rebuilds from the durable log instead of dropping the in-flight result (hard-kill-mid-drive → `cold_rebuild` → COMPLETED). Committed e2e rig `kind_validate_orchestrate_gate.sh`. | [server#238](https://github.com/noetl/server/pull/238) (v3.29.2) · [e2e#61](https://github.com/noetl/e2e/pull/61) |
-| 2026-06-16 | **R02b — worker stamps `reference.uri`.** Over-budget durable references now carry the stable logical URI `.../<frame>/<row>/<attempt>`. `nats::source::translate` copies the orchestrator-stamped `cursor.{frame,row}` into `render_context` (the executor Command drops raw metadata); dispatch site builds the URI via `ResultCoordinates`. Additive; first consumer is the materialiser. 3 tests. | [worker#98](https://github.com/noetl/worker/issues/98) · PR [worker#99](https://github.com/noetl/worker/pull/99) |
-| 2026-06-16 | **R02 / R02a — fan-out coordinate (tools).** `ResultCoordinates` gains `row` for the two-level cursor coordinate; logical URI + §7 key → `.../<frame>/<row>/<attempt>`. R02a (orchestrator stamps `cursor.{frame,row}` on body commands, `orchestrator.rs:948`) was already in place. v3.12.0. | [tools#69](https://github.com/noetl/tools/issues/69) · PR [tools#70](https://github.com/noetl/tools/pull/70) |
-| 2026-06-16 | **Round 01 — naming foundation.** Shared `noetl_tools::locator`: `ResourceLocator` (logical URI), `ResultCoordinates` (§7 physical key), `shard_key` (stable FNV-1a), `CellPlacement`, legacy parse. Pure scaffold, 12 unit tests, not yet wired. v3.11.0. | [tools#67](https://github.com/noetl/tools/issues/67) · PR [tools#68](https://github.com/noetl/tools/pull/68) |
-| 2026-06-16 | Umbrella opened; design blueprint landed + topology aligned with the Resource Locator | [#104](https://github.com/noetl/ai-meta/issues/104) · docs PR [docs#180](https://github.com/noetl/docs/pull/180) |
+| 2026-06-22 | **RFC upgraded for review.** Reconciled the 2026-06-16 blueprint with the now-live state: event-WAL half shipped (materializer sole writer, off-server chain-walk, `prev_event_id`, off-server CQRS cutover live on prod v3.39.5); RFC re-scoped to the **result-DATA** half (derivable-URN Feather tier, resolve-by-URN read path, side-effect barrier). Decided/proposed/open separated; phased plan A–F; #107 critical-path sequencing noted. Review requested on #104. | this page · [#104](https://github.com/noetl/ai-meta/issues/104) |
+| 2026-06-19 | **Off-server-drive × gate reconciliation PROVEN.** Gate-ON (`PUBLISH_ONLY=true`) with the off-server drive (`PLUGIN_DRIVE=true`) + materializer sole writer green on kind; server rebuilds bounded state from the committed log (read-your-writes via relocated trigger), cold-cache crash-recovery via WAL rebuild. | [server#238](https://github.com/noetl/server/pull/238) (v3.29.2) · [e2e#61](https://github.com/noetl/e2e/pull/61) |
+| 2026-06-16 | **R02b — worker stamps `reference.uri`** (the stable logical URI `.../<frame>/<row>/<attempt>`), additive; first consumer is the materialiser. | [worker#98](https://github.com/noetl/worker/issues/98) · PR [worker#99](https://github.com/noetl/worker/pull/99) |
+| 2026-06-16 | **R02 / R02a — fan-out coordinate (tools).** `ResultCoordinates` gains `row`; logical URI + §7 key → `.../<frame>/<row>/<attempt>`. v3.12.0. | [tools#69](https://github.com/noetl/tools/issues/69) · PR [tools#70](https://github.com/noetl/tools/pull/70) |
+| 2026-06-16 | **Round 01 — naming foundation.** Shared `noetl_tools::locator` (`ResourceLocator`, `ResultCoordinates`, `shard_key`, `CellPlacement`, legacy parse). 12 unit tests, not yet wired. v3.11.0. | [tools#67](https://github.com/noetl/tools/issues/67) · PR [tools#68](https://github.com/noetl/tools/pull/68) |
+| 2026-06-16 | Umbrella opened; design blueprint landed + topology aligned with the Resource Locator. | [#104](https://github.com/noetl/ai-meta/issues/104) · docs PR [docs#180](https://github.com/noetl/docs/pull/180) |
 
-## Next concrete steps
+## 12. Next concrete steps
 
-1. **Flip readiness (with #103):** the off-server-drive × gate
-   reconciliation is **done + proven** (2026-06-19). The only remaining
-   blocker before `PUBLISH_ONLY` is operator-safe is the **2
-   ExecutionService cancel/finalize sites** (still synchronous under the
-   gate; correct — no lost/double writes; need `AppState`). After that the
-   flip is a staged operator decision behind a materializer-lag alert.
-2. Red-team the blueprint's open questions: logical-URI version semantics
-   (overwrite-on-retry vs keep-every), local-tail bound before
-   back-pressure, non-tabular fallback format, how a tool declares itself
-   side-effecting (tool-registry attribute), and whether `execution_id`
-   affinity should feed `shard_key` so a single execution's results stay
-   co-celled.
-3. Extend the materialiser consumer to write Arrow Feather under the
-   derived URN; add the resolve-by-derived-URN read path.
-4. Switch the worker's over-budget reference from a carried opaque `ref`
-   to the logical URI (state carries tenant/project/execution coordinates
-   + `extracted` only); resolve it to the physical cell/shard location at
-   read time.
+1. **Review this RFC** — platform-owner ratification on #104 (decided vs
+   proposed vs open; the §9 #107 critical-path claim; OQ1/OQ3/OQ4
+   defaults).
+2. **Coordinate Phase A with #115's reference-only schema** so the event
+   shape (`{logical_uri, extracted}` only) is agreed before server-side
+   canonical-URI acceptance lands.
+3. **Phase B prototype** — promote the `reference-materializer` worked
+   example into `system/result_materializer` (derive real `physical_key`,
+   WAL-driven, shadow-write Feather), plus the single-cell endpoint
+   registry. Kind-validate the object-store write path.
+4. **Open the per-round sub-issues** (server/worker/tools/ops) once Phase A
+   scope is ratified, per `issue-tracking.md` Tier 2.
 
-## Related
+## 13. Related
 
+- [Umbrella: Decoupled Context + One-Level Event Chain (#115)](Umbrella-Decoupled-Context-Event-Chain)
+  — the reference-only schema + chain walk this builds on.
 - [Umbrella: Orchestrator Scaling](Umbrella-Orchestrator-Scaling) — the
-  references-in-state predicate block this builds on.
-- Blueprint predecessor: [Sink-Driven Data Storage](https://github.com/noetl/docs/blob/main/docs/architecture/sink_driven_storage.md)
-  (Python-era result-reference pattern).
+  `extracted` predicate block + CQRS lineage.
+- [Umbrella: System Pool Design](Umbrella-System-Pool-Design) — the
+  plug-in-ring system-pool shape both materializers run on.
+- Blueprint: [`event_wal_and_derivable_storage.md`](https://github.com/noetl/docs/blob/main/docs/architecture/event_wal_and_derivable_storage.md)
+  · predecessor [Sink-Driven Data Storage](https://github.com/noetl/docs/blob/main/docs/architecture/sink_driven_storage.md).
+- Naming source: [Global Hybrid Supercluster Blueprint](https://github.com/noetl/docs/blob/main/docs/architecture/noetl_global_hybrid_cloud_grid_distributed_architecture_blueprint.md)
+  §4 (Cell + Shard), §7 (Object Store), §8 (Resource Locator).

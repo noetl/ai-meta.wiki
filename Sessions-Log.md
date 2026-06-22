@@ -14,6 +14,43 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-22 — 📐 #104 RFC upgraded for review (Event WAL + derivable result storage)
+
+**Headline.** With the event-WAL half now live on prod, upgraded the
+[#104](https://github.com/noetl/ai-meta/issues/104) umbrella page from a
+tracking dashboard into a full RFC and re-scoped it to the remaining
+**result-DATA** half. Design-only — no prod changes, no code, no pointer
+bumps to runtime repos.
+
+**What landed.**
+
+- **RFC rewritten** at [Umbrella: Event WAL Storage](Umbrella-Event-WAL-Storage)
+  (matching the #115 RFC format): numbered sections, a decided/proposed/open
+  tenet table, NATS-as-WAL (live), convention URNs (locator shipped, adoption
+  proposed), the Feather result tier, correctness, red-team open questions, a
+  phased plan (A–F), and a §9 dependency/sequencing analysis vs #115 / #107 /
+  #101.
+- **Grounded in shipped code:** the event half is live (`materializer.rs`
+  sole writer of `noetl.event`; `state_builder.rs` chain-walk from
+  `expected_head`; `ChainHeads.link_batch` `prev_event_id`; off-server CQRS
+  cutover v3.39.5 on prod). The result half is **not**: result bytes still
+  live in Postgres `noetl.result_store.data` (JSONB), the logical
+  `reference.uri` is stamped but unconsumed, and no production object-store
+  Feather writer exists (only the `reference-materializer` WASM worked-example
+  proving the `object_put` capability path).
+- **Sequencing call:** #104's result-data tier finishes #107 program step 3
+  (demote the result store, as the event store was already demoted) and is on
+  the **critical path for #107 steps 4–5**.
+- **Home.md** Active-umbrella #104 row + Last-refreshed headline updated;
+  board 3 stays **In progress** (RFC under review, no lifecycle change).
+- Summary comment + review request posted on #104.
+
+**Pointers.** Wiki: `Umbrella-Event-WAL-Storage.md`, `Home.md`,
+`Sessions-Log.md`. Issue: [#104](https://github.com/noetl/ai-meta/issues/104).
+Blueprint it reconciles: [`event_wal_and_derivable_storage.md`](https://github.com/noetl/docs/blob/main/docs/architecture/event_wal_and_derivable_storage.md).
+
+---
+
 ## 2026-06-22 — 🔧 Merge release-server CI fix (repo-only, no version cut)
 
 **Headline.** Merged the `release-server` workflow fix that unblocks the
