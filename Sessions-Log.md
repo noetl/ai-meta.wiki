@@ -14,6 +14,63 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-22 — ✅ #123 SHIPPED + CLOSED — a non-iterable loop `in:` now fails loudly instead of silently wedging (server v3.39.6)
+
+**Headline.** Merged the reviewed fix for the silent off-server
+`commands=0` wedge on a non-iterable loop `in:`
+([server#258](https://github.com/noetl/server/pull/258), squash
+`275b914` → release **v3.39.6** `7f109a9`). A `loop` step whose `in:`
+expression rendered to a non-iterable value (e.g.
+`loop: { in: '{{ workload.batch_slots }}' }` when `batch_slots` is
+absent → null) **silently wedged** the execution at `commands=0` /
+RUNNING-forever under the prod-default off-server drive — looking
+identical to a hang. (This observability gap produced the
+false-positive #122 during the #120 2×2 repro.)
+
+**Root cause.** `evaluate_loop` already returns
+`CoreError::Validation("… did not evaluate to an iterable")`, and the
+**in-process** drive already turned that into a terminal
+`playbook.failed`. But under the off-server drive
+(`NOETL_ORCHESTRATE_PLUGIN_DRIVE=true`) the `system/orchestrate` wasm
+plug-in returns a structured `{"error":…}` envelope instead of an
+`OrchestrationResult`; `apply_worker_orchestration` couldn't decode that
+as a result, logged a WARN, recorded `decode_error`, and returned
+`Ok(0)` — no terminal event, so the run sat RUNNING forever. The
+v3.4.2 explicit validation error was lost when the drive moved
+off-server.
+
+**Fix.** Server `apply_worker_orchestration` now decodes the drive ERROR
+envelope (`decode_orchestrate_error`) and emits a terminal
+`playbook.failed` (metric `noetl_orchestrate_drive_total{stage="drive_error"}`,
+structured `execution_id`), matching the in-process drive — a transient
+decode miss (no envelope) stays on the benign re-drive path.
+orchestrate-core prefixes the offending step name onto the existing
+`evaluate_loop` error (`prefix_loop_step_error`). An *empty* iterable
+(`[]`/`{}`) still short-circuits to `next` — only a *non-iterable*
+errors.
+
+**Validation.** 600 server + 135 orchestrate-core tests + clippy clean.
+Kind-validated prod-exact (`PLUGIN_DRIVE=true` + `PUBLISH_ONLY=true` +
+`STATE_BUILDER=offserver`): an absent `workload.batch_slots` → **FAILED**
+with `loop step 'process': Loop expression '{{ workload.batch_slots }}'
+did not evaluate to an iterable (got null)`; a valid `[1,2,3]` loop still
+COMPLETED 3-way; #120 barrier and #124 binding behavior unaffected;
+0 pod restarts.
+
+**Wrap-up.** Code-only fix — server-only (worker stays v5.40.3); ships
+to prod on a future server rollout. **PROD was NOT redeployed this
+session** — it stays healthy on v3.39.5 + the live off-server cutover.
+ai-meta `repos/server` pointer bumped → v3.39.6; #123 closed (deliberate
+`Closes #123`) + roadmap board 3 → Done. #127 (batch PFT throughput
+plateau) stays OPEN — separate perf follow-up.
+
+**Pointers.** PR [server#258](https://github.com/noetl/server/pull/258)
+(squash `275b914` → release `7f109a9` = v3.39.6) · ai-meta umbrella
+[#123](https://github.com/noetl/ai-meta/issues/123) ·
+[Umbrella-Decoupled-Context-Event-Chain](Umbrella-Decoupled-Context-Event-Chain).
+
+---
+
 ## 2026-06-22 — ✅ #121 SECOND-HALF SHIPPED + CLOSED — off-server `system/*` WAL-chain wedge fully fixed (server v3.39.5); PROD off-server re-cutover (3rd attempt)
 
 **Headline.** Merged the reviewed second-half fix for the off-server
