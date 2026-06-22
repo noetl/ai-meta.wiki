@@ -405,18 +405,24 @@ behind a flag and kind-validated before the next.
 
 - **R-naming (done).** `noetl_tools::locator` module + worker stamps
   `reference.uri` additively. ✅
-- **Phase A — server accepts the canonical URI (R02c).** ✅ **Implemented +
-  kind-validated, in review (2026-06-22).** Server parses both legacy and
-  canonical shapes via the shared `noetl_tools::locator` (`parse_result_ref` +
-  `ResultRef`); a shadow-accept hook on the `normalize_event_to_row` chokepoint
-  validates `reference.uri` and records `noetl_result_uri_accept_total{outcome}`,
-  never failing the event. Gated behind `NOETL_RESULT_URI_ACCEPT` (default off /
-  byte-identical no-op); no schema change (the URI is already persisted in the
-  `reference` JSON). [noetl/server#260](https://github.com/noetl/server/pull/260)
-  + [noetl/e2e#75](https://github.com/noetl/e2e/pull/75) (rig). **New OQ7
-  surfaced:** `noetl-tools` has no feature to pull just the locator (drags
-  duckdb/kube/arrow-flight into the server) — recommend a slim `noetl-locator`
-  crate before Phase B. Repos: `server`, (`tools` for the slim-crate follow-up).
+- **Phase A — server accepts the canonical URI (R02c).** ✅ **MERGED
+  (2026-06-22), flag default-off — inert in prod until a future server
+  rollout.** Server parses both legacy and canonical shapes via the slim
+  `noetl-locator` (`parse_result_ref` + `ResultRef`); a shadow-accept hook on
+  the `normalize_event_to_row` chokepoint validates `reference.uri` and records
+  `noetl_result_uri_accept_total{outcome}`, never failing the event. Gated
+  behind `NOETL_RESULT_URI_ACCEPT` (default off / byte-identical no-op); no
+  schema change (the URI is already persisted in the `reference` JSON).
+  **OQ7 resolved in the same change set:** the locator was extracted into the
+  lean, dependency-free `noetl-locator` crate (pure `std`) so the control plane
+  parses the URI without pulling noetl-tools' heavy graph
+  (duckdb/kube/arrow/tonic/rhai/gcp_auth confirmed **absent** from the server
+  tree); `noetl-tools` re-exports it as `noetl_tools::locator` so the worker
+  stamp path is unchanged. Shipped: [noetl/tools#76](https://github.com/noetl/tools/pull/76)
+  (→ `noetl-tools 3.15.0` + new `noetl-locator 0.1.0` on crates.io) +
+  [noetl/server#260](https://github.com/noetl/server/pull/260) (→ `noetl-server
+  3.40.0`) + [noetl/e2e#75](https://github.com/noetl/e2e/pull/75) (rig). Repos:
+  `tools`, `server`, `e2e`.
 - **Phase B — result materializer writes Feather (flagged, shadow).**
   Generalize the `reference-materializer` worked example into
   `system/result_materializer`: WAL-driven, derives `physical_key`, writes
@@ -499,6 +505,7 @@ path).
 
 | Date | What | Pointer |
 | :-- | :-- | :-- |
+| 2026-06-22 | **Phase A MERGED** (flag default-off, inert in prod until a future server rollout enables it). Slim dependency-free **`noetl-locator 0.1.0`** extracted + published to crates.io (resolves OQ7 — heavy graph stays off the control plane; `noetl-tools` re-exports it); server accepts the canonical result URI behind `NOETL_RESULT_URI_ACCEPT`. Dep repointed git→`0.1.0` pre-merge; 623 server tests green, heavy crates (duckdb/kube/arrow/tonic/rhai/gcp_auth) absent. | [tools#76](https://github.com/noetl/tools/pull/76) (`noetl-tools 3.15.0`) · [server#260](https://github.com/noetl/server/pull/260) (`noetl-server 3.40.0`) · [e2e#75](https://github.com/noetl/e2e/pull/75) · [#104](https://github.com/noetl/ai-meta/issues/104) |
 | 2026-06-22 | **Phase A implemented + kind-validated — in review.** Server accepts the canonical result URI (`parse_result_ref` accepts both shapes via `noetl_tools::locator`; shadow-accept hook on `normalize_event_to_row` records `noetl_result_uri_accept_total{outcome}`, never fails the event; gated `NOETL_RESULT_URI_ACCEPT`, default off / no-op; no schema change). Kind gate-ON: flag-on `{canonical}` +1, flag-off Δ0, both COMPLETED, sole-writer intact. Surfaced **OQ7** (slim `noetl-locator` crate — `noetl-tools` drags its whole graph into the server). | [server#260](https://github.com/noetl/server/pull/260) · [e2e#75](https://github.com/noetl/e2e/pull/75) · server.wiki@7993b02 · [#104](https://github.com/noetl/ai-meta/issues/104#issuecomment-4770756908) |
 | 2026-06-22 | **RFC upgraded for review.** Reconciled the 2026-06-16 blueprint with the now-live state: event-WAL half shipped (materializer sole writer, off-server chain-walk, `prev_event_id`, off-server CQRS cutover live on prod v3.39.5); RFC re-scoped to the **result-DATA** half (derivable-URN Feather tier, resolve-by-URN read path, side-effect barrier). Decided/proposed/open separated; phased plan A–F; #107 critical-path sequencing noted. Review requested on #104. | this page · [#104](https://github.com/noetl/ai-meta/issues/104) |
 | 2026-06-19 | **Off-server-drive × gate reconciliation PROVEN.** Gate-ON (`PUBLISH_ONLY=true`) with the off-server drive (`PLUGIN_DRIVE=true`) + materializer sole writer green on kind; server rebuilds bounded state from the committed log (read-your-writes via relocated trigger), cold-cache crash-recovery via WAL rebuild. | [server#238](https://github.com/noetl/server/pull/238) (v3.29.2) · [e2e#61](https://github.com/noetl/e2e/pull/61) |
@@ -509,17 +516,20 @@ path).
 
 ## 12. Next concrete steps
 
-1. **Review this RFC** — platform-owner ratification on #104 (decided vs
-   proposed vs open; the §9 #107 critical-path claim; OQ1/OQ3/OQ4
-   defaults).
-2. **Coordinate Phase A with #115's reference-only schema** so the event
-   shape (`{logical_uri, extracted}` only) is agreed before server-side
-   canonical-URI acceptance lands.
-3. **Phase B prototype** — promote the `reference-materializer` worked
+1. **Enable `NOETL_RESULT_URI_ACCEPT` on a future server rollout** — Phase A
+   is merged and inert (flag default-off). Flipping it on a kind/staging
+   rollout exercises the shadow-accept hook before Phase B builds on it.
+2. **Review the rest of the RFC** — platform-owner ratification on #104
+   (decided vs proposed vs open; the §9 #107 critical-path claim;
+   OQ1/OQ3/OQ4 defaults).
+3. **Coordinate Phase B with #115's reference-only schema** so the event
+   shape (`{logical_uri, extracted}` only) is agreed before the result
+   materializer writes Feather.
+4. **Phase B prototype** — promote the `reference-materializer` worked
    example into `system/result_materializer` (derive real `physical_key`,
    WAL-driven, shadow-write Feather), plus the single-cell endpoint
    registry. Kind-validate the object-store write path.
-4. **Open the per-round sub-issues** (server/worker/tools/ops) once Phase A
+5. **Open the per-round sub-issues** (server/worker/tools/ops) once Phase B
    scope is ratified, per `issue-tracking.md` Tier 2.
 
 ## 13. Related

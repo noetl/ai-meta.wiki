@@ -14,6 +14,50 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-22 — 📦 #104 Phase A MERGED — slim `noetl-locator 0.1.0` extracted + published; server accepts the canonical result URI (flag default-off, repo-only)
+
+**Headline.** Executed the #104 Phase A merge sequence end-to-end —
+extracted the slim, dependency-free `noetl-locator` crate, published
+`noetl-locator 0.1.0` to crates.io, and merged the server accept hook
+behind a default-off flag. No prod deploy (Phase A reaches prod on a
+later server rollout).
+
+**What landed.**
+
+1. **[tools#76](https://github.com/noetl/tools/pull/76)** —
+   squash-merged with a **`feat(locator):`** subject (the PR was titled
+   `refactor(locator):`, which semantic-release treats as non-bumping →
+   would have published no release). The `feat` subject cut
+   **noetl-tools v3.15.0** (`dc0c5d8`) and the release CI published the
+   new workspace member **`noetl-locator 0.1.0`** to crates.io
+   (member-publish ordering: locator before the root crate, same shape
+   as `noetl-directives`). The crate is pure `std` — ResourceLocator,
+   ResultCoordinates, shard_key, CellPlacement, legacy-ref parse —
+   re-exported as `noetl_tools::locator` so the worker stamp path is
+   unchanged.
+2. **[server#260](https://github.com/noetl/server/pull/260)** —
+   repointed the temporary git-dep (`noetl-locator = { git = …, branch
+   = … }`) to **`noetl-locator = "0.1.0"`**, re-resolved the lockfile
+   off crates.io, confirmed `cargo build`/`cargo tree` resolve from the
+   registry and the heavy graph stays absent from the control plane
+   (duckdb / kube / arrow / tonic / rhai / gcp_auth = 0 occurrences),
+   623 server tests green; committed (`92fbceb`) + pushed, then
+   squash-merged → **noetl-server v3.40.0** (`c89d078`). The server
+   accepts the canonical result URI behind `NOETL_RESULT_URI_ACCEPT`
+   (default off / no-op).
+3. **[e2e#75](https://github.com/noetl/e2e/pull/75)** — squash-merged
+   the Phase A kind validation rig (`eeca8b7`).
+
+**Resolves OQ7** (the umbrella's open question — noetl-tools dragged its
+whole dependency graph onto the control plane just to parse a URI).
+
+**ai-meta change set.** Pointers bumped `repos/tools`→`dc0c5d8`,
+`repos/server`→`c89d078`, `repos/e2e`→`eeca8b7`; wiki Home +
+Sessions-Log + Releases + ecosystem-map + Umbrella-Event-WAL-Storage
+(Phase A → MERGED). #104 stays OPEN (Phases B–F ahead).
+
+---
+
 ## 2026-06-22 — 🐘 #95 CLOSED — postgres `pg_value_to_json` temporal/identity serialization shipped to prod
 
 **Headline.** Shipped the [#95](https://github.com/noetl/ai-meta/issues/95)
