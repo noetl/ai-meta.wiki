@@ -65,6 +65,26 @@ away: `kubectl -n noetl set env deploy/noetl-server-rust
 NOETL_EVENT_INGEST_PUBLISH_ONLY=false NOETL_STATE_BUILDER=server`
 (+ system-pool `STATE_BUILDER=server`).
 
+**Phase C — pin the live cutover into the prod manifests
+([ops#201](https://github.com/noetl/ops/pull/201), squash `9c94de5`).**
+The Phase-B cutover was applied imperatively (`kubectl set image` /
+`set env`), so the committed prod manifests drifted from live — they
+still pinned the v3.39.1 server / v5.40.2 worker images and the
+pre-cutover gate-off config, so a future `kubectl apply` would have
+silently reverted the cutover. ops#201 rewrites the three prod
+manifests to match the running state field-by-field (verified against
+the live deployments before editing): `server-rust-deployment-prod.yaml`
+→ image `@feaac0c5` (v3.39.5) + `NOETL_EVENT_INGEST_PUBLISH_ONLY=true`
++ adds `NOETL_STATE_BUILDER=offserver`; `worker-rust-deployment-prod.yaml`
+→ image `@5e80493b` (v5.40.3); `worker-system-pool-deployment-prod.yaml`
+→ image `@5e80493b` (v5.40.3) + `NOETL_MATERIALIZER_ENABLED=true` +
+`NOETL_STATE_BUILDER=server`→`offserver`. Apply is now a **no-op** (all
+managed fields incl. replicas equal live; KEDA still owns worker-rust's
+count above its floor of 2, by design). No cluster apply was run — the
+live state was already the target. ai-meta `repos/ops` pointer bumped
+`d6633f6`→`9c94de5`. The ops repo has no auto-apply CI, so merging only
+aligned source-of-truth. Refs noetl/ai-meta#107.
+
 ---
 
 ## 2026-06-21 — ✅ #121 FIRST-HALF SHIPPED (partial) — off-server WAL-chain-incomplete loop on `system/` executions FIXED; live prod off-server-cutover wedge captured as the real-world repro
