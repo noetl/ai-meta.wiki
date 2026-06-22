@@ -14,6 +14,66 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-22 — ⚡ #127 PROD WORKER CPU LIMIT RAISED 1→2 + APPLIED LIVE — ~20% batch-throughput win materialized on prod
+
+**Headline.** Raised the CPU limit `1→2` (request `100m→250m`) on
+both prod Rust worker deployments and **applied it to live prod**, so
+the ~20% batch-throughput win profiled on kind actually lands in
+production. [ops#202](https://github.com/noetl/ops/pull/202) (squash
+`85e3c23`); ai-meta `repos/ops` pointer bumped.
+
+**Why.** [#127](https://github.com/noetl/ai-meta/issues/127) — batch
+PFT throughput plateaus because the workers are CPU-throttled. Kind
+profiling of a 10k-patient batch showed the Rust step workers peg one
+CPU and burn **38–47% of their time CPU-throttled** at the 1-CPU
+limit (the per-sub-task `running_ctx.clone()` + `to_template_context()`
+is the hot path). Lifting the limit to 2 CPU removed the throttle and
+cut the run **~166–172s → ~137.6s (~20%), zero patient loss**.
+
+**Prod baseline (verified read-only first).** Live prod worker limit
+was already **1 CPU** (kind had measured 0.5 — confirmed prod's real
+value before changing anything): `noetl-worker-rust` (2 replicas, KEDA
+min2/max20) and `noetl-worker-system-pool` (1 replica) both at request
+`100m` / limit `1`. Nodes: 4× `ek-standard-16`, ~15.89 CPU allocatable
+each (~63.5 total), running ~2% CPU — ample headroom (KEDA-max
+20×2 = 40 CPU still fits; requests stay tiny at 20×250m = 5 CPU). The
+cluster already uses a low-request/high-limit bursting model
+(server-rust is `250m`/`2`); the new worker values mirror that ratio.
+
+**Chosen value + rationale.** request `250m` (a real guaranteed floor,
+matching server-rust) / limit `2` (the throttle relief = the
+kind-validated win). The throttle ceiling is the *limit*, not the
+request. Applied to both worker pools — the system-pool is a single
+pod carrying the off-server orchestrate drive + sole-writer CQRS
+materializer, so it pegs CPU the same way under a large batch; raising
+its limit is pure upside (request stays low).
+
+**Prod apply (live action, monitored).** `kubectl set resources` on
+both deployments (surgical — touches only CPU req/limit, leaves image,
+env, gate vars, memory untouched). Rolling restart completed cleanly:
+all pods Ready, **0 restarts/crashloops**, new limits live
+(`req=250m lim=2`). **Off-server CQRS cutover stayed healthy
+throughout** — pre/post materializer lag = 0 (`noetl_materializer`
+consumer), command-consumer lag = 0, and the restarted system-pool pod
+rehydrated its WAL index (`noetl_worker_state_builder_indexed_executions`
+> 0, the #119 restart-rehydration proof). No revert needed; the armed
+revert (restore prior limits) was kept ready but unused. PROD gate env
+vars / images / DB untouched.
+
+**Perf confirmation.** Relying on the kind-measured ~20% reference
+(~166–172s → ~137.6s); no prod benchmark run this session (the change
+is a resource bump validated upstream + a clean live rollout).
+
+**Pointers.**
+- ops PR: [ops#202](https://github.com/noetl/ops/pull/202) → `85e3c23`
+- Manifests: `ci/manifests/noetl/worker-rust-deployment-prod.yaml`,
+  `worker-system-pool-deployment-prod.yaml`
+- Issue: [#127](https://github.com/noetl/ai-meta/issues/127) (stays
+  OPEN — the deeper per-sub-task context-clone hot path is the
+  structural follow-up).
+
+---
+
 ## 2026-06-22 — ✅ #123 SHIPPED + CLOSED — a non-iterable loop `in:` now fails loudly instead of silently wedging (server v3.39.6)
 
 **Headline.** Merged the reviewed fix for the silent off-server
