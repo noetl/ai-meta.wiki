@@ -14,6 +14,68 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-21 — ✅ #121 SHIPPED + CLOSED — off-server WAL-chain-incomplete loop on `system/` executions FIXED; live prod off-server-cutover wedge captured as the real-world repro
+
+**Headline.** Merged the reviewed fix for the off-server WAL-chain-incomplete
+re-drive loop ([server#256](https://github.com/noetl/server/pull/256), squash
+`28b17cb` → semantic release **noetl-server v3.39.4** `77aaa06`). **Server-only**
+— the diff is confined to `src/handlers/events.rs` + `src/state.rs` (the server
+binary's HTTP claim handlers + the server-side `ChainHeads` struct); it touches
+no shared crate (`orchestrate-core`, `noetl-tools`) the worker consumes, so the
+worker / system-pool need **no rebuild**.
+
+**Two distinct defects.**
+
+1. **Orphaned `command.claimed` (NULL `prev_event_id`).** The gate-off
+   `claim_command` writes the `command.claimed` row with a raw in-tx INSERT
+   (atomic with the claim), and `handle_batch_events` does the same for the
+   gate-off batch path — both bypass the `event_write::emit_events` /
+   `ChainHeads` link chokepoint, so `prev_event_id` was never stamped AND the
+   per-execution chain head was never advanced. The next event
+   (`command.started`) then linked back to `command.issued`, skipping the
+   orphaned claim, so the off-server `chain_walk_from` hit a NULL-prev
+   non-genesis head → `build_spine_to` `Incomplete`. This fired for **every**
+   `system/` playbook because `should_publish` is false for system executions
+   even under a global `PUBLISH_ONLY=true`. Fixed by stamping `prev_event_id`
+   via `ChainHeads::link_batch` on both gate-off INSERT paths (same
+   advance-then-write ordering `emit_events` already uses).
+
+2. **The actual loop.** The stateless off-server drive builds state from the
+   `noetl_events` WAL, but system-execution events INSERT to `noetl.event` and
+   never enter the WAL, so the worker's WAL build could never complete → the
+   drive returned the `__offserver_retry__` no-op → the server reconciler
+   re-drove → repeat. Fixed by gating the off-server WAL drive on
+   `should_publish(catalog_id)`; `system/` executions drive **server-built**
+   (read `noetl.event`).
+
+**Validation.** 598 server tests pass + clippy clean (new `state.rs` unit test
+`chain_head_claim_orphan_vs_linked` models the orphan-vs-linked pointer walk).
+Kind, prod-exact (`PUBLISH_ONLY=true` + `STATE_BUILDER=offserver`, single
+replica): BEFORE — `command.claimed prev=NULL`, 17×+ `WAL chain incomplete`,
+wedged RUNNING 120s+; AFTER — chain fully linked (0 orphans), 0 loop lines,
+`system/scheduled_cleanup` **COMPLETED in 6s**; non-system off-server unaffected.
+
+**Live prod repro (read-only; no prod change made this session).** The full
+off-server cutover was attempted on prod earlier (server v3.39.3 + off-server
+gate) and **WEDGED**: the drive `applied` counter froze while
+`dispatched_offserver_stateless` / `offserver_retry` climbed in lockstep to
+~389, the system pool logged `WAL chain incomplete; returning no-op` for
+multiple executions (including prod's own `327130580493803520`), all with
+`prev_event_id=NULL`. The armed revert (`PUBLISH_ONLY=false` +
+`STATE_BUILDER=server`) recovered cleanly. This is the real-world reproduction
+of #121 and confirms #121 is the blocker for the prod off-server cutover (a
+separate follow-up task). PROD GKE default (`STATE_BUILDER=server`) + all
+defaults untouched here.
+
+**Pointers.** ai-meta `repos/server` pointer bumped to v3.39.4 `77aaa06`; wiki
+Home (Last-refreshed + Recently-closed + Ecosystem-map server cell +
+Sessions-log preview + Releases preview) + Releases v3.39.4 row +
+Umbrella-Decoupled-Context-Event-Chain Recent-activity row; roadmap board 3
+#121 → Done. **#123** (loop-non-iterable observability) + **#127** (batch PFT
+throughput plateau) stay OPEN — separate, not resolved by this.
+
+---
+
 ## 2026-06-21 — ✅ #125 + #126 SHIPPED + CLOSED — task_sequence control flow and http tool body data-shape fixed; 10×1000 batch pft_flow_test clean
 
 **Headline.** Fixed the two Python→Rust regressions that blocked the batch
