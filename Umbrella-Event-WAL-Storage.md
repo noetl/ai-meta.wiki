@@ -380,6 +380,15 @@ version bump (system-pool ADR Phase 4).
 - **OQ6 — cell endpoint registry ownership.** Server-served vs ops-config
   static; cache TTL; behavior on registry miss (fail closed vs fall back to
   default cell).
+- **OQ7 — locator dependency shape (surfaced in Phase A, 2026-06-22).** Phase A
+  followed RFC §8's "server adds the `noetl-tools` dep," but `noetl-tools` has no
+  feature gating just the pure-`std` `locator` module — `duckdb` (bundled C++),
+  `kube`, `arrow-flight`, `tonic`, `rhai`, `gcp_auth` are non-optional core deps,
+  so the entire tool-registry graph lands in the control-plane server (the
+  musl-static image still builds clean, so it's a cost not a blocker). *Proposed:
+  extract `locator` into a slim, dependency-light `noetl-locator` crate that both
+  `noetl-tools` and the server depend on — same single source of truth, none of
+  the weight. Decide before Phase B/C add more `locator` call sites server-side.*
 - **Risk — object-store latency on the result path.** Mitigated by keeping
   the result materializer a **separate** consumer (§3.2) so it never
   back-pressures the event audit fold / lag alert.
@@ -396,10 +405,18 @@ behind a flag and kind-validated before the next.
 
 - **R-naming (done).** `noetl_tools::locator` module + worker stamps
   `reference.uri` additively. ✅
-- **Phase A — server accepts the canonical URI (R02c).** Server +
-  orchestrator parse both legacy and canonical shapes (server adds the
-  `noetl-tools` dep). No behavior change; unblocks consumption. Repos:
-  `server`, `tools`.
+- **Phase A — server accepts the canonical URI (R02c).** ✅ **Implemented +
+  kind-validated, in review (2026-06-22).** Server parses both legacy and
+  canonical shapes via the shared `noetl_tools::locator` (`parse_result_ref` +
+  `ResultRef`); a shadow-accept hook on the `normalize_event_to_row` chokepoint
+  validates `reference.uri` and records `noetl_result_uri_accept_total{outcome}`,
+  never failing the event. Gated behind `NOETL_RESULT_URI_ACCEPT` (default off /
+  byte-identical no-op); no schema change (the URI is already persisted in the
+  `reference` JSON). [noetl/server#260](https://github.com/noetl/server/pull/260)
+  + [noetl/e2e#75](https://github.com/noetl/e2e/pull/75) (rig). **New OQ7
+  surfaced:** `noetl-tools` has no feature to pull just the locator (drags
+  duckdb/kube/arrow-flight into the server) — recommend a slim `noetl-locator`
+  crate before Phase B. Repos: `server`, (`tools` for the slim-crate follow-up).
 - **Phase B — result materializer writes Feather (flagged, shadow).**
   Generalize the `reference-materializer` worked example into
   `system/result_materializer`: WAL-driven, derives `physical_key`, writes
@@ -482,6 +499,7 @@ path).
 
 | Date | What | Pointer |
 | :-- | :-- | :-- |
+| 2026-06-22 | **Phase A implemented + kind-validated — in review.** Server accepts the canonical result URI (`parse_result_ref` accepts both shapes via `noetl_tools::locator`; shadow-accept hook on `normalize_event_to_row` records `noetl_result_uri_accept_total{outcome}`, never fails the event; gated `NOETL_RESULT_URI_ACCEPT`, default off / no-op; no schema change). Kind gate-ON: flag-on `{canonical}` +1, flag-off Δ0, both COMPLETED, sole-writer intact. Surfaced **OQ7** (slim `noetl-locator` crate — `noetl-tools` drags its whole graph into the server). | [server#260](https://github.com/noetl/server/pull/260) · [e2e#75](https://github.com/noetl/e2e/pull/75) · server.wiki@7993b02 · [#104](https://github.com/noetl/ai-meta/issues/104#issuecomment-4770756908) |
 | 2026-06-22 | **RFC upgraded for review.** Reconciled the 2026-06-16 blueprint with the now-live state: event-WAL half shipped (materializer sole writer, off-server chain-walk, `prev_event_id`, off-server CQRS cutover live on prod v3.39.5); RFC re-scoped to the **result-DATA** half (derivable-URN Feather tier, resolve-by-URN read path, side-effect barrier). Decided/proposed/open separated; phased plan A–F; #107 critical-path sequencing noted. Review requested on #104. | this page · [#104](https://github.com/noetl/ai-meta/issues/104) |
 | 2026-06-19 | **Off-server-drive × gate reconciliation PROVEN.** Gate-ON (`PUBLISH_ONLY=true`) with the off-server drive (`PLUGIN_DRIVE=true`) + materializer sole writer green on kind; server rebuilds bounded state from the committed log (read-your-writes via relocated trigger), cold-cache crash-recovery via WAL rebuild. | [server#238](https://github.com/noetl/server/pull/238) (v3.29.2) · [e2e#61](https://github.com/noetl/e2e/pull/61) |
 | 2026-06-16 | **R02b — worker stamps `reference.uri`** (the stable logical URI `.../<frame>/<row>/<attempt>`), additive; first consumer is the materialiser. | [worker#98](https://github.com/noetl/worker/issues/98) · PR [worker#99](https://github.com/noetl/worker/pull/99) |
