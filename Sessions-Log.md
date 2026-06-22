@@ -14,6 +14,68 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-22 — 🪶 #104 Phase B MERGED — shadow Feather result tier
+
+**Headline.** Merged the 5 #104 Phase B PRs in dependency order and
+bumped the ai-meta pointers. The shadow Feather result-DATA tier now
+lives on `main` across worker / tools / server / ops / e2e, with every
+flag **default-off → inert in prod** until a future rollout. **#104
+stays OPEN** (Phases C–F remain).
+
+**What landed (dependency order).**
+
+1. **`noetl/tools#77`** → **noetl-tools v3.16.0** (`740a2c2` merge →
+   release `7da39d8`) + new **noetl-locator v0.1.1** published to
+   crates.io. The PR adds the additive `ResultCoordinates::parse` /
+   `from_locator` (the inverse of `logical_uri`) to the slim,
+   dependency-free `noetl-locator` member. **Release mechanics
+   correction applied pre-merge:** semantic-release's `prepareCmd`
+   bumps only the *root* `Cargo.toml`, and the publish step *skips*
+   `noetl-locator` when its version is already on crates.io (0.1.0,
+   Phase A) — so a member version bump is required for the locator to
+   publish. Bumped `noetl-locator/Cargo.toml` 0.1.0→**0.1.1** (additive
+   → patch keeps the root `^0.1` dep + server's `^0.1.0` resolving the
+   new version) and pushed to the PR branch before merging. Confirmed
+   on crates.io: `noetl-locator 0.1.1` + `noetl-tools 3.16.0`.
+2. **No downstream repoint needed.** Verified before merging
+   server/worker: neither carries a temporary git/branch dep on
+   unpublished code. `noetl/server` resolves `noetl-locator ^0.1.0`
+   from the registry (`registry+…crates.io-index`, doesn't use the new
+   API); `noetl/worker` resolves `noetl-tools ^3.14.2` from the
+   registry and uses a self-contained local `coords_from_uri`
+   inversion (the swap to `from_locator` is the explicitly-deferred
+   Phase-B follow-up). No `[patch]`, no `git =`, no `branch =`. The
+   task's conditional repoint did not fire.
+3. **`noetl/server#261`** → **noetl-server v3.41.0** (`48ad318` merge →
+   release `4a6659e`). Ensures the sibling `noetl_result_materializer`
+   durable consumer at stream-birth (own ack cursor); no new deps,
+   control plane stays slim.
+4. **`noetl/worker#127`** → **noetl-worker v5.41.0** (`c1adb7f` merge →
+   release `4b1c15b`). The `src/result_materializer.rs` consume-loop
+   writes the over-budget result (tabular → Arrow Feather, non-tabular
+   → JSON, small → inline no-op) to the derived §7 key alongside
+   `noetl.result_store`; gated `NOETL_RESULT_MATERIALIZER_ENABLED`
+   (default off → not spawned → no-op).
+5. **`noetl/ops#203`** (`c92753c`) — `NOETL_RESULT_MATERIALIZER_ENABLED`
+   (default `false`) + single-cell seed `NOETL_RESULT_CELL_ENV/REGION/CELL`
+   on the kind system-pool deployment; prod manifests untouched.
+6. **`noetl/e2e#76`** (`04c3332`) — `kind_validate_result_materializer.sh`
+   + `test_large_tabular_result.yaml` (the flag-on Feather/JSON + flag-off
+   Δ0 rig, validated pre-merge).
+
+**Validation.** All 5 PRs were kind-validated upstream pre-merge
+(gate-ON: tabular → real Arrow `.feather` 269 KB, non-tabular → `.json`,
+flag-off Δ0, event-materializer sole-writer intact every leg). No prod
+deploy this session — repo-only; the tier reaches prod only on a future
+rollout that enables the flag.
+
+**Pointers bumped (ai-meta).** `repos/tools` → `7da39d8`, `repos/server`
+→ `4a6659e`, `repos/worker` → `4b1c15b`, `repos/ops` → `c92753c`,
+`repos/e2e` → `04c3332`. Wiki: Home + Sessions-Log + Releases +
+Umbrella-Event-WAL-Storage (Phase B → MERGED).
+
+---
+
 ## 2026-06-22 — 🪶 #104 Phase B implemented + kind-validated — shadow Feather result tier (in review, flag default-off)
 
 **Headline.** Built the result-DATA half of #104: a *separate*

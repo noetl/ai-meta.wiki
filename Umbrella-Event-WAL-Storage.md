@@ -13,12 +13,14 @@ Tracking issue: [noetl/ai-meta#104](https://github.com/noetl/ai-meta/issues/104)
 > of `noetl.event`, the off-server drive builds state from the
 > `noetl_events` JetStream WAL by walking the `prev_event_id` chain (never
 > scanning `noetl.event`), and the full off-server CQRS cutover is live on
-> prod (server v3.39.5, 2026-06-22). What remains — and what this RFC
-> ratifies the design for — is the **result-DATA** half: move result
-> bytes off Postgres `noetl.result_store` into a derivable-URN-addressed
-> Arrow **Feather** tier in object store, add the resolve-by-URN read
-> path, and place the durability barrier at side-effecting tool
-> boundaries. This page is the RFC; review requested on the issue.
+> prod (server v3.39.5, 2026-06-22). The result-DATA half has now
+> begun landing: **Phase A** (server accepts the canonical URI) and
+> **Phase B** (shadow Feather result tier) are both MERGED (flags
+> default-off → inert in prod until a future rollout). What remains is
+> **Phase C onward**: the resolve-by-URN read path, the minting flip +
+> `result_store` dual-write retirement, the side-effecting-tool
+> durability barrier, and GC/DR. This page is the RFC; review requested
+> on the issue.
 
 ---
 
@@ -124,7 +126,7 @@ still open. (Open items are detailed in §7.)
 | T2 | The drive builds state by walking the one-level `prev_event_id` chain off the WAL; never scans `noetl.event`. | **Decided + shipped** (#115). |
 | T3 | State carries the bounded `extracted` predicate block + derivable coordinates only — never payload, never an opaque ref string. | `extracted` **shipped**; drop-the-opaque-ref is **proposed** (this RFC). |
 | T4 | Result names are a two-layer derivable scheme: a stable logical URI resolved to a physical cell/shard key. | Naming module **shipped** (locator); production adoption **proposed**. |
-| T5 | Over-budget tabular results materialize to Arrow **Feather** in object store; non-tabular to JSON/Parquet; small stays inline. | **Shadow writer shipped — in review** (Phase B, flag default-off). Tabular → Feather, non-tabular → JSON (OQ3) at the derived §7 key, alongside `result_store`; nothing reads it until Phase C. |
+| T5 | Over-budget tabular results materialize to Arrow **Feather** in object store; non-tabular to JSON/Parquet; small stays inline. | **Shadow writer MERGED** (Phase B, flag default-off → inert in prod). Tabular → Feather, non-tabular → JSON (OQ3) at the derived §7 key, alongside `result_store`; nothing reads it until Phase C. |
 | T6 | The durability barrier sits at **side-effecting tool boundaries only** — resume skips a cycle whose result URN already exists. | **Proposed** (this RFC). Not implemented; needs a tool-registry side-effect attribute. |
 | T7 | All drain/materialise/resolve work runs as **system-pool playbooks** (plug-in ring), not bespoke Rust services. | **Decided** (system-pool ADR); materializer already runs this way. |
 
@@ -424,8 +426,8 @@ behind a flag and kind-validated before the next.
   3.40.0`) + [noetl/e2e#75](https://github.com/noetl/e2e/pull/75) (rig). Repos:
   `tools`, `server`, `e2e`.
 - **Phase B — result materializer writes Feather (flagged, shadow).**
-  ✅ **IMPLEMENTED + kind-validated — in review (2026-06-22), flag
-  default-off → inert in prod.** A *separate* `noetl_events` consume-loop
+  ✅ **MERGED (2026-06-22), flag default-off → inert in prod until a
+  future rollout enables it.** A *separate* `noetl_events` consume-loop
   on the system pool (consumer `noetl_result_materializer`, own ack
   cursor) resolves an over-budget result's payload (read-only), tiers it
   (tabular → Arrow Feather, non-tabular → JSON [OQ3], small → no write),
@@ -438,9 +440,11 @@ behind a flag and kind-validated before the next.
   never alters the authoritative result, never fails an event. Kind
   gate-ON: tabular → real Arrow `.feather`, non-tabular → `.json` at the
   derived key, flag-off Δ0, event-materializer sole-writer intact every
-  leg. Shipped: [worker#127](https://github.com/noetl/worker/pull/127) +
-  [tools#77](https://github.com/noetl/tools/pull/77) +
-  [server#261](https://github.com/noetl/server/pull/261) +
+  leg. Merged: [worker#127](https://github.com/noetl/worker/pull/127)
+  (→ `noetl-worker 5.41.0`) + [tools#77](https://github.com/noetl/tools/pull/77)
+  (→ `noetl-tools 3.16.0` + new `noetl-locator 0.1.1` on crates.io) +
+  [server#261](https://github.com/noetl/server/pull/261)
+  (→ `noetl-server 3.41.0`) +
   [ops#203](https://github.com/noetl/ops/pull/203) +
   [e2e#76](https://github.com/noetl/e2e/pull/76). Repos: `worker`,
   `tools`, `server`, `ops`, `e2e`.
@@ -520,6 +524,7 @@ path).
 
 | Date | What | Pointer |
 | :-- | :-- | :-- |
+| 2026-06-22 | **Phase B MERGED** (flag default-off → inert in prod until a future rollout enables `NOETL_RESULT_MATERIALIZER_ENABLED`). All 5 PRs squash-merged in dependency order: `noetl-locator` member bumped 0.1.0→**0.1.1** pre-merge so the additive `ResultCoordinates::parse`/`from_locator` API publishes; semantic-release cut **`noetl-tools 3.16.0`** + published **`noetl-locator 0.1.1`** (member-publish ordering); **`noetl-server 3.41.0`** (sibling `noetl_result_materializer` consumer) + **`noetl-worker 5.41.0`** (shadow consume-loop) cut. No downstream repoint needed — worker resolves `noetl-tools ^3.14.2` + a self-contained local inversion; server resolves `noetl-locator ^0.1.0`; both from the registry, no git/branch dep. ai-meta pointers bumped. | tools#77 (`3.16.0`/`locator 0.1.1`) · server#261 (`3.41.0`) · worker#127 (`5.41.0`) · ops#203 · e2e#76 · [#104](https://github.com/noetl/ai-meta/issues/104) |
 | 2026-06-22 | **Phase B implemented + kind-validated — in review** (flag default-off, inert in prod). Separate `noetl_result_materializer` consume-loop on the system pool writes the over-budget result tier (tabular → Arrow Feather, non-tabular → JSON, small → inline no-op) to the derived §7 key in shadow, alongside `noetl.result_store`; keep-every URN (OQ1), single-cell seed (OQ6 multi-cell deferred to C). Never alters the authoritative result, never fails an event. Kind gate-ON: tabular → real `.feather` (269 KB, Arrow magic), non-tabular → `.json`, flag-off Δ0, event-materializer sole-writer intact every leg. | [worker#127](https://github.com/noetl/worker/pull/127) · [tools#77](https://github.com/noetl/tools/pull/77) · [server#261](https://github.com/noetl/server/pull/261) · [ops#203](https://github.com/noetl/ops/pull/203) · [e2e#76](https://github.com/noetl/e2e/pull/76) · [#104](https://github.com/noetl/ai-meta/issues/104#issuecomment-4772396032) |
 | 2026-06-22 | **Phase A MERGED** (flag default-off, inert in prod until a future server rollout enables it). Slim dependency-free **`noetl-locator 0.1.0`** extracted + published to crates.io (resolves OQ7 — heavy graph stays off the control plane; `noetl-tools` re-exports it); server accepts the canonical result URI behind `NOETL_RESULT_URI_ACCEPT`. Dep repointed git→`0.1.0` pre-merge; 623 server tests green, heavy crates (duckdb/kube/arrow/tonic/rhai/gcp_auth) absent. | [tools#76](https://github.com/noetl/tools/pull/76) (`noetl-tools 3.15.0`) · [server#260](https://github.com/noetl/server/pull/260) (`noetl-server 3.40.0`) · [e2e#75](https://github.com/noetl/e2e/pull/75) · [#104](https://github.com/noetl/ai-meta/issues/104) |
 | 2026-06-22 | **Phase A implemented + kind-validated — in review.** Server accepts the canonical result URI (`parse_result_ref` accepts both shapes via `noetl_tools::locator`; shadow-accept hook on `normalize_event_to_row` records `noetl_result_uri_accept_total{outcome}`, never fails the event; gated `NOETL_RESULT_URI_ACCEPT`, default off / no-op; no schema change). Kind gate-ON: flag-on `{canonical}` +1, flag-off Δ0, both COMPLETED, sole-writer intact. Surfaced **OQ7** (slim `noetl-locator` crate — `noetl-tools` drags its whole graph into the server). | [server#260](https://github.com/noetl/server/pull/260) · [e2e#75](https://github.com/noetl/e2e/pull/75) · server.wiki@7993b02 · [#104](https://github.com/noetl/ai-meta/issues/104#issuecomment-4770756908) |
@@ -541,9 +546,9 @@ path).
 3. **Coordinate Phase B with #115's reference-only schema** so the event
    shape (`{logical_uri, extracted}` only) is agreed before the result
    materializer writes Feather.
-4. **Merge Phase B** — review + merge worker#127 / tools#77 / server#261 /
-   ops#203 / e2e#76, then bump the ai-meta pointers (the Feather tier is
-   inert in prod until a rollout enables `NOETL_RESULT_MATERIALIZER_ENABLED`).
+4. **Phase B is MERGED** (2026-06-22) — worker#127 / tools#77 / server#261 /
+   ops#203 / e2e#76 landed, ai-meta pointers bumped. The Feather tier stays
+   inert in prod until a future rollout enables `NOETL_RESULT_MATERIALIZER_ENABLED`.
 5. **Phase C — resolve-by-URN read path.** The `input:`/consume side
    resolves the logical URI → physical key → object fetch (shm Arrow cache
    in front), validating the Feather round-trip. This is where OQ6 (the
