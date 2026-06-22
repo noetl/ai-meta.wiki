@@ -14,7 +14,41 @@ pick up where the last one ended.
 
 ---
 
-## 2026-06-21 — ✅ #121 SHIPPED + CLOSED — off-server WAL-chain-incomplete loop on `system/` executions FIXED; live prod off-server-cutover wedge captured as the real-world repro
+## 2026-06-22 — ✅ #121 SECOND-HALF SHIPPED + CLOSED — off-server `system/*` WAL-chain wedge fully fixed (server v3.39.5); PROD off-server re-cutover (3rd attempt)
+
+**Headline.** Merged the reviewed second-half fix for the off-server
+WAL-chain-incomplete wedge on `system/*` executions
+([server#257](https://github.com/noetl/server/pull/257), squash
+`54ac277` → release **v3.39.5** `c421273`). #256 (v3.39.4) was only the
+first half — a live-prod re-cutover on v3.39.4 still wedged
+`system/scheduled_cleanup` because the **system-pool worker** drives
+system executions off-server regardless of the server-side gate
+(`STATE_BUILDER=offserver` on the worker → the INSERT-not-publish chain
+leaves a NULL-prev orphan), so #121 was reopened. #257 gates **both**
+off-server-drive decision sites in `trigger_orchestrator_inner` on
+`should_publish(catalog_id)` (new pure `is_system_path` helper + unit
+test) so `system/*` execs fall through to server-built `run_state`;
+regular publishable execs keep the off-server path (preserves the #256
+win). 612 tests + clippy green; kind full-gate before/after
+(`system/scheduled_cleanup` BEFORE 9× `WAL chain incomplete` → AFTER
+COMPLETED 0 loops; regular `test/simple_loop` still COMPLETED
+off-server). **Server-only** (worker stays v5.40.3).
+
+**Phase A — merge + cleanup.** Squash-merged server#257 → semantic-release
+cut **v3.39.5** (`c421273`); ai-meta `repos/server` pointer bumped to
+v3.39.5; ai-meta#121 closed (deliberate `Closes #121`) + roadmap board 3
+→ Done. Wiki dashboard (Home/Sessions-Log/Releases/ecosystem-map server
+cell) updated in the same change set.
+
+**Phase B — PROD rollout v3.39.5 + off-server re-cutover (3rd attempt).**
+See the follow-up entry / memory for the live result (build digest,
+post-rollout gate, the decisive validation of both the `system/*`
+server-built class and the regular off-server class, and whether
+off-server was left ON or reverted).
+
+---
+
+## 2026-06-21 — ✅ #121 FIRST-HALF SHIPPED (partial) — off-server WAL-chain-incomplete loop on `system/` executions FIXED; live prod off-server-cutover wedge captured as the real-world repro
 
 **Headline.** Merged the reviewed fix for the off-server WAL-chain-incomplete
 re-drive loop ([server#256](https://github.com/noetl/server/pull/256), squash
