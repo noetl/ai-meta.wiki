@@ -14,6 +14,36 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-22 — 🔧 Merge release-server CI fix (repo-only, no version cut)
+
+**Headline.** Merged the `release-server` workflow fix that unblocks the
+crate publish pipeline. CI-only change — semantic-release cut **no new
+version** (latest stays v3.39.6), so no `repos/server` pointer bump.
+
+**What landed.**
+
+- **[server#259](https://github.com/noetl/server/pull/259) merged** (squash
+  `be094a2`) — fixes the failing `release-server` workflow. `cargo publish`
+  of `noetl-server` failed on the bare `path` dep to `noetl-orchestrate-core`
+  ("all dependencies must have a version requirement specified when
+  publishing"). The fix adds `version = "0.1.0"` alongside the `path` in
+  `Cargo.toml` and splits the publish step to publish the workspace member
+  `noetl-orchestrate-core` first (idempotent skip-if-published), mirroring the
+  noetl-tools/noetl-directives pattern (noetl/ai-meta#92, #108).
+- **No version cut.** The merge's `ci(release):` commit is non-bumping;
+  Semantic Release logged "Analysis of 1 commits complete: no release". Latest
+  release remains **v3.39.6**. No pointer bump, no prod touch.
+- **Validation.** `release.yml` fetched from the PR head parses clean
+  (4 jobs: `verify-version` / `publish-crate` / `publish-image` /
+  `github-release`); the author verified `cargo publish` resolution locally via
+  dry-run. Real end-to-end validation is the next actual `release-server`
+  workflow_dispatch run — not exercised here.
+
+**Why it matters.** The last two `release-server` runs failed at the publish
+step; this unblocks the crate publish pipeline for the next server release.
+
+---
+
 ## 2026-06-22 — 🧹 CQRS / off-server program close-out + tracking reconciliation (repo-only)
 
 **Headline.** Closed the loop on the now-shipped CQRS / off-server-drive
