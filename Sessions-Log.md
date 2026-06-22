@@ -14,6 +14,38 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-22 — 🧹 CQRS / off-server program close-out + tracking reconciliation (repo-only)
+
+**Headline.** Closed the loop on the now-shipped CQRS / off-server-drive
+program and reconciled the drifted tracking surfaces. No prod changes.
+
+**What landed.**
+
+- **[e2e#74](https://github.com/noetl/e2e/pull/74) merged** (squash `1deadf1`) —
+  `scripts/prod_regression_validate.py`, the prod-scoped Rust regression
+  validator for the CQRS gate-ON cutover; validated 28/30 against live prod.
+  ai-meta `repos/e2e` pointer bumped to `1deadf1`. This was the last open
+  artifact of the live CQRS cutover.
+- **Closed #103** (Step 2 — CQRS event log): prod cutover live + validated
+  (server v3.39.5 `PUBLISH_ONLY`+`offserver` / worker v5.40.x Rust materializer
+  sole-writer), e2e#74 was its last piece.
+- **Closed #102** (batch event-log writes): server#198/#199 landed; worker-side
+  superseded by #103. **Closed #101** (incremental state / results-by-reference):
+  acceptance met + kind-validated; consume side reassigned to #115 Phase 1. No
+  residual on either.
+- **Closed superseded Python ops PRs #189/#190/#192** (`system/event_materializer`
+  + `system/projector` playbooks/CronJobs) — the cutover shipped the Rust
+  in-process worker materializer (`noetl-worker/src/materializer.rs`) instead.
+- **Archived handoffs**: `2026-06-18-orchestrate-plugin-dissolution` (round-02
+  complete) + `2026-06-09-rust-stack-session-snapshot` (stale read-only
+  orientation, superseded).
+- **Reconciled roadmap board 3** (added the open umbrellas missing from it) and
+  **Home.md Active-umbrellas** (moved closed #101/#102/#103 to *Recently closed*).
+- **Fixed the failing `release-server` CI** in noetl/server (`cargo publish`
+  failed — `noetl-orchestrate-core` path dep had no version): added
+  `version = "0.1.0"` alongside the path + the release workflow now publishes
+  the member crate first, mirroring how noetl/tools handles `noetl-directives`.
+
 ## 2026-06-22 — ✅ #127 CLOSED — `task_sequence` per-sub-task context optimization merged, released, and shipped to prod
 
 **Headline.** Landed the structural half of #127: the behavior-preserving
