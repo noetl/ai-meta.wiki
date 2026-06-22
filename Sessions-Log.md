@@ -40,11 +40,30 @@ v3.39.5; ai-meta#121 closed (deliberate `Closes #121`) + roadmap board 3
 → Done. Wiki dashboard (Home/Sessions-Log/Releases/ecosystem-map server
 cell) updated in the same change set.
 
-**Phase B — PROD rollout v3.39.5 + off-server re-cutover (3rd attempt).**
-See the follow-up entry / memory for the live result (build digest,
-post-rollout gate, the decisive validation of both the `system/*`
-server-built class and the regular off-server class, and whether
-off-server was left ON or reverted).
+**Phase B — PROD rollout v3.39.5 + off-server re-cutover (3rd attempt) =
+✅ CLEAN SUCCESS, LEFT ON.** Re-verified the live baseline (server
+v3.39.4 `@ef7536d4` + workers v5.40.3, safe in-server drive, 0
+restarts, health green, lag 0). Built+pushed **server v3.39.5** to the
+prod AR (`server-rust@sha256:feaac0c5…`, Cloud Build us-central1
+E2_HIGHCPU_8, ~9 min). Rolled the server by digest (workers/system-pool
+kept v5.40.3; server reported v3.39.5, 0 restarts). Re-enabled the full
+off-server gate — server `PUBLISH_ONLY=true`+`STATE_BUILDER=offserver`,
+system-pool `STATE_BUILDER=offserver` + materializer on. **Validation
+(tenant `prod_cutover3_20260622`, both previously-wedging classes
+exercised twice):** 2 regular loop execs COMPLETED **off-server** (each
+62 events, roots=1/dangling=0/rows==distinct; worker
+`state_builder_event_scans=0` = never-scan) + 2 `system/scheduled_cleanup`
+execs COMPLETED **server-built** (each 13 events, roots=1/dangling=0;
+server `state_build_event_scans=6` total = the system execs' intended
+`noetl.event` reads, by design, NOT a regression). **0 `WAL chain
+incomplete`** lines across the soak (prior v3.39.4 attempt looped 37+),
+materializer **sole-writer published==drained==acked=124**, lag 0, 0
+project errors, **0 pod restarts**, health green. Per the decision
+criterion the gate was **LEFT ON** — this is the successful full
+off-server CQRS cutover on prod. Revert (not needed) stays one command
+away: `kubectl -n noetl set env deploy/noetl-server-rust
+NOETL_EVENT_INGEST_PUBLISH_ONLY=false NOETL_STATE_BUILDER=server`
+(+ system-pool `STATE_BUILDER=server`).
 
 ---
 
