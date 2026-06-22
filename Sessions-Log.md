@@ -14,6 +14,53 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-22 — 🪶 #104 Phase B implemented + kind-validated — shadow Feather result tier (in review, flag default-off)
+
+**Headline.** Built the result-DATA half of #104: a *separate*
+`noetl_events` consume-loop on the system pool
+(`noetl_result_materializer`, own ack cursor) that resolves an
+over-budget result's payload and **shadow-writes** the body to the
+derived §7 object key — tabular → Arrow **Feather**, non-tabular →
+**JSON** (OQ3), small → inline no-op — alongside `noetl.result_store`.
+Nothing reads it until Phase C. Gated behind
+`NOETL_RESULT_MATERIALIZER_ENABLED` (default off → true no-op). #104
+stays OPEN (C–F remain). No prod change, no pointer bump (PRs unmerged).
+
+**What landed (PRs in review).**
+- **worker** [worker#127](https://github.com/noetl/worker/pull/127) —
+  `src/result_materializer.rs`: the shadow consume-loop. Tiering mirrors
+  the worker's `arrow_codec` (detects a tabular rowset top-level **or**
+  under the conventional `data.<tool>` envelope); keep-every attempt URN
+  (OQ1); single-cell seed (RFC §4.3); never alters the authoritative
+  result, never fails an event (errors counted + acked); metrics
+  `noetl_worker_result_materializer_*`. 12 unit tests + 236 lib + clippy.
+- **tools** [tools#77](https://github.com/noetl/tools/pull/77) —
+  `ResultCoordinates::parse`/`from_locator` (single-source URI→coords).
+- **server** [server#261](https://github.com/noetl/server/pull/261) —
+  ensure the sibling `noetl_result_materializer` consumer (no new deps).
+- **ops** [ops#203](https://github.com/noetl/ops/pull/203) — system-pool
+  flag + single-cell seed (default off; prod manifests untouched).
+- **e2e** [e2e#76](https://github.com/noetl/e2e/pull/76) —
+  `kind_validate_result_materializer.sh` + a tabular over-budget fixture.
+
+**Validation.** Local kind under the prod-exact off-server gate
+(PUBLISH_ONLY + off-server drive + materializer sole-writer), server +
+system-pool on Phase B images: **flag-on** tabular → real Arrow
+`.feather` (269 KB, Arrow magic) at
+`…/cell=local-0/shard=s0053/…/results/start/0/0/1.feather`, non-tabular
+→ `.json`; **flag-off** → 0 objects (true no-op); both COMPLETED;
+event-materializer **sole-writer invariants intact every leg**
+(event_rows==distinct, catalog0=0, __orchestrate__=0, mat dup=0).
+Cluster restored to baseline (images reverted, env removed, server
+healthy v3.39.5).
+
+**Decisions.** OQ1 = keep-every; OQ3 = JSON; OQ6's multi-cell registry +
+miss behaviour deferred to Phase C (one cell ⇒ no miss); object-store
+backend = the shipped server-mediated `PUT /api/internal/objects/{key}`
+seam. No new blocker before Phase C.
+
+---
+
 ## 2026-06-22 — 📦 #104 Phase A MERGED — slim `noetl-locator 0.1.0` extracted + published; server accepts the canonical result URI (flag default-off, repo-only)
 
 **Headline.** Executed the #104 Phase A merge sequence end-to-end —
