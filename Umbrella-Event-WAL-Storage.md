@@ -5,6 +5,22 @@ Tracking issue: [noetl/ai-meta#104](https://github.com/noetl/ai-meta/issues/104)
 · Blueprint: [`docs/architecture/event_wal_and_derivable_storage.md`](https://github.com/noetl/docs/blob/main/docs/architecture/event_wal_and_derivable_storage.md)
 · Program roof: [Umbrella: Server Dissolution → Global Grid (#107)](https://github.com/noetl/ai-meta/issues/107)
 
+> **Status (2026-06-23): staged result-tier enablement A–D LIVE on prod;
+> only `result_store` retirement remains (gated).** Phases A–D are now
+> ENABLED on prod GKE — **A** (canonical URI), **B** (`RESULT_MATERIALIZER_ENABLED`,
+> system-pool), **C** (`RESULT_URI_RESOLVE`, worker-rust), and **D**
+> (`RESULT_MINT_AUTHORITATIVE` on **system-pool + server only** — the URN→Feather/GCS
+> tier is the authoritative result store, `noetl.result_store` kept as the reversible
+> dual-write fail-safe). Phase D enablement was validated live across 4 over-budget
+> execs (tier-only-at-`cell=usc1-a`, `dual_write_total` 1:1, `resolved_feather` correct,
+> sole-writer `projected==acked`, lag 0, never-scan 0, 0 restarts) and LEFT ENABLED;
+> GC/DR stay OFF. The D flag is placed on system-pool + server **only** — on worker-rust
+> it would spawn a stray result materializer at the wrong cell (spawn gated
+> `materializer_enabled() OR mint_authoritative()`), and worker-rust already resolves
+> from the tier via Phase C. **Remaining: OQ5 byte-source re-plumb + `noetl.result_store`
+> retirement + OQ5 soak** (still gated). See the 2026-06-23 Sessions-Log entry. The
+> historical RFC/build status follows.
+>
 > **Status (2026-06-22): RFC for review — the event-WAL half is LIVE on
 > prod; the result-data half is the remaining work.** The original
 > blueprint (2026-06-16) folded #103 (CQRS split) and #101
