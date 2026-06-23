@@ -14,13 +14,14 @@ Tracking issue: [noetl/ai-meta#104](https://github.com/noetl/ai-meta/issues/104)
 > `noetl_events` JetStream WAL by walking the `prev_event_id` chain (never
 > scanning `noetl.event`), and the full off-server CQRS cutover is live on
 > prod (server v3.39.5, 2026-06-22). The result-DATA half has now
-> begun landing: **Phase A** (server accepts the canonical URI) and
-> **Phase B** (shadow Feather result tier) are both MERGED (flags
-> default-off → inert in prod until a future rollout). What remains is
-> **Phase C onward**: the resolve-by-URN read path, the minting flip +
-> `result_store` dual-write retirement, the side-effecting-tool
-> durability barrier, and GC/DR. This page is the RFC; review requested
-> on the issue.
+> begun landing: **Phase A** (server accepts the canonical URI),
+> **Phase B** (shadow Feather result tier), and **Phase C** (resolve-by-URN
+> read path — server GCS object backend + cell registry + `GET
+> /api/internal/cells`, worker resolve-by-URN + fixes B/B1, closes OQ6) are
+> all MERGED (flags default-off → inert in prod until a future rollout). What
+> remains is **Phase D onward**: the minting flip + `result_store` dual-write
+> retirement, the side-effecting-tool durability barrier, and GC/DR. This
+> page is the RFC; review requested on the issue.
 
 ---
 
@@ -246,12 +247,15 @@ provider/bucket/endpoint).
 ### 4.3 The cell endpoint registry (new)
 
 The derivation gives `(region, cell, shard)`; turning a cell into a
-concrete bucket/endpoint needs the cell endpoint map. **Proposed:** a
-small server-served, cacheable registry (`GET /api/internal/cells` →
-`cell → {provider, bucket, endpoint, region}`), seeded from ops config —
-dozens of entries, not a per-fetch SPOF. Single-cell deployments (today)
+concrete bucket/endpoint needs the cell endpoint map. **IMPLEMENTED
+(Phase C, 2026-06-23):** a small server-served, cacheable registry
+(`GET /api/internal/cells` → `cell → {provider, bucket, endpoint,
+region}`), seeded from ops config — dozens of entries, not a per-fetch
+SPOF ([server#262](https://github.com/noetl/server/pull/262) →
+noetl-server v3.42.0; resolves OQ6). Single-cell deployments (today)
 resolve every cell to the one configured bucket; the registry is the seam
-that lets the grid grow without changing names.
+that lets the grid grow without changing names. Default-off until a future
+rollout enables the read path.
 
 ### 4.4 The side-effect durability barrier
 
@@ -379,9 +383,13 @@ version bump (system-pool ADR Phase 4).
   per-invocation predicate rather than a static flag.
 - **OQ5 — `result_store` retirement.** Dual-write window length; whether to
   migrate historical rows or let them age out.
-- **OQ6 — cell endpoint registry ownership.** Server-served vs ops-config
-  static; cache TTL; behavior on registry miss (fail closed vs fall back to
-  default cell).
+- **OQ6 — cell endpoint registry ownership. RESOLVED (Phase C, 2026-06-23).**
+  Server-served: the registry is owned by the server and exposed at
+  `GET /api/internal/cells`; the resolve-by-URN read path queries it
+  (with the worker-side resolve path consuming the result), default-off
+  until a future rollout. ([server#262](https://github.com/noetl/server/pull/262)
+  → noetl-server v3.42.0; [worker#128](https://github.com/noetl/worker/pull/128)
+  → noetl-worker v5.42.0.)
 - **OQ7 — locator dependency shape (surfaced in Phase A, 2026-06-22).** Phase A
   followed RFC §8's "server adds the `noetl-tools` dep," but `noetl-tools` has no
   feature gating just the pure-`std` `locator` module — `duckdb` (bundled C++),
@@ -448,10 +456,20 @@ behind a flag and kind-validated before the next.
   [ops#203](https://github.com/noetl/ops/pull/203) +
   [e2e#76](https://github.com/noetl/e2e/pull/76). Repos: `worker`,
   `tools`, `server`, `ops`, `e2e`.
-- **Phase C — resolve-by-URN read path.** The `input:`/consume side
-  resolves the logical URI → physical key → object fetch, with the shm
-  Arrow cache in front for same-node hits. Validate Feather payload
-  round-trips. Repos: `server`, `worker`.
+- **Phase C — resolve-by-URN read path. MERGED 2026-06-23** (all flags
+  default-off → inert in prod until a future rollout). The `input:`/consume
+  side resolves the logical URI → physical key → object fetch, with the shm
+  Arrow cache in front for same-node hits. The server side adds a GCS object
+  backend + a cell-endpoint registry + `GET /api/internal/cells` (resolves
+  OQ6); the worker side adds the resolve-by-URN read path (references-in-state
+  behavior, `flatten_single_tool_result`) + fixes B/B1; 38 worker unit tests.
+  **No new crate publish** — worker resolves `noetl-tools 3.16.0` + adds the
+  published `arrow = "53"` direct dep, server resolves `noetl-locator 0.1.1`,
+  both from the registry (no git/branch dep → no repoint). Merged in
+  dependency order: [server#262](https://github.com/noetl/server/pull/262)
+  (→ `noetl-server 3.42.0` `c2d5ca9`) + [worker#128](https://github.com/noetl/worker/pull/128)
+  (→ `noetl-worker 5.42.0` `7971041`) + [e2e#77](https://github.com/noetl/e2e/pull/77)
+  (`39dc880`, 3-pass rig + fake-gcs). Repos: `server`, `worker`, `e2e`.
 - **Phase D — minting flip + `result_store` dual-write retirement.** The
   logical URI becomes the stored ref; over-budget payloads stop writing
   `noetl.result_store` (dual-write window, then drop). Repos: `server`,
@@ -524,6 +542,7 @@ path).
 
 | Date | What | Pointer |
 | :-- | :-- | :-- |
+| 2026-06-23 | **Phase C MERGED** (all flags default-off → inert in prod until a future rollout enables the resolve-by-URN read path). The result-DATA **read** half: server gains a GCS object backend + a cell-endpoint registry + `GET /api/internal/cells` (**resolves OQ6**); worker gains the resolve-by-URN read path (references-in-state behavior, `flatten_single_tool_result`) + fixes B/B1 (38 unit tests). All 3 PRs squash-merged in dependency order (server → worker → e2e). **No new crate publish** — worker resolves `noetl-tools 3.16.0` + adds the published `arrow = "53"` direct dep; server resolves `noetl-locator 0.1.1`; both from the registry (no git/branch dep → no repoint). semantic-release cut `noetl-server 3.42.0` + `noetl-worker 5.42.0`. ai-meta pointers bumped. | server#262 (`3.42.0` `c2d5ca9`) · worker#128 (`5.42.0` `7971041`) · e2e#77 (`39dc880`) · [#104](https://github.com/noetl/ai-meta/issues/104) |
 | 2026-06-22 | **Phase B MERGED** (flag default-off → inert in prod until a future rollout enables `NOETL_RESULT_MATERIALIZER_ENABLED`). All 5 PRs squash-merged in dependency order: `noetl-locator` member bumped 0.1.0→**0.1.1** pre-merge so the additive `ResultCoordinates::parse`/`from_locator` API publishes; semantic-release cut **`noetl-tools 3.16.0`** + published **`noetl-locator 0.1.1`** (member-publish ordering); **`noetl-server 3.41.0`** (sibling `noetl_result_materializer` consumer) + **`noetl-worker 5.41.0`** (shadow consume-loop) cut. No downstream repoint needed — worker resolves `noetl-tools ^3.14.2` + a self-contained local inversion; server resolves `noetl-locator ^0.1.0`; both from the registry, no git/branch dep. ai-meta pointers bumped. | tools#77 (`3.16.0`/`locator 0.1.1`) · server#261 (`3.41.0`) · worker#127 (`5.41.0`) · ops#203 · e2e#76 · [#104](https://github.com/noetl/ai-meta/issues/104) |
 | 2026-06-22 | **Phase B implemented + kind-validated — in review** (flag default-off, inert in prod). Separate `noetl_result_materializer` consume-loop on the system pool writes the over-budget result tier (tabular → Arrow Feather, non-tabular → JSON, small → inline no-op) to the derived §7 key in shadow, alongside `noetl.result_store`; keep-every URN (OQ1), single-cell seed (OQ6 multi-cell deferred to C). Never alters the authoritative result, never fails an event. Kind gate-ON: tabular → real `.feather` (269 KB, Arrow magic), non-tabular → `.json`, flag-off Δ0, event-materializer sole-writer intact every leg. | [worker#127](https://github.com/noetl/worker/pull/127) · [tools#77](https://github.com/noetl/tools/pull/77) · [server#261](https://github.com/noetl/server/pull/261) · [ops#203](https://github.com/noetl/ops/pull/203) · [e2e#76](https://github.com/noetl/e2e/pull/76) · [#104](https://github.com/noetl/ai-meta/issues/104#issuecomment-4772396032) |
 | 2026-06-22 | **Phase A MERGED** (flag default-off, inert in prod until a future server rollout enables it). Slim dependency-free **`noetl-locator 0.1.0`** extracted + published to crates.io (resolves OQ7 — heavy graph stays off the control plane; `noetl-tools` re-exports it); server accepts the canonical result URI behind `NOETL_RESULT_URI_ACCEPT`. Dep repointed git→`0.1.0` pre-merge; 623 server tests green, heavy crates (duckdb/kube/arrow/tonic/rhai/gcp_auth) absent. | [tools#76](https://github.com/noetl/tools/pull/76) (`noetl-tools 3.15.0`) · [server#260](https://github.com/noetl/server/pull/260) (`noetl-server 3.40.0`) · [e2e#75](https://github.com/noetl/e2e/pull/75) · [#104](https://github.com/noetl/ai-meta/issues/104) |
@@ -549,12 +568,15 @@ path).
 4. **Phase B is MERGED** (2026-06-22) — worker#127 / tools#77 / server#261 /
    ops#203 / e2e#76 landed, ai-meta pointers bumped. The Feather tier stays
    inert in prod until a future rollout enables `NOETL_RESULT_MATERIALIZER_ENABLED`.
-5. **Phase C — resolve-by-URN read path.** The `input:`/consume side
-   resolves the logical URI → physical key → object fetch (shm Arrow cache
-   in front), validating the Feather round-trip. This is where OQ6 (the
-   server-served cell endpoint registry + multi-cell miss behaviour) and a
-   real S3/GCS backend behind `PUT /api/internal/objects/{key}` first need
-   decisions.
+5. **Phase C is MERGED** (2026-06-23) — server#262 / worker#128 / e2e#77
+   landed, ai-meta pointers bumped. The resolve-by-URN read path (GCS object
+   backend + cell registry + `GET /api/internal/cells` server-side; worker
+   resolve-by-URN + fixes B/B1, closes OQ6) stays inert in prod until a future
+   rollout enables the read path. No new crate publish was needed.
+6. **Phase D — minting flip + `result_store` dual-write retirement** is next:
+   the logical URI becomes the stored ref; over-budget payloads stop writing
+   `noetl.result_store` (dual-write window, then drop). Repos: `server`,
+   `worker`, `ops`.
 
 ## 13. Related
 

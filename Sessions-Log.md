@@ -14,6 +14,43 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-23 — 🪶 #104 Phase C MERGED — resolve-by-URN read path (3 PRs, flags default-off → inert in prod)
+
+**Headline.** Merged the 3 #104 Phase C PRs in dependency order
+(server → worker → e2e) and bumped the ai-meta pointers. The
+result-DATA **read** half now lives on `main`: the server has a
+GCS object backend + a cell-endpoint registry + `GET
+/api/internal/cells`, and the worker has the resolve-by-URN read
+path (references-in-state behavior, `flatten_single_tool_result`;
+**closes OQ6**) plus fixes B and B1. Every flag is **default-off →
+inert in prod** until a future rollout enables the read path.
+**#104 stays OPEN** (Phase D minting flip remains).
+
+**Dependency / version analysis.** No new crate publish was
+needed. server#262 does not touch `Cargo.toml` and resolves
+`noetl-locator 0.1.1` (Phase B) from crates.io; worker#128's only
+manifest change is adding the published `arrow = "53"` direct dep
+and it resolves `noetl-tools 3.16.0` (Phase B) from the registry.
+No git/branch deps anywhere → no downstream repoint. Lockfile
+confirms `noetl-tools 3.16.0` / `noetl-locator 0.1.1` / `arrow
+53.4.1`.
+
+**What landed.**
+
+- [server#262](https://github.com/noetl/server/pull/262) (squash `082a955`) → semantic-release **noetl-server v3.42.0** (`c2d5ca9`). GCS object backend + cell registry + `GET /api/internal/cells`.
+- [worker#128](https://github.com/noetl/worker/pull/128) (squash `379bf31`) → semantic-release **noetl-worker v5.42.0** (`7971041`). Resolve-by-URN read path + fixes B/B1; 38 unit tests.
+- [e2e#77](https://github.com/noetl/e2e/pull/77) (squash `39dc880`) — 3-pass resolve-by-URN rig + fixture + fake-gcs manifest. No semantic-release (pointer-only).
+
+**ai-meta pointers bumped.** `repos/server`→`c2d5ca9` (v3.42.0),
+`repos/worker`→`7971041` (v5.42.0), `repos/e2e`→`39dc880`. Wiki:
+Home + Sessions-Log + Releases + ecosystem-map cells +
+Umbrella-Event-WAL-Storage (Phase C → MERGED, OQ6 resolved).
+
+**No prod deploy** — Phase C ships default-off and reaches prod on
+a later rollout. PROD GKE untouched.
+
+---
+
 ## 2026-06-22 — 🪶 #104 Phase B MERGED — shadow Feather result tier
 
 **Headline.** Merged the 5 #104 Phase B PRs in dependency order and
