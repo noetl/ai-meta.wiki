@@ -14,6 +14,56 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-23 — 🪶 #104 Phase D implemented + kind-validated — minting flip, in review (4 PRs, flag default-off → inert in prod)
+
+**Headline.** Implemented **Phase D of #104 — the minting flip**: one flag
+`NOETL_RESULT_MINT_AUTHORITATIVE` (default off → byte-identical to Phase A–C)
+makes the URN → Feather/GCS result tier the **authoritative** result store, with
+`noetl.result_store` demoted to the reversible **dual-write fallback**. Validated
+green on local kind under the prod-exact off-server gate; PRs open for review, **not
+merged**; no ai-meta pointer bump, no prod change. **#104 stays OPEN.**
+
+**What Phase D added.**
+- **Worker** (the flip): the result materializer becomes the **authoritative tier
+  writer** under the flag (implies the Phase B flag); resolve-by-URN becomes the
+  **primary** consume read path (implies the Phase C flag). A tier miss falls back
+  fail-safe to the dual-written `result_store` (rollback safety). New
+  `noetl_worker_result_mint_authoritative_total{path}` (`tier` | `legacy_fallback`).
+- **Server**: config flag `result_mint_authoritative`; the `result_store` PUT counts
+  each write on the new `noetl_result_store_dual_write_total` (the reversible
+  dual-write leg) under the flag. The tier write stays worker-side because the slim
+  control plane cannot encode Feather (OQ7).
+- **ops**: the flag plumbed into the kind system-pool manifest, default off; prod
+  manifests untouched.
+- **e2e**: `kind_validate_result_mint_authoritative.sh` — a 3-pass rig.
+
+**Kind validation (off-server gate + fake-gcs, 3-pass green).**
+- **PASS 1 (flag ON):** over-budget result AUTHORITATIVE in the GCS tier (gcs put
+  Δ4), DUAL-WRITTEN to `result_store` (row present + server `dual_write` Δ1),
+  consumer RESOLVES FROM THE TIER (gcs get Δ2, worker `mint{tier}` Δ2); 1200 rows;
+  sole-writer intact.
+- **PASS 2 (flag OFF):** true no-op (dual_write/mint/resolve Δ0), legacy store
+  authoritative; parity with PASS 1 (1200 rows).
+- **PASS 3 (tier-miss ROLLBACK):** the execution's tier object is DELETED during the
+  fixture settle window (deterministic miss, independent of materializer/rollout
+  timing), so resolve-by-URN misses and falls back to the dual-written `result_store`
+  (`mint{legacy_fallback}` Δ1, `fallback_object_miss` Δ1); full payload still bound.
+
+Server 613 + worker 247 lib tests + clippy green; heavy graph (duckdb/arrow/tonic/
+rhai/gcp_auth/kube) stays absent from the control plane. Baseline restored on kind.
+
+**OQ5 surfaced as the open DECISION before the prod minting cutover** — the
+`result_store` retirement window (how long to dual-write + historical-row handling +
+the materializer-payload-source prerequisite). Framed on #104, **not decided here**.
+
+**Pointers.** PRs (unmerged, review-only): [server#263](https://github.com/noetl/server/pull/263)
+· [worker#129](https://github.com/noetl/worker/pull/129) · [ops#204](https://github.com/noetl/ops/pull/204)
+· [e2e#78](https://github.com/noetl/e2e/pull/78). Wiki deployment-spec env-var docs:
+server.wiki + worker.wiki. Umbrella page Phase D → implemented/in-review;
+[#104](https://github.com/noetl/ai-meta/issues/104) stays OPEN.
+
+---
+
 ## 2026-06-23 — 🪶 #104 Phase C MERGED — resolve-by-URN read path (3 PRs, flags default-off → inert in prod)
 
 **Headline.** Merged the 3 #104 Phase C PRs in dependency order
