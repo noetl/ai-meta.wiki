@@ -14,6 +14,49 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-23 — 🪶 #104 Phase D MERGED — minting flip (4 PRs squash-merged in dependency order; flags default-off → inert in prod; repo-only)
+
+**Headline.** Merged **Phase D of #104 — the minting flip**. All 4 PRs
+squash-merged in dependency order with release-triggering subjects:
+**server#263 → `noetl-server v3.43.0` `6f6b9ef`**, **worker#129 →
+`noetl-worker v5.43.0` `be6863a`**, **ops#204 `b19b759`**, **e2e#78
+`07e85aa`**. Flags default-off → inert in prod (a true no-op). Repo-only;
+**the prod minting cutover (rolling server 3.43.0 + worker 5.43.0 to GKE) is
+the separate next task.** **#104 stays OPEN** (Phase E/F + the minting
+prod-cutover remain).
+
+**Dependency / version analysis.** **No new crate publish was needed.**
+Neither server#263 nor worker#129 changes `Cargo.toml` — the only path deps
+are the in-workspace `noetl-orchestrate-core`, and the registry deps
+(`noetl-locator 0.1.1`, `noetl-events 0.1`, `noetl-tools 3.16.0`, `arrow 53`)
+all already published in Phase A–C and resolve from crates.io. No git/branch
+dep, so no pre-merge repoint and no `noetl-locator`/`noetl-tools` member-publish
+ordering. semantic-release cut the two expected minors (server v3.42.0 →
+**v3.43.0**, worker v5.42.0 → **v5.43.0**). ops/e2e have no semantic-release —
+their squash subjects are conventional-commit hygiene only.
+
+**OQ5 — `result_store` retirement — DECIDED metric-gated.** Recorded on #104
+and the RFC umbrella page: drop the dual-write once
+`noetl_worker_result_mint_authoritative_total{path="legacy_fallback"}` holds 0
+across a staging soak (the tier never misses) **plus** a retention-period time
+floor (dual-write runs ≥ one full result retention period at flag-on so any
+in-flight resume can still fall back); historical rows age out by `expires_at`
+(no back-migration). The **actual** retirement is **blocked on a not-yet-done
+prerequisite** (NOT Phase D scope): the materializer fetches the over-budget
+payload **from** `result_store` today, so the tier-write byte source must be
+re-plumbed first (producer stages directly to the tier, or the materializer
+reads the inline over-budget payload off the event). Until that lands, dropping
+`result_store` would starve the tier writer even with the metric gate green.
+
+**Pointers.** ai-meta `repos/server`→`6f6b9ef`, `repos/worker`→`be6863a`,
+`repos/ops`→`b19b759`, `repos/e2e`→`07e85aa`; wiki Home / Sessions-Log /
+Releases / Umbrella-Event-WAL-Storage (Phase D → MERGED, OQ5 → metric-gated)
+updated in the same change set; the held Phase D wiki-doc pointer bumps
+(`ai-meta-wiki`, `noetl-server-wiki` deployment-spec, `noetl-worker-wiki`
+deployment-spec) committed alongside.
+
+---
+
 ## 2026-06-23 — 🪶 #104 Phase D implemented + kind-validated — minting flip, in review (4 PRs, flag default-off → inert in prod)
 
 **Headline.** Implemented **Phase D of #104 — the minting flip**: one flag

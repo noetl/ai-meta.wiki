@@ -21,11 +21,12 @@ Tracking issue: [noetl/ai-meta#104](https://github.com/noetl/ai-meta/issues/104)
 > all MERGED (flags default-off → inert in prod until a future rollout), and
 > **Phase D** (the **minting flip** — the URN tier becomes the authoritative
 > result store with `noetl.result_store` as the reversible dual-write fallback)
-> is **implemented + kind-validated and in review** (server#263 / worker#129 /
-> ops#204 / e2e#78, flag default-off). What remains after Phase D: **OQ5 — the
-> `result_store` retirement window** (the open decision before any prod minting
-> cutover), then the side-effecting-tool durability barrier (Phase E) and GC/DR
-> (Phase F). This page is the RFC; review requested on the issue.
+> is **MERGED 2026-06-23** (server#263 → `noetl-server 3.43.0`, worker#129 →
+> `noetl-worker 5.43.0`, ops#204, e2e#78, flag default-off → inert in prod). What
+> remains after Phase D: **OQ5 — the `result_store` retirement window** (now
+> resolved as a **metric-gated** decision, see §OQ5; the prod minting cutover is
+> a separate task), then the side-effecting-tool durability barrier (Phase E) and
+> GC/DR (Phase F). This page is the RFC; review requested on the issue.
 
 ---
 
@@ -385,26 +386,30 @@ version bump (system-pool ADR Phase 4).
   (`side_effecting`) is the proposed home; open whether some tools are
   *conditionally* side-effecting (e.g. `http` GET vs POST) and need a
   per-invocation predicate rather than a static flag.
-- **OQ5 — `result_store` retirement. THE OPEN DECISION before the prod minting
-  cutover (surfaced live by Phase D, 2026-06-23).** Phase D ships the **dual-write
-  window** (tier authoritative + `result_store` written as the reversible fallback);
-  it does NOT decide when/how to stop the dual-write and drop the legacy store.
-  Two coupled sub-decisions for the platform owner:
-  1. **How long to dual-write** before cutting `result_store` — options:
-     **(a)** time-bounded (e.g. one full retention period at flag-on so any
-     in-flight resume can still fall back); **(b)** metric-gated (drop once
-     `noetl_worker_result_mint_authoritative_total{path="legacy_fallback"}` stays
-     0 across a soak — i.e. the tier never misses); **(c)** keep dual-write
-     indefinitely as cheap insurance and only stop writes for *new* over-budget
-     results while old rows age out by TTL.
-  2. **Historical rows** — migrate existing `noetl.result_store` payloads into the
-     tier, or let them age out via `expires_at` while the tier owns all new mints.
-  A hard **prerequisite** to retirement (not just a policy choice): the
-  materializer fetches the over-budget payload **from** `result_store` today, so
-  retiring it requires re-plumbing how the tier write obtains the bytes (e.g. the
-  producer stages directly to the tier, or the materializer reads the inline
-  over-budget payload off the event). Decide OQ5 + that prerequisite before any
-  prod minting cutover.
+- **OQ5 — `result_store` retirement. DECIDED 2026-06-23: metric-gated + a hard
+  re-plumbing prerequisite (surfaced live by Phase D).** Phase D ships the
+  **dual-write window** (tier authoritative + `result_store` written as the
+  reversible fallback); it does NOT itself stop the dual-write. The retirement
+  decision is now settled along two axes:
+  1. **When to drop the dual-write — metric-gated.** Retire `result_store` only
+     once `noetl_worker_result_mint_authoritative_total{path="legacy_fallback"}`
+     holds **0 across a staging soak** (the tier never misses), combined with a
+     **retention-period time floor** (dual-write must run at least one full
+     result retention period at flag-on so any in-flight resume can still fall
+     back). Both must hold — the metric proves the tier is sufficient, the time
+     floor protects in-flight resumes. (Chosen over pure time-bounding (a) and
+     keep-indefinitely (c): the metric is the real signal; the time floor is the
+     safety margin.)
+  2. **Historical rows** — let existing `noetl.result_store` payloads age out via
+     `expires_at` while the tier owns all new mints (no bulk back-migration).
+  A hard **prerequisite** that gates the *actual* retirement (not just a policy
+  choice, and **NOT done**): the materializer fetches the over-budget payload
+  **from** `result_store` today, so retiring it requires re-plumbing how the tier
+  write obtains the bytes (e.g. the producer stages directly to the tier, or the
+  materializer reads the inline over-budget payload off the event). Until that
+  re-plumbing lands, dropping `result_store` would starve the tier writer of its
+  byte source. So even with the metric gate green, retirement is blocked on this
+  prerequisite — which is itself out of Phase D scope and not yet implemented.
 - **OQ6 — cell endpoint registry ownership. RESOLVED (Phase C, 2026-06-23).**
   Server-served: the registry is owned by the server and exposed at
   `GET /api/internal/cells`; the resolve-by-URN read path queries it
@@ -493,8 +498,9 @@ behind a flag and kind-validated before the next.
   (→ `noetl-worker 5.42.0` `7971041`) + [e2e#77](https://github.com/noetl/e2e/pull/77)
   (`39dc880`, 3-pass rig + fake-gcs). Repos: `server`, `worker`, `e2e`.
 - **Phase D — minting flip + `result_store` dual-write window.** ✅
-  **Implemented + kind-validated — in review (2026-06-23), flag default-off →
-  inert in prod.** One flag — `NOETL_RESULT_MINT_AUTHORITATIVE` — makes the
+  **MERGED 2026-06-23** (server#263 → `noetl-server 3.43.0` `6f6b9ef`, worker#129
+  → `noetl-worker 5.43.0` `be6863a`, ops#204 `b19b759`, e2e#78 `07e85aa`), flag
+  default-off → inert in prod. One flag — `NOETL_RESULT_MINT_AUTHORITATIVE` — makes the
   URN → Feather/GCS tier the **authoritative** result store: the materializer
   becomes the authoritative tier writer (implies the Phase B flag), resolve-by-URN
   becomes the primary consume read path (implies the Phase C flag), and the server
@@ -504,8 +510,9 @@ behind a flag and kind-validated before the next.
   `noetl_worker_result_mint_authoritative_total{path}`. The tier write stays
   worker-side because the slim control plane cannot encode Feather (OQ7); the
   async producer→materializer window is exactly what the dual-write covers. The
-  **retirement** of `result_store` (stopping the dual-write) is **OQ5 — an open
-  operational decision, NOT Phase D**; flag-off rolls back cleanly. Repos:
+  **retirement** of `result_store` (stopping the dual-write) is **OQ5 — DECIDED
+  metric-gated (§OQ5), gated on a not-yet-done byte-source re-plumbing
+  prerequisite, NOT Phase D**; flag-off rolls back cleanly. Repos:
   [server#263](https://github.com/noetl/server/pull/263) ·
   [worker#129](https://github.com/noetl/worker/pull/129) ·
   [ops#204](https://github.com/noetl/ops/pull/204) ·
@@ -578,6 +585,7 @@ path).
 
 | Date | What | Pointer |
 | :-- | :-- | :-- |
+| 2026-06-23 | **Phase D MERGED** (all 4 PRs squash-merged in dependency order server → worker → ops → e2e; flags default-off → inert in prod). The **minting flip** ships the dual-write window. **No new crate publish** — server resolves `noetl-locator 0.1.1`, worker resolves `noetl-locator`/`noetl-events`/`noetl-tools` from the registry (no Cargo.toml dep change in either PR → no repoint). semantic-release cut **`noetl-server 3.43.0`** + **`noetl-worker 5.43.0`**. ai-meta pointers bumped. **OQ5 DECIDED metric-gated** (drop dual-write once `mint_authoritative_total{path=legacy_fallback}` holds 0 across a staging soak + retention time floor), **gated on a not-yet-done byte-source re-plumbing prerequisite** (materializer fetches the payload from `result_store` today). Prod minting cutover is a separate next task. #104 stays OPEN (E/F + minting cutover remain). | server#263 (`3.43.0` `6f6b9ef`) · worker#129 (`5.43.0` `be6863a`) · ops#204 (`b19b759`) · e2e#78 (`07e85aa`) · [#104](https://github.com/noetl/ai-meta/issues/104) |
 | 2026-06-23 | **Phase D implemented + kind-validated — in review** (flag default-off → inert in prod; no ai-meta pointer bump, PRs unmerged). The **minting flip**: one flag `NOETL_RESULT_MINT_AUTHORITATIVE` makes the URN → Feather/GCS tier the **authoritative** result store — materializer = authoritative tier writer, resolve-by-URN = primary consume path — with `noetl.result_store` kept as the reversible **dual-write fallback** (`noetl_result_store_dual_write_total`; consume fallback on `noetl_worker_result_mint_authoritative_total{path}`). Kind gate-ON 3-pass green: **PASS 1** tier-authoritative (gcs put Δ4) + dual-write (row + Δ1) + resolve-from-tier (gcs get Δ2, mint{tier} Δ2), 1200 rows; **PASS 2** flag-off no-op (all Δ0) + parity; **PASS 3** forced tier-miss (object deleted pre-consume) → rollback to result_store (mint{legacy_fallback} Δ1, fallback_object_miss Δ1), 1200 rows. Sole-writer intact every leg. **OQ5 (`result_store` retirement window) surfaced as the open decision before the prod cutover — not decided here.** | server#263 · worker#129 · ops#204 · e2e#78 · [#104](https://github.com/noetl/ai-meta/issues/104) |
 | 2026-06-23 | **Phase C MERGED** (all flags default-off → inert in prod until a future rollout enables the resolve-by-URN read path). The result-DATA **read** half: server gains a GCS object backend + a cell-endpoint registry + `GET /api/internal/cells` (**resolves OQ6**); worker gains the resolve-by-URN read path (references-in-state behavior, `flatten_single_tool_result`) + fixes B/B1 (38 unit tests). All 3 PRs squash-merged in dependency order (server → worker → e2e). **No new crate publish** — worker resolves `noetl-tools 3.16.0` + adds the published `arrow = "53"` direct dep; server resolves `noetl-locator 0.1.1`; both from the registry (no git/branch dep → no repoint). semantic-release cut `noetl-server 3.42.0` + `noetl-worker 5.42.0`. ai-meta pointers bumped. | server#262 (`3.42.0` `c2d5ca9`) · worker#128 (`5.42.0` `7971041`) · e2e#77 (`39dc880`) · [#104](https://github.com/noetl/ai-meta/issues/104) |
 | 2026-06-22 | **Phase B MERGED** (flag default-off → inert in prod until a future rollout enables `NOETL_RESULT_MATERIALIZER_ENABLED`). All 5 PRs squash-merged in dependency order: `noetl-locator` member bumped 0.1.0→**0.1.1** pre-merge so the additive `ResultCoordinates::parse`/`from_locator` API publishes; semantic-release cut **`noetl-tools 3.16.0`** + published **`noetl-locator 0.1.1`** (member-publish ordering); **`noetl-server 3.41.0`** (sibling `noetl_result_materializer` consumer) + **`noetl-worker 5.41.0`** (shadow consume-loop) cut. No downstream repoint needed — worker resolves `noetl-tools ^3.14.2` + a self-contained local inversion; server resolves `noetl-locator ^0.1.0`; both from the registry, no git/branch dep. ai-meta pointers bumped. | tools#77 (`3.16.0`/`locator 0.1.1`) · server#261 (`3.41.0`) · worker#127 (`5.41.0`) · ops#203 · e2e#76 · [#104](https://github.com/noetl/ai-meta/issues/104) |
@@ -610,14 +618,21 @@ path).
    backend + cell registry + `GET /api/internal/cells` server-side; worker
    resolve-by-URN + fixes B/B1, closes OQ6) stays inert in prod until a future
    rollout enables the read path. No new crate publish was needed.
-6. **Phase D — minting flip** is **implemented + kind-validated, in review**
-   (2026-06-23): server#263 / worker#129 / ops#204 / e2e#78, flag default-off.
-   The tier is authoritative; `result_store` is the reversible dual-write
-   fallback. On merge: release server/worker → bump pointers → close-out comment.
-7. **Decide OQ5 — the `result_store` retirement window** (dual-write length +
-   historical-row handling + the materializer-payload-source prerequisite) before
-   any prod minting cutover. This is the platform-owner decision Phase D surfaced;
-   it is NOT decided in Phase D.
+6. **Phase D — minting flip** is **MERGED** (2026-06-23) — server#263 →
+   `noetl-server 3.43.0` `6f6b9ef`, worker#129 → `noetl-worker 5.43.0` `be6863a`,
+   ops#204 `b19b759`, e2e#78 `07e85aa`; flag default-off → inert in prod, ai-meta
+   pointers bumped. No new crate publish. The tier is authoritative;
+   `result_store` is the reversible dual-write fallback. **Prod minting cutover is
+   a separate next task** (rolls server 3.43.0 + worker 5.43.0 to GKE).
+7. **OQ5 — `result_store` retirement window — DECIDED metric-gated** (2026-06-23):
+   drop the dual-write once
+   `noetl_worker_result_mint_authoritative_total{path="legacy_fallback"}` holds 0
+   across a staging soak (tier never misses) **plus** a retention-period time
+   floor; historical rows age out by `expires_at` (no back-migration). The
+   *actual* retirement is **blocked on a not-yet-done prerequisite**: the
+   materializer fetches the over-budget payload **from** `result_store` today, so
+   the tier-write byte source must be re-plumbed first. Phase D ships dual-write
+   only; that prerequisite is out of Phase D scope and not yet implemented.
 8. **Phase E — side-effect durability barrier** (tool-registry `side_effecting`;
    resume skips a side-effecting cycle whose result URN exists) and **Phase F —
    GC + DR** remain.
