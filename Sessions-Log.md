@@ -14,7 +14,23 @@ pick up where the last one ended.
 
 ---
 
-## 2026-06-23 — 🪶 #104 Phase F implemented + kind-validated — result-tier GC + DR (the final build phase; in review; flags default-off → inert; PRs unmerged; no pointer bump)
+## 2026-06-23 — 🪶 #104 Phases E + F MERGED to main — the FINAL build phases (side-effect barrier + result-tier GC/DR); repo-only, flags default-off
+
+**Headline.** Merged the #104 Phase E and Phase F PRs in dependency order (E before F — F's worker/e2e branches were stacked on the Phase E branch). All flags default-off → inert in prod; this is repo-only, no prod deploy. The A–F build phases of #104 are now complete; only operational items remain (prod GCS infra, OQ5 byte-source re-plumb, staged enablement).
+
+**Phase E (side-effect durability barrier).**
+- [tools#78](https://github.com/noetl/tools/pull/78) `feat(registry)` → **noetl-tools v3.17.0** (`1d49dd5`): publishes `registry::kind_is_side_effecting` (conservative default `true`; only `noop`/`rhai` false). semantic-release cut + the release workflow published to crates.io — members **noetl-directives** + **noetl-locator** re-published first (workspace publish order), then the root **noetl-tools 3.17.0**.
+- [worker#130](https://github.com/noetl/worker/pull/130) `feat(barrier)` → **noetl-worker v5.44.0** (`d696f7e`): the consume-pool barrier (`NOETL_SIDE_EFFECT_BARRIER`, default off) — before re-dispatching a side-effecting tool it adopts an already-durable result, so external side effects fire exactly once across re-drive. **Repointed onto the published noetl-tools 3.17** (Cargo.toml `^3.17` + lockfile) — no patch/path/git dep; `cargo check`/clippy/tests green.
+- [e2e#79](https://github.com/noetl/e2e/pull/79) (`6dd1432`): barrier kind rig.
+
+**Phase F (result-tier GC + DR).**
+- [server#264](https://github.com/noetl/server/pull/264) merged with a `feat:` subject → **noetl-server v3.44.0** (`341b614`): conservative dry-run-first GC sweeper (`NOETL_RESULT_TIER_GC`, default off) — reclaims only provably-dead tier objects, never deletes a live-referenced one (unit-tested `decide`).
+- [worker#131](https://github.com/noetl/worker/pull/131) merged with a `feat:` subject → **noetl-worker v5.45.0** (`dd07016`): materializer verify-and-repair DR mode (`NOETL_RESULT_TIER_DR`, default off) — rebuilds a missing/corrupt tier object byte-identically from its WAL-derivable source. Rebased onto main after Phase E merged; inherits the published noetl-tools 3.17 pin (no patch).
+- [ops#205](https://github.com/noetl/ops/pull/205) (`26185ff`): GC/DR flags (both `"false"`) on server-rust + worker-system-pool manifests + `system/scheduled_cleanup` GC step. [e2e#80](https://github.com/noetl/e2e/pull/80) (`d7372be`): GC + DR kind rig.
+
+**Cleanup (this change set).** ai-meta pointers bumped (tools `1d49dd5`, server `341b614`, worker `dd07016`, ops `26185ff`, e2e `d7372be`); deployment-spec wiki rows committed — worker-wiki `NOETL_SIDE_EFFECT_BARRIER` (E) + held `NOETL_RESULT_TIER_DR` (F), server-wiki held `NOETL_RESULT_TIER_GC` (F); Home/Sessions-Log/Releases/Umbrella-Event-WAL-Storage updated. [#104](https://github.com/noetl/ai-meta/issues/104) updated (Refs, **stays OPEN**).
+
+## 2026-06-23 — 🪶 #104 Phase F implemented + kind-validated — result-tier GC + DR (→ MERGED 2026-06-23, see entry above)
 
 **Phase F (GC + DR) — the last #104 build phase — implemented + kind-validated, in review.**
 GC (server): `POST /api/internal/result-tier/gc` (gated `NOETL_RESULT_TIER_GC`,
@@ -41,7 +57,7 @@ branch** (merge Phase E first). PRs (review-only): [server#264](https://github.c
 [#104](https://github.com/noetl/ai-meta/issues/104#issuecomment-4776149680).
 Deployment-spec wiki rows for the two flags staged (held until merge).
 
-## 2026-06-23 — 🪶 #104 Phase E implemented + kind-validated — side-effect durability barrier (in review; flag default-off → inert in prod; PRs unmerged; server unchanged)
+## 2026-06-23 — 🪶 #104 Phase E implemented + kind-validated — side-effect durability barrier (→ MERGED 2026-06-23, see entry above)
 
 **Headline.** Implemented + kind-validated **Phase E of #104 — the side-effect
 durability barrier** (RFC §4.4 / T6). Before re-dispatching a side-effecting

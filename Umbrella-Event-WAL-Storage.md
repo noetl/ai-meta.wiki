@@ -26,9 +26,10 @@ Tracking issue: [noetl/ai-meta#104](https://github.com/noetl/ai-meta/issues/104)
 > remains after Phase D: **OQ5 — the `result_store` retirement window** (now
 > resolved as a **metric-gated** decision, see §OQ5; the prod minting cutover is
 > a separate task). **Phase E** (the side-effecting-tool durability barrier,
-> tools#78 / worker#130 / e2e#79) and **Phase F** (GC + DR — server#264 /
-> worker#131 / ops#205 / e2e#80) are both **implemented + kind-validated, in
-> review** as of 2026-06-23 (flags default-off → inert in prod, PRs unmerged).
+> tools#78 → noetl-tools v3.17.0 / worker#130 → noetl-worker v5.44.0 / e2e#79)
+> and **Phase F** (GC + DR — server#264 → noetl-server v3.44.0 / worker#131 →
+> noetl-worker v5.45.0 / ops#205 / e2e#80) are both **MERGED to main 2026-06-23**
+> (flags default-off → inert in prod; ai-meta pointers bumped).
 > **With Phase F the BUILD phases A–F are complete** — what remains on #104 is
 > **operational only**: prod GCS infra, the OQ5 byte-source re-plumbing
 > prerequisite, and the staged prod enablement/minting cutover. This page is the
@@ -139,7 +140,7 @@ still open. (Open items are detailed in §7.)
 | T3 | State carries the bounded `extracted` predicate block + derivable coordinates only — never payload, never an opaque ref string. | `extracted` **shipped**; drop-the-opaque-ref is **proposed** (this RFC). |
 | T4 | Result names are a two-layer derivable scheme: a stable logical URI resolved to a physical cell/shard key. | Naming module **shipped** (locator); production adoption **proposed**. |
 | T5 | Over-budget tabular results materialize to Arrow **Feather** in object store; non-tabular to JSON/Parquet; small stays inline. | **Shadow writer MERGED** (Phase B, flag default-off → inert in prod). Tabular → Feather, non-tabular → JSON (OQ3) at the derived §7 key, alongside `result_store`; nothing reads it until Phase C. |
-| T6 | The durability barrier sits at **side-effecting tool boundaries only** — resume skips a cycle whose result URN already exists. | **Implemented + kind-validated, in review** (Phase E, 2026-06-23; flag default-off). Tool-registry `side_effecting` classifier (tools#78) + worker barrier (worker#130) + rig (e2e#79). Tier-object existence signal shipped; inline-result ("cycle acked") signal is a follow-up. |
+| T6 | The durability barrier sits at **side-effecting tool boundaries only** — resume skips a cycle whose result URN already exists. | **MERGED 2026-06-23** (Phase E; flag default-off → inert in prod). Tool-registry `side_effecting` classifier ([tools#78](https://github.com/noetl/tools/pull/78) → noetl-tools v3.17.0) + worker barrier ([worker#130](https://github.com/noetl/worker/pull/130) → noetl-worker v5.44.0) + rig (e2e#79); worker depends on the published noetl-tools 3.17. Tier-object existence signal shipped; inline-result ("cycle acked") signal is a follow-up. |
 | T7 | All drain/materialise/resolve work runs as **system-pool playbooks** (plug-in ring), not bespoke Rust services. | **Decided** (system-pool ADR); materializer already runs this way. |
 
 ---
@@ -528,9 +529,9 @@ behind a flag and kind-validated before the next.
   [worker#129](https://github.com/noetl/worker/pull/129) ·
   [ops#204](https://github.com/noetl/ops/pull/204) ·
   [e2e#78](https://github.com/noetl/e2e/pull/78).
-- **Phase E — side-effect durability barrier.** ✅ **Implemented +
-  kind-validated — in review** (2026-06-23; flags default-off → inert in
-  prod; PRs unmerged, no ai-meta pointer bump). Tool-registry
+- **Phase E — side-effect durability barrier.** ✅ **MERGED 2026-06-23**
+  (flags default-off → inert in prod; ai-meta pointers bumped; tools#78 →
+  **noetl-tools v3.17.0**, worker#130 → **noetl-worker v5.44.0**, e2e#79). Tool-registry
   `side_effecting` classification + a barrier in the worker: before
   (re-)dispatching a side-effecting cycle, if the cycle's derived result URN
   already resolves to a durable result (Phase C read path), the worker SKIPS
@@ -561,9 +562,10 @@ behind a flag and kind-validated before the next.
   [worker#130](https://github.com/noetl/worker/pull/130) ·
   [e2e#79](https://github.com/noetl/e2e/pull/79). Repos: `tools`, `worker`,
   `e2e` (server not needed).
-- **Phase F — GC + DR.** ✅ **Implemented + kind-validated — in review**
-  (2026-06-23; flags default-off → inert in prod; PRs unmerged, no ai-meta
-  pointer bump). The **final build phase**.
+- **Phase F — GC + DR.** ✅ **MERGED 2026-06-23** (flags default-off →
+  inert in prod; ai-meta pointers bumped; server#264 → **noetl-server
+  v3.44.0**, worker#131 → **noetl-worker v5.45.0**, ops#205, e2e#80). The
+  **final build phase**.
   - **GC (server)** — `POST /api/internal/result-tier/gc`, gated
     `NOETL_RESULT_TIER_GC` (default off → disabled no-op), `dry_run` default
     true. A conservative sweeper that reclaims **only provably-dead** objects:
@@ -590,18 +592,18 @@ behind a flag and kind-validated before the next.
     serves; GC-3 flag-off no-op; DR-1 a deleted referenced object re-derived
     **byte-identically** (sha256 match) + served by the read path; DR-2 flag-off
     no-op. Invariants intact every real execution.
-  - **Merge order (Phase E → F):** worker#131 + e2e#80 are **stacked on the
-    unmerged Phase E branch** (`feat/104-phase-e-barrier`) — the worker DR reuses
-    the Phase E resolve path and the branch carries Phase E's dependency on the
-    unpublished `kind_is_side_effecting` (tools#78). Merge Phase E first, then
-    Phase F. server#264 + ops#205 are independent of Phase E.
+  - **Merge order (Phase E → F) — done:** Phase E merged first (tools#78
+    published noetl-tools 3.17.0; worker#130 repointed onto the published crate,
+    no patch); then worker#131 + e2e#80 were rebased off `feat/104-phase-e-barrier`
+    onto `main` and merged. server#264 + ops#205 (Phase-E-independent) merged
+    alongside. worker#130/#131 depend on the **published** noetl-tools 3.17.
   - [noetl/server#264](https://github.com/noetl/server/pull/264) ·
     [noetl/worker#131](https://github.com/noetl/worker/pull/131) ·
     [noetl/ops#205](https://github.com/noetl/ops/pull/205) ·
     [noetl/e2e#80](https://github.com/noetl/e2e/pull/80). Repos: `server`,
     `worker`, `ops`, `e2e`.
 
-**With Phase F in review the BUILD phases A–F are complete.** What remains on
+**With Phase F MERGED the BUILD phases A–F are complete.** What remains on
 #104 is **operational only**: (1) prod GCS infra provisioning, (2) the OQ5
 byte-source re-plumbing prerequisite to retiring `result_store`, and (3) the
 staged prod enablement + minting cutover. No more build phases.
@@ -667,8 +669,9 @@ path).
 
 | Date | What | Pointer |
 | :-- | :-- | :-- |
-| 2026-06-23 | **Phase F (GC + DR) implemented + kind-validated — in review** (the final build phase; flags default-off → inert, PRs unmerged, no ai-meta pointer bump). **GC** (server): a conservative dry-run-first `POST /api/internal/result-tier/gc` sweeper (gated `NOETL_RESULT_TIER_GC`) reclaiming only provably-dead tier objects (execution aged out of `noetl.event`, past a grace window) — **never a live-referenced one** (unit-tested `decide`); object backend `list`/`delete`; `system/scheduled_cleanup` GC step (double-gated). **DR** (worker): result-materializer verify-and-repair mode (`NOETL_RESULT_TIER_DR`) that rebuilds a missing/corrupt object from its WAL-derivable source **byte-identically**. OQ1 version-reaping + OQ5 retirement deliberately scoped OUT. Kind 5-pass green (GC dry-run/delete safety, DR byte-identical sha256 match, flag-off no-ops, invariants intact). **A–F build phases complete; only operational items remain.** Worker/e2e stacked on the unmerged Phase E branch (merge Phase E first). | [server#264](https://github.com/noetl/server/pull/264) · [worker#131](https://github.com/noetl/worker/pull/131) · [ops#205](https://github.com/noetl/ops/pull/205) · [e2e#80](https://github.com/noetl/e2e/pull/80) · [#104](https://github.com/noetl/ai-meta/issues/104#issuecomment-4776149680) |
-| 2026-06-23 | **Phase E implemented + kind-validated — in review** (flag default-off → inert in prod; PRs unmerged, no ai-meta pointer bump, server unchanged). The **side-effect durability barrier** (RFC §4.4 / T6): tool-registry `side_effecting` classifier + a worker barrier that, before re-dispatching a side-effecting cycle whose result URN already resolves to a durable result, SKIPS re-execution and adopts it — so a side effect fires exactly once across a crash-resume / re-drive. Gated `NOETL_SIDE_EFFECT_BARRIER`. **OQ4 resolved → static** (adopt-only makes over-classification safe). Kind gate-ON 3-pass green (forged re-drive + marker-object counter): flag-on re-drive SKIPPED (marker stays 1), flag-off RE-EXECUTES (1→2), noop re-drive never checked; invariants intact. Inline-result ("cycle acked") signal is a follow-up. | [tools#78](https://github.com/noetl/tools/pull/78) · [worker#130](https://github.com/noetl/worker/pull/130) · [e2e#79](https://github.com/noetl/e2e/pull/79) · [#104](https://github.com/noetl/ai-meta/issues/104#issuecomment-4775571545) |
+| 2026-06-23 | **Phases E + F MERGED to main** — the FINAL build phases; repo-only, flags default-off → inert in prod. **Phase E:** [tools#78](https://github.com/noetl/tools/pull/78) → **noetl-tools v3.17.0** (`registry::kind_is_side_effecting`; members noetl-directives + noetl-locator re-published first), [worker#130](https://github.com/noetl/worker/pull/130) barrier → **noetl-worker v5.44.0** (repointed onto published 3.17, no patch), e2e#79. **Phase F:** [server#264](https://github.com/noetl/server/pull/264) GC sweeper → **noetl-server v3.44.0**, [worker#131](https://github.com/noetl/worker/pull/131) DR re-derive → **noetl-worker v5.45.0** (rebased onto main), ops#205, e2e#80. ai-meta pointers + deployment-spec wiki rows bumped. A–F build complete; #104 stays OPEN (operational items remain). | tools `1d49dd5` · server `341b614` · worker `dd07016` · ops `26185ff` · e2e `d7372be` · [#104](https://github.com/noetl/ai-meta/issues/104) |
+| 2026-06-23 | **Phase F (GC + DR) implemented + kind-validated** (→ MERGED 2026-06-23, see row above) (the final build phase; flags default-off → inert, PRs unmerged, no ai-meta pointer bump). **GC** (server): a conservative dry-run-first `POST /api/internal/result-tier/gc` sweeper (gated `NOETL_RESULT_TIER_GC`) reclaiming only provably-dead tier objects (execution aged out of `noetl.event`, past a grace window) — **never a live-referenced one** (unit-tested `decide`); object backend `list`/`delete`; `system/scheduled_cleanup` GC step (double-gated). **DR** (worker): result-materializer verify-and-repair mode (`NOETL_RESULT_TIER_DR`) that rebuilds a missing/corrupt object from its WAL-derivable source **byte-identically**. OQ1 version-reaping + OQ5 retirement deliberately scoped OUT. Kind 5-pass green (GC dry-run/delete safety, DR byte-identical sha256 match, flag-off no-ops, invariants intact). **A–F build phases complete; only operational items remain.** Worker/e2e stacked on the unmerged Phase E branch (merge Phase E first). | [server#264](https://github.com/noetl/server/pull/264) · [worker#131](https://github.com/noetl/worker/pull/131) · [ops#205](https://github.com/noetl/ops/pull/205) · [e2e#80](https://github.com/noetl/e2e/pull/80) · [#104](https://github.com/noetl/ai-meta/issues/104#issuecomment-4776149680) |
+| 2026-06-23 | **Phase E implemented + kind-validated** (→ MERGED 2026-06-23, see row above) (flag default-off → inert in prod; PRs unmerged, no ai-meta pointer bump, server unchanged). The **side-effect durability barrier** (RFC §4.4 / T6): tool-registry `side_effecting` classifier + a worker barrier that, before re-dispatching a side-effecting cycle whose result URN already resolves to a durable result, SKIPS re-execution and adopts it — so a side effect fires exactly once across a crash-resume / re-drive. Gated `NOETL_SIDE_EFFECT_BARRIER`. **OQ4 resolved → static** (adopt-only makes over-classification safe). Kind gate-ON 3-pass green (forged re-drive + marker-object counter): flag-on re-drive SKIPPED (marker stays 1), flag-off RE-EXECUTES (1→2), noop re-drive never checked; invariants intact. Inline-result ("cycle acked") signal is a follow-up. | [tools#78](https://github.com/noetl/tools/pull/78) · [worker#130](https://github.com/noetl/worker/pull/130) · [e2e#79](https://github.com/noetl/e2e/pull/79) · [#104](https://github.com/noetl/ai-meta/issues/104#issuecomment-4775571545) |
 | 2026-06-23 | **Phase D MERGED** (all 4 PRs squash-merged in dependency order server → worker → ops → e2e; flags default-off → inert in prod). The **minting flip** ships the dual-write window. **No new crate publish** — server resolves `noetl-locator 0.1.1`, worker resolves `noetl-locator`/`noetl-events`/`noetl-tools` from the registry (no Cargo.toml dep change in either PR → no repoint). semantic-release cut **`noetl-server 3.43.0`** + **`noetl-worker 5.43.0`**. ai-meta pointers bumped. **OQ5 DECIDED metric-gated** (drop dual-write once `mint_authoritative_total{path=legacy_fallback}` holds 0 across a staging soak + retention time floor), **gated on a not-yet-done byte-source re-plumbing prerequisite** (materializer fetches the payload from `result_store` today). Prod minting cutover is a separate next task. #104 stays OPEN (E/F + minting cutover remain). | server#263 (`3.43.0` `6f6b9ef`) · worker#129 (`5.43.0` `be6863a`) · ops#204 (`b19b759`) · e2e#78 (`07e85aa`) · [#104](https://github.com/noetl/ai-meta/issues/104) |
 | 2026-06-23 | **Phase D implemented + kind-validated — in review** (flag default-off → inert in prod; no ai-meta pointer bump, PRs unmerged). The **minting flip**: one flag `NOETL_RESULT_MINT_AUTHORITATIVE` makes the URN → Feather/GCS tier the **authoritative** result store — materializer = authoritative tier writer, resolve-by-URN = primary consume path — with `noetl.result_store` kept as the reversible **dual-write fallback** (`noetl_result_store_dual_write_total`; consume fallback on `noetl_worker_result_mint_authoritative_total{path}`). Kind gate-ON 3-pass green: **PASS 1** tier-authoritative (gcs put Δ4) + dual-write (row + Δ1) + resolve-from-tier (gcs get Δ2, mint{tier} Δ2), 1200 rows; **PASS 2** flag-off no-op (all Δ0) + parity; **PASS 3** forced tier-miss (object deleted pre-consume) → rollback to result_store (mint{legacy_fallback} Δ1, fallback_object_miss Δ1), 1200 rows. Sole-writer intact every leg. **OQ5 (`result_store` retirement window) surfaced as the open decision before the prod cutover — not decided here.** | server#263 · worker#129 · ops#204 · e2e#78 · [#104](https://github.com/noetl/ai-meta/issues/104) |
 | 2026-06-23 | **Phase C MERGED** (all flags default-off → inert in prod until a future rollout enables the resolve-by-URN read path). The result-DATA **read** half: server gains a GCS object backend + a cell-endpoint registry + `GET /api/internal/cells` (**resolves OQ6**); worker gains the resolve-by-URN read path (references-in-state behavior, `flatten_single_tool_result`) + fixes B/B1 (38 unit tests). All 3 PRs squash-merged in dependency order (server → worker → e2e). **No new crate publish** — worker resolves `noetl-tools 3.16.0` + adds the published `arrow = "53"` direct dep; server resolves `noetl-locator 0.1.1`; both from the registry (no git/branch dep → no repoint). semantic-release cut `noetl-server 3.42.0` + `noetl-worker 5.42.0`. ai-meta pointers bumped. | server#262 (`3.42.0` `c2d5ca9`) · worker#128 (`5.42.0` `7971041`) · e2e#77 (`39dc880`) · [#104](https://github.com/noetl/ai-meta/issues/104) |
