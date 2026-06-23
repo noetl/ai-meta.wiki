@@ -14,6 +14,18 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-23 — 🚀 #104 — WI/ADC GCS auth MERGED (server v3.45.0) + ROLLED TO PROD as WI KSA (tier still OFF)
+
+**Headline.** Merged [server#265](https://github.com/noetl/server/pull/265) (`fad5d8a`, the 3-mode `none`/`static`/`adc` GCS auth matrix via `gcp_auth`) → semantic-release cut **noetl-server v3.45.0** (`21da3ef`). Built the prod image via Cloud Build (`e2-highcpu-8`, us-central1) → `us-central1-docker.pkg.dev/noetl-demo-19700101/noetl/server-rust@sha256:d3cbf1ad7e44d52dbee60ee2472073b4ef62f8787aeb0722b6d33f1b8eda8fe0` (tags `21da3ef` + `v3.45.0`). Rolled it to prod GKE (`gke_noetl-demo-19700101_us-central1_noetl-cluster`, ns `noetl`) and set `serviceAccountName: noetl-server-rust` so the server now runs as the operator-provisioned WI-bound KSA. Applied the result-tier GCS ENV to the server (`NOETL_OBJECT_STORE_BACKEND=gcs`, `GCS_BUCKET=noetl-demo-19700101-results`, `GCS_ENDPOINT=https://storage.googleapis.com`, `GCS_AUTH=auto`, `RESULT_CELL_ENV=prod`/`REGION=usc1`/`CELL=usc1-a`/`SHARD_COUNT=256`) + seeded the matching cell ENV on `noetl-worker-system-pool` (no GCS_* on the pool — it writes via the server endpoint).
+
+**Tier stays INERT.** No tier-enable flag was set on any deployment — `NOETL_RESULT_MATERIALIZER_ENABLED` / `RESULT_URI_RESOLVE` / `RESULT_MINT_AUTHORITATIVE` / `RESULT_TIER_GC` / `RESULT_TIER_DR` all remain unset/false. Behavior == prior stack. The off-server gate (`NOETL_EVENT_INGEST_PUBLISH_ONLY=true` + `STATE_BUILDER=offserver`) and CPU limits (limit 2 / req 250m) were preserved.
+
+**Validation (LIVE on prod).** Server pod up healthy on v3.45.0 as KSA `noetl-server-rust`, 0 restarts; logs show `object store backend: GCS … auth=adc` resolved correctly with **no token minted** (lazy on first GCS I/O — none happens with the tier off), DB + NATS connected, `Server listening`. `/api/internal/cells` returns the applied config (`shard_count:256, default_cell:usc1-a, cells:[usc1-a/prod/usc1/gcs/noetl-demo-19700101-results]`). `/health` ok. Off-server cutover stayed healthy: a tenant-segregated smoke (`test/simple_python`) + `system/scheduled_cleanup` both COMPLETED; materializer **sole writer** (server published==projected==acked=13), consumer lag 0, `state_builder_event_scans_total=0` (never-scan), replay reconstructed the full 13-event chain to terminal `playbook.completed`; result_materializer drained=0/errors=0 (inert). All pods 0 restarts.
+
+**Result.** Prod is fully configured + the WI server is live, ready for staged B→C→D result-tier enablement (a later operator-gated task). Revert on standby: roll back the server image + `serviceAccountName` + the GCS/cell ENV; the cutover-gate revert (`PUBLISH_ONLY=false STATE_BUILDER=server`) stays armed. ai-meta pointer bumped `repos/server` → `21da3ef` (v3.45.0).
+
+---
+
 ## 2026-06-23 — 🪶 #104 Phases E + F MERGED to main — the FINAL build phases (side-effect barrier + result-tier GC/DR); repo-only, flags default-off
 
 **Headline.** Merged the #104 Phase E and Phase F PRs in dependency order (E before F — F's worker/e2e branches were stacked on the Phase E branch). All flags default-off → inert in prod; this is repo-only, no prod deploy. The A–F build phases of #104 are now complete; only operational items remain (prod GCS infra, OQ5 byte-source re-plumb, staged enablement).

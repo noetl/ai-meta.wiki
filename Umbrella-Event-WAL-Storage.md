@@ -669,6 +669,7 @@ path).
 
 | Date | What | Pointer |
 | :-- | :-- | :-- |
+| 2026-06-23 | **🚀 Operational prerequisite COMPLETE: real-GCS auth (WI/ADC) MERGED + server ROLLED TO PROD as the WI KSA — tier still OFF.** [server#265](https://github.com/noetl/server/pull/265) (`fad5d8a`) merged → **noetl-server v3.45.0** (`21da3ef`); prod image built (Cloud Build, `e2-highcpu-8`) `server-rust@sha256:d3cbf1ad…`. Rolled to prod GKE with `serviceAccountName: noetl-server-rust` (operator-provisioned WI-bound KSA) + result-tier GCS/cell ENV applied on the server, cell-seed ENV on the system-pool. **No tier-enable flag set** (`RESULT_MATERIALIZER_ENABLED`/`URI_RESOLVE`/`MINT_AUTHORITATIVE`/`TIER_GC`/`TIER_DR` all OFF) → tier inert, behavior == prior stack; off-server gate + CPU limits preserved. LIVE validation: server healthy `auth=adc` (no token minted — lazy), `/api/internal/cells` reads the config, off-server cutover sole-writer/lag-0/never-scan (smoke + `system/scheduled_cleanup` COMPLETED, published==acked=13, chain clean), 0 restarts. **Prod configured + WI-live, ready for staged B→C→D enablement.** | ai-meta `repos/server`→`21da3ef`; [server#265](https://github.com/noetl/server/pull/265) |
 | 2026-06-23 | **Operational prerequisite: real-GCS auth (Workload Identity / ADC) implemented + kind-validated — in review** (server-only; no flag, no prod change, ai-meta pointer NOT bumped). The GCS object backend authenticated only via a static `NOETL_OBJECT_STORE_GCS_TOKEN` (or none, for the kind emulator); it did **not** mint from WI/ADC, so the tier could not be served in steady-state prod (bucket has public-access-prevention enforced; server runs under a WI-bound KSA). New auth-mode matrix selected by `NOETL_OBJECT_STORE_GCS_AUTH` (default `auto`): `none` (emulator), `static` (token override), `adc` (mint + **auto-refresh** a short-lived OAuth token via `gcp_auth`, scope `devstorage.read_write` — the prod path). `auto` → static token wins, else real-GCS endpoint → adc, else none. Lazy provider, gcp_auth caches+refreshes (token/request, not mint/request). Reuses `gcp_auth = "0.12"` (already in worker/tools). Metric `noetl_object_store_gcs_auth_total{mode,outcome}`. 623 tests + clippy green; ADC unit-tested, first exercised live at prod enablement. **Kind regression check:** Phase C resolve rig re-run against fake-gcs under the prod-exact off-server gate — server logged `auth=none` for the emulator, served the tier end to end (PASS 1 gcs put Δ4/get Δ2, 1200 rows; PASS 2 fallback; PASS 3 legacy parity; sole-writer intact every leg) → no-auth path **not** regressed. Closes the "real-GCS auth" prerequisite for prod enablement. GCS bucket provisioning + the operator IAM/WI block + the staged enablement sequence are recorded in §12.1. | [server#265](https://github.com/noetl/server/pull/265) · [#104](https://github.com/noetl/ai-meta/issues/104#issuecomment-4778517331) |
 | 2026-06-23 | **Phases E + F MERGED to main** — the FINAL build phases; repo-only, flags default-off → inert in prod. **Phase E:** [tools#78](https://github.com/noetl/tools/pull/78) → **noetl-tools v3.17.0** (`registry::kind_is_side_effecting`; members noetl-directives + noetl-locator re-published first), [worker#130](https://github.com/noetl/worker/pull/130) barrier → **noetl-worker v5.44.0** (repointed onto published 3.17, no patch), e2e#79. **Phase F:** [server#264](https://github.com/noetl/server/pull/264) GC sweeper → **noetl-server v3.44.0**, [worker#131](https://github.com/noetl/worker/pull/131) DR re-derive → **noetl-worker v5.45.0** (rebased onto main), ops#205, e2e#80. ai-meta pointers + deployment-spec wiki rows bumped. A–F build complete; #104 stays OPEN (operational items remain). | tools `1d49dd5` · server `341b614` · worker `dd07016` · ops `26185ff` · e2e `d7372be` · [#104](https://github.com/noetl/ai-meta/issues/104) |
 | 2026-06-23 | **Phase F (GC + DR) implemented + kind-validated** (→ MERGED 2026-06-23, see row above) (the final build phase; flags default-off → inert, PRs unmerged, no ai-meta pointer bump). **GC** (server): a conservative dry-run-first `POST /api/internal/result-tier/gc` sweeper (gated `NOETL_RESULT_TIER_GC`) reclaiming only provably-dead tier objects (execution aged out of `noetl.event`, past a grace window) — **never a live-referenced one** (unit-tested `decide`); object backend `list`/`delete`; `system/scheduled_cleanup` GC step (double-gated). **DR** (worker): result-materializer verify-and-repair mode (`NOETL_RESULT_TIER_DR`) that rebuilds a missing/corrupt object from its WAL-derivable source **byte-identically**. OQ1 version-reaping + OQ5 retirement deliberately scoped OUT. Kind 5-pass green (GC dry-run/delete safety, DR byte-identical sha256 match, flag-off no-ops, invariants intact). **A–F build phases complete; only operational items remain.** Worker/e2e stacked on the unmerged Phase E branch (merge Phase E first). | [server#264](https://github.com/noetl/server/pull/264) · [worker#131](https://github.com/noetl/worker/pull/131) · [ops#205](https://github.com/noetl/ops/pull/205) · [e2e#80](https://github.com/noetl/e2e/pull/80) · [#104](https://github.com/noetl/ai-meta/issues/104#issuecomment-4776149680) |
@@ -756,7 +757,7 @@ enforced**, object **versioning ON** with a noncurrent-version lifecycle
 (age-out of noncurrent versions). Single results bucket for the `prod`
 cell (the cell registry resolves every cell to it for now).
 
-**Real-GCS auth (WI/ADC) — implemented, in review** ([server#265](https://github.com/noetl/server/pull/265)).
+**Real-GCS auth (WI/ADC) — MERGED + LIVE ON PROD** ([server#265](https://github.com/noetl/server/pull/265), `fad5d8a` → noetl-server **v3.45.0**; prod `server-rust@sha256:d3cbf1ad…` runs as the WI-bound KSA `noetl-server-rust`, `auth=adc`).
 The GCS object backend now mints + auto-refreshes a short-lived OAuth
 token from Workload Identity / Application Default Credentials when no
 static token is set (scope `devstorage.read_write`), selected by
@@ -765,7 +766,7 @@ Reuses `gcp_auth = "0.12"`; the no-auth emulator path is preserved
 (kind-validated). See the [server deployment-spec env catalogue](https://github.com/noetl/server/wiki/deployment-specification)
 for the full var docs.
 
-**Documented tier env (server + system-pool, NOT applied):**
+**Tier env (server + system-pool) — APPLIED on prod 2026-06-23 (tier still OFF):**
 
 ```
 NOETL_OBJECT_STORE_BACKEND=gcs
@@ -808,13 +809,15 @@ kubectl -n "$NS" annotate serviceaccount "$KSA" \
 
 **Remaining enablement sequence:**
 
-1. **Operator: IAM / WI** — run the block above (GSA + `storage.objectAdmin`
-   on the bucket + WI binding + KSA annotation). *Gating, human-owned, not
-   done.*
-2. **Ship the WI/ADC change** — merge server#265, release noetl-server,
-   bump ai-meta pointer. *In review.*
-3. **Apply tier env** — set the documented env on server + system-pool.
-4. **Staged flag enablement B → C → D**, each behind its kind gate then a
+1. **Operator: IAM / WI** — ✅ DONE (GSA `noetl-result-tier` + `storage.objectAdmin`
+   on the bucket + WI binding + KSA `noetl-server-rust` annotation; verified live).
+2. **Ship the WI/ADC change** — ✅ DONE: server#265 merged (`fad5d8a`), noetl-server
+   **v3.45.0** released, ai-meta `repos/server`→`21da3ef` bumped.
+3. **Apply tier env + run server as the WI KSA** — ✅ DONE 2026-06-23: server rolled to
+   v3.45.0 with `serviceAccountName: noetl-server-rust` + the GCS/cell ENV; system-pool
+   carries the matching cell seed. Validated healthy `auth=adc` (no token minted — lazy),
+   off-server cutover sole-writer/lag-0/never-scan, 0 restarts. **All tier flags stay OFF.**
+4. **Staged flag enablement B → C → D** (NEXT — operator-gated), each behind its kind gate then a
    prod soak: `NOETL_RESULT_MATERIALIZER_ENABLED` (B) →
    `NOETL_RESULT_URI_RESOLVE` (C) → `NOETL_RESULT_MINT_AUTHORITATIVE` (D).
    OQ5 retirement stays gated on the byte-source re-plumbing prerequisite.
