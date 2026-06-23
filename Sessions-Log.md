@@ -14,6 +14,19 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-23 — 🪶 #104 OQ5 Option A SHIPPED — producer-staged result tier (worker v5.46.0); result_store-retirement soak gate defined (NOT started — gated)
+
+**Landed.** OQ5 Option A merged + released: the producing worker stages the over-budget result tier object at emit time under `NOETL_RESULT_PRODUCER_STAGE` (default off → byte-identical no-op), decoupling the tier write from `noetl.result_store`; the materializer skips its `result_store` fetch on already-staged objects (skip-on-exists). Shared `decide_tier` → byte-identical to a materializer-written object.
+
+- worker [#132](https://github.com/noetl/worker/pull/132) (`0d9ca18`) → semantic-release **noetl-worker v5.46.0** (`27c7c17`); crate + multi-arch image published.
+- e2e [#81](https://github.com/noetl/e2e/pull/81) (`59352b4`) kind rig; docs [#186](https://github.com/noetl/docs/pull/186) (`566333b`) RFC Option A section.
+- ai-meta worker pointer `dd07016`→`27c7c17` via [#128](https://github.com/noetl/ai-meta/pull/128).
+- ops [#206](https://github.com/noetl/ops/pull/206) (open, do-not-apply): OQ5 soak-gate alert rules (GMP + VMRule) on `noetl_worker_result_mint_authoritative_total{path="legacy_fallback"}`.
+
+**Soak — NOT started, gated.** The `result_store`-retirement gate is `legacy_fallback` holding at 0 while producers stage in steady state. That requires deploying worker v5.46.0 to prod + `NOETL_RESULT_PRODUCER_STAGE=true` on `noetl-worker-rust` — both **gated prod changes**, not done this session. Plan + start criteria + 72h/48h-floor window recorded on #104. No prod default changed; the `result_store` dual-write stays in place; retirement (dropping it) is a separate explicit-go step.
+
+Note: the docs Cloudflare deploy is pre-existing red (unrelated MDX errors in two other `docs/architecture/*.md` files since 2026-06-17); the OQ5 RFC file compiles clean. Flagged for a separate fix.
+
 ## 2026-06-23 — ✅ #104 — Phase D (mint-authoritative + dual-write) ENABLED LIVE on prod — staged A–D enablement COMPLETE
 
 **Headline.** Flipped the final staged result-tier flag on prod GKE (`noetl-demo-19700101`, ns `noetl`): `NOETL_RESULT_MINT_AUTHORITATIVE=true` makes the URN→Feather/GCS tier the **authoritative** result store, with `noetl.result_store` kept as the reversible **dual-write** fail-safe. **A–D are now all live on prod.** B (`RESULT_MATERIALIZER_ENABLED`, system-pool) + C (`RESULT_URI_RESOLVE`, worker-rust) were already on; this session added D.
