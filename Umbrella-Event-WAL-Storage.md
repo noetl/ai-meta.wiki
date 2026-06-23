@@ -25,8 +25,10 @@ Tracking issue: [noetl/ai-meta#104](https://github.com/noetl/ai-meta/issues/104)
 > `noetl-worker 5.43.0`, ops#204, e2e#78, flag default-off → inert in prod). What
 > remains after Phase D: **OQ5 — the `result_store` retirement window** (now
 > resolved as a **metric-gated** decision, see §OQ5; the prod minting cutover is
-> a separate task), then the side-effecting-tool durability barrier (Phase E) and
-> GC/DR (Phase F). This page is the RFC; review requested on the issue.
+> a separate task), then GC/DR (Phase F). **Phase E** (the side-effecting-tool
+> durability barrier) is **implemented + kind-validated, in review** as of
+> 2026-06-23 (tools#78 / worker#130 / e2e#79; flag default-off → inert in prod,
+> PRs unmerged). This page is the RFC; review requested on the issue.
 
 ---
 
@@ -133,7 +135,7 @@ still open. (Open items are detailed in §7.)
 | T3 | State carries the bounded `extracted` predicate block + derivable coordinates only — never payload, never an opaque ref string. | `extracted` **shipped**; drop-the-opaque-ref is **proposed** (this RFC). |
 | T4 | Result names are a two-layer derivable scheme: a stable logical URI resolved to a physical cell/shard key. | Naming module **shipped** (locator); production adoption **proposed**. |
 | T5 | Over-budget tabular results materialize to Arrow **Feather** in object store; non-tabular to JSON/Parquet; small stays inline. | **Shadow writer MERGED** (Phase B, flag default-off → inert in prod). Tabular → Feather, non-tabular → JSON (OQ3) at the derived §7 key, alongside `result_store`; nothing reads it until Phase C. |
-| T6 | The durability barrier sits at **side-effecting tool boundaries only** — resume skips a cycle whose result URN already exists. | **Proposed** (this RFC). Not implemented; needs a tool-registry side-effect attribute. |
+| T6 | The durability barrier sits at **side-effecting tool boundaries only** — resume skips a cycle whose result URN already exists. | **Implemented + kind-validated, in review** (Phase E, 2026-06-23; flag default-off). Tool-registry `side_effecting` classifier (tools#78) + worker barrier (worker#130) + rig (e2e#79). Tier-object existence signal shipped; inline-result ("cycle acked") signal is a follow-up. |
 | T7 | All drain/materialise/resolve work runs as **system-pool playbooks** (plug-in ring), not bespoke Rust services. | **Decided** (system-pool ADR); materializer already runs this way. |
 
 ---
@@ -382,10 +384,15 @@ version bump (system-pool ADR Phase 4).
 - **OQ3 — non-tabular fallback format.** JSON vs Parquet for the
   over-budget non-tabular tier. *Leaning JSON for round-trip simplicity;
   Parquet if columnar non-tabular shows up.*
-- **OQ4 — side-effect classification.** Tool-registry attribute
-  (`side_effecting`) is the proposed home; open whether some tools are
-  *conditionally* side-effecting (e.g. `http` GET vs POST) and need a
-  per-invocation predicate rather than a static flag.
+- **OQ4 — side-effect classification. RESOLVED *static* (Phase E, 2026-06-23).**
+  A static, per-kind tool-registry attribute (`registry::kind_is_side_effecting`;
+  conservative default `true`, only `noop`/`rhai` `false`). A *per-invocation*
+  predicate (http GET vs POST) is deliberately **not** done: because the barrier
+  is **adopt-only** (it can only turn a duplicate side effect into one, never drop
+  work), over-classification is safe, so the static flag is sufficient for
+  correctness — per-invocation is a future optimization, not a requirement.
+  ([tools#78](https://github.com/noetl/tools/pull/78) /
+  [worker#130](https://github.com/noetl/worker/pull/130).)
 - **OQ5 — `result_store` retirement. DECIDED 2026-06-23: metric-gated + a hard
   re-plumbing prerequisite (surfaced live by Phase D).** Phase D ships the
   **dual-write window** (tier authoritative + `result_store` written as the
@@ -517,9 +524,39 @@ behind a flag and kind-validated before the next.
   [worker#129](https://github.com/noetl/worker/pull/129) ·
   [ops#204](https://github.com/noetl/ops/pull/204) ·
   [e2e#78](https://github.com/noetl/e2e/pull/78).
-- **Phase E — side-effect durability barrier.** Tool-registry
-  `side_effecting` attribute; resume skips a side-effecting cycle whose
-  result URN exists. Repos: `tools`, `worker`, `server`.
+- **Phase E — side-effect durability barrier.** ✅ **Implemented +
+  kind-validated — in review** (2026-06-23; flags default-off → inert in
+  prod; PRs unmerged, no ai-meta pointer bump). Tool-registry
+  `side_effecting` classification + a barrier in the worker: before
+  (re-)dispatching a side-effecting cycle, if the cycle's derived result URN
+  already resolves to a durable result (Phase C read path), the worker SKIPS
+  re-execution and adopts the recorded result, so an external side effect
+  fires **exactly once** across a crash-resume / re-drive. Non-side-effecting
+  cycles are never blocked. Gated `NOETL_SIDE_EFFECT_BARRIER` (default off →
+  true no-op). The gate looks **through** the orchestrator's `task_sequence`
+  wrapper (side-effecting iff any sub-task is), so `noop`/`rhai` steps are
+  exempt. **Adopt-only safety**: `resolve_by_urn` returns Some only on a
+  durable hit, so the barrier can only turn a duplicate side effect into one,
+  never drop work — which is why **OQ4 resolves to *static* classification**
+  (per-invocation is an optimization, not a correctness need). `attempt=1` is
+  fixed, so the barrier keys on durable-success *existence* at the coordinate,
+  not the attempt number → OQ1 keep-every-attempt + #125 retry compose cleanly
+  (retry-after-failure re-executes; resume-after-success skips). Metric
+  `noetl_worker_side_effect_barrier_total{outcome,tool}`. Kind gate-ON 3-pass
+  green (prod-exact off-server gate + fake-gcs, deterministic forged re-drive +
+  marker-object side-effect counter): PASS A flag-on re-drive SKIPPED
+  (marker stays 1, `barrier{skipped}` Δ>0); PASS B flag-off RE-EXECUTES
+  (marker 1→2, metric Δ0); PASS C noop re-drive never checked (Δ0); invariants
+  (sole-writer, roots=1, dangling=0, terminal=1) intact. **Server unchanged**
+  (worker-only; reuses the Phase C GCS backend + cell registry). **Scope
+  follow-up** (not a blocker): the implemented existence signal is the
+  tier-object half of §4.4's "object HEAD / cycle acked" — small/inline
+  side-effecting results (not tiered) re-execute today; the event-completion
+  signal for inline results is a clean Phase-E follow-up.
+  [tools#78](https://github.com/noetl/tools/pull/78) ·
+  [worker#130](https://github.com/noetl/worker/pull/130) ·
+  [e2e#79](https://github.com/noetl/e2e/pull/79). Repos: `tools`, `worker`,
+  `e2e` (server not needed).
 - **Phase F — GC + DR.** Feather-prefix sweep in `system/scheduled_cleanup`;
   §8 location-descriptor replication for multi-cell. Repos: `ops`,
   `server`.
@@ -585,6 +622,7 @@ path).
 
 | Date | What | Pointer |
 | :-- | :-- | :-- |
+| 2026-06-23 | **Phase E implemented + kind-validated — in review** (flag default-off → inert in prod; PRs unmerged, no ai-meta pointer bump, server unchanged). The **side-effect durability barrier** (RFC §4.4 / T6): tool-registry `side_effecting` classifier + a worker barrier that, before re-dispatching a side-effecting cycle whose result URN already resolves to a durable result, SKIPS re-execution and adopts it — so a side effect fires exactly once across a crash-resume / re-drive. Gated `NOETL_SIDE_EFFECT_BARRIER`. **OQ4 resolved → static** (adopt-only makes over-classification safe). Kind gate-ON 3-pass green (forged re-drive + marker-object counter): flag-on re-drive SKIPPED (marker stays 1), flag-off RE-EXECUTES (1→2), noop re-drive never checked; invariants intact. Inline-result ("cycle acked") signal is a follow-up. | [tools#78](https://github.com/noetl/tools/pull/78) · [worker#130](https://github.com/noetl/worker/pull/130) · [e2e#79](https://github.com/noetl/e2e/pull/79) · [#104](https://github.com/noetl/ai-meta/issues/104#issuecomment-4775571545) |
 | 2026-06-23 | **Phase D MERGED** (all 4 PRs squash-merged in dependency order server → worker → ops → e2e; flags default-off → inert in prod). The **minting flip** ships the dual-write window. **No new crate publish** — server resolves `noetl-locator 0.1.1`, worker resolves `noetl-locator`/`noetl-events`/`noetl-tools` from the registry (no Cargo.toml dep change in either PR → no repoint). semantic-release cut **`noetl-server 3.43.0`** + **`noetl-worker 5.43.0`**. ai-meta pointers bumped. **OQ5 DECIDED metric-gated** (drop dual-write once `mint_authoritative_total{path=legacy_fallback}` holds 0 across a staging soak + retention time floor), **gated on a not-yet-done byte-source re-plumbing prerequisite** (materializer fetches the payload from `result_store` today). Prod minting cutover is a separate next task. #104 stays OPEN (E/F + minting cutover remain). | server#263 (`3.43.0` `6f6b9ef`) · worker#129 (`5.43.0` `be6863a`) · ops#204 (`b19b759`) · e2e#78 (`07e85aa`) · [#104](https://github.com/noetl/ai-meta/issues/104) |
 | 2026-06-23 | **Phase D implemented + kind-validated — in review** (flag default-off → inert in prod; no ai-meta pointer bump, PRs unmerged). The **minting flip**: one flag `NOETL_RESULT_MINT_AUTHORITATIVE` makes the URN → Feather/GCS tier the **authoritative** result store — materializer = authoritative tier writer, resolve-by-URN = primary consume path — with `noetl.result_store` kept as the reversible **dual-write fallback** (`noetl_result_store_dual_write_total`; consume fallback on `noetl_worker_result_mint_authoritative_total{path}`). Kind gate-ON 3-pass green: **PASS 1** tier-authoritative (gcs put Δ4) + dual-write (row + Δ1) + resolve-from-tier (gcs get Δ2, mint{tier} Δ2), 1200 rows; **PASS 2** flag-off no-op (all Δ0) + parity; **PASS 3** forced tier-miss (object deleted pre-consume) → rollback to result_store (mint{legacy_fallback} Δ1, fallback_object_miss Δ1), 1200 rows. Sole-writer intact every leg. **OQ5 (`result_store` retirement window) surfaced as the open decision before the prod cutover — not decided here.** | server#263 · worker#129 · ops#204 · e2e#78 · [#104](https://github.com/noetl/ai-meta/issues/104) |
 | 2026-06-23 | **Phase C MERGED** (all flags default-off → inert in prod until a future rollout enables the resolve-by-URN read path). The result-DATA **read** half: server gains a GCS object backend + a cell-endpoint registry + `GET /api/internal/cells` (**resolves OQ6**); worker gains the resolve-by-URN read path (references-in-state behavior, `flatten_single_tool_result`) + fixes B/B1 (38 unit tests). All 3 PRs squash-merged in dependency order (server → worker → e2e). **No new crate publish** — worker resolves `noetl-tools 3.16.0` + adds the published `arrow = "53"` direct dep; server resolves `noetl-locator 0.1.1`; both from the registry (no git/branch dep → no repoint). semantic-release cut `noetl-server 3.42.0` + `noetl-worker 5.42.0`. ai-meta pointers bumped. | server#262 (`3.42.0` `c2d5ca9`) · worker#128 (`5.42.0` `7971041`) · e2e#77 (`39dc880`) · [#104](https://github.com/noetl/ai-meta/issues/104) |
@@ -633,9 +671,14 @@ path).
    materializer fetches the over-budget payload **from** `result_store` today, so
    the tier-write byte source must be re-plumbed first. Phase D ships dual-write
    only; that prerequisite is out of Phase D scope and not yet implemented.
-8. **Phase E — side-effect durability barrier** (tool-registry `side_effecting`;
-   resume skips a side-effecting cycle whose result URN exists) and **Phase F —
-   GC + DR** remain.
+8. **Phase E — side-effect durability barrier** is **implemented +
+   kind-validated, in review** (2026-06-23): tools#78 (`side_effecting`
+   classifier) + worker#130 (the barrier, `NOETL_SIDE_EFFECT_BARRIER`) +
+   e2e#79 (the rig); flag default-off → inert in prod, server unchanged. On
+   merge: release tools → bump worker dep → release worker → bump ai-meta
+   pointers. **Phase-E follow-up**: the inline-result ("cycle acked")
+   existence signal for small side-effecting results (the tier-object signal is
+   shipped). **Phase F — GC + DR** remains.
 
 ## 13. Related
 

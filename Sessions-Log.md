@@ -14,6 +14,47 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-23 — 🪶 #104 Phase E implemented + kind-validated — side-effect durability barrier (in review; flag default-off → inert in prod; PRs unmerged; server unchanged)
+
+**Headline.** Implemented + kind-validated **Phase E of #104 — the side-effect
+durability barrier** (RFC §4.4 / T6). Before re-dispatching a side-effecting
+cycle whose derived result URN already resolves to a durable result (the Phase C
+read path), the worker **skips re-execution and adopts the recorded result**, so
+an external side effect fires **exactly once** across a crash-resume / re-drive;
+non-side-effecting cycles are never blocked. PRs **open, not merged**; no ai-meta
+pointer bump; **server unchanged** (worker-only, reuses Phase C GCS + cells).
+
+**What landed (branches).**
+- **[tools#78](https://github.com/noetl/tools/pull/78)** — `registry::kind_is_side_effecting` + `Tool::side_effecting()` + `ToolRegistry::is_side_effecting`; conservative default `true`, only `noop`/`rhai` `false` (5 tests).
+- **[worker#130](https://github.com/noetl/worker/pull/130)** — the barrier in `execute_with_server_url`, gated `NOETL_SIDE_EFFECT_BARRIER` (default off → true no-op). Gate looks through the `task_sequence` wrapper (`command_is_side_effecting`); existence+adopt reuses `result_resolver::resolve_by_urn`; `cycle_logical_uri` factored from `stamp_logical_uri` so a re-drive resolves the identical URN. Metric `noetl_worker_side_effect_barrier_total{outcome,tool}` (11 Phase-E tests; 253 lib green; clippy clean).
+- **[e2e#79](https://github.com/noetl/e2e/pull/79)** — `kind_validate_side_effect_barrier.sh` + `test_side_effect_barrier.yaml`.
+
+**OQ4 resolved → static.** Per-kind classification is the baseline; per-invocation
+(http GET vs POST) is deliberately skipped because the barrier is **adopt-only**,
+so over-classification is safe. `attempt=1` is fixed → the barrier keys on
+durable-success *existence* at the coordinate, not the attempt number, so OQ1
+keep-every-attempt + #125 retry compose cleanly (retry-after-failure re-executes;
+resume-after-success skips).
+
+**Kind validation (prod-exact off-server gate + fake-gcs; 3-pass green).** A
+deterministic forged re-drive (the worker acks before dispatch, and the claim
+terminal-guard rejects re-publishing the same command_id, so the rig copies the
+command row with a fresh event_id → a non-terminal command for the same
+`(execution_id, step)` → same URN) + a marker-object side-effect counter:
+- **PASS A** (barrier ON) — primary fired once (marker=1); re-drive **SKIPPED** (marker stayed 1, `barrier{skipped}` Δ=1).
+- **PASS B** (barrier OFF) — re-drive **RE-EXECUTED** (marker 1→2); barrier metric Δ0.
+- **PASS C** (barrier ON) — a terminal-noop re-drive never checked (`barrier_total` Δ0); counter unchanged.
+- Invariants intact every primary: sole-writer, roots=1, dangling=0, walk==rows, terminal=1, materializer lag 0. Baseline restored (workers back to `:104-phase-c`).
+
+**Scope follow-up (not a blocker).** The shipped existence signal is the
+tier-object half of §4.4 ("object HEAD"); small/inline side-effecting results
+(not tiered) re-execute today — the event-completion ("cycle acked") signal is a
+Phase-E follow-up. **#104 stays OPEN** (F + minting cutover remain).
+
+**Pointers.** [#104 comment](https://github.com/noetl/ai-meta/issues/104#issuecomment-4775571545) · tools#78 · worker#130 · e2e#79.
+
+---
+
 ## 2026-06-23 — 🪶 #104 Phase D MERGED — minting flip (4 PRs squash-merged in dependency order; flags default-off → inert in prod; repo-only)
 
 **Headline.** Merged **Phase D of #104 — the minting flip**. All 4 PRs
