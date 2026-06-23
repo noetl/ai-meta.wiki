@@ -14,6 +14,33 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-23 — 🪶 #104 Phase F implemented + kind-validated — result-tier GC + DR (the final build phase; in review; flags default-off → inert; PRs unmerged; no pointer bump)
+
+**Phase F (GC + DR) — the last #104 build phase — implemented + kind-validated, in review.**
+GC (server): `POST /api/internal/result-tier/gc` (gated `NOETL_RESULT_TIER_GC`,
+dry-run default) — a conservative sweeper reclaiming only provably-dead tier
+objects (execution aged out of `noetl.event`, past a grace window) that **never
+deletes a live-referenced object** (unit-tested `decide`); object backend
+`list`/`delete`; `system/scheduled_cleanup` GC step (double-gated). DR (worker):
+result-materializer **verify-and-repair** mode (`NOETL_RESULT_TIER_DR`) rebuilding
+a missing/corrupt object from its WAL-derivable source **byte-identically**.
+OQ1 version-reaping + OQ5 retirement deliberately scoped OUT (reported, not
+guessed). Tests: server 620 / worker 255 lib, clippy clean. Kind gate-ON 5-pass
+green (off-server gate + fake-gcs, Phase F images built + loaded): GC-1 dry-run
+lists the dead orphan + skips the live object (`live_candidates=0`) + deletes
+nothing; GC-2 delete reclaims only the orphan, live survives + serves; GC-3
+flag-off no-op; DR-1 deleted object re-derived byte-identically (sha256 match) +
+served by read path; DR-2 flag-off no-op; invariants intact every execution;
+baseline restored. **A–F build phases complete — only operational items remain
+on #104** (prod GCS infra, OQ5 byte-source re-plumbing, staged prod
+enablement/minting cutover). Worker/e2e PRs **stacked on the unmerged Phase E
+branch** (merge Phase E first). PRs (review-only): [server#264](https://github.com/noetl/server/pull/264) ·
+[worker#131](https://github.com/noetl/worker/pull/131) ·
+[ops#205](https://github.com/noetl/ops/pull/205) ·
+[e2e#80](https://github.com/noetl/e2e/pull/80) ·
+[#104](https://github.com/noetl/ai-meta/issues/104#issuecomment-4776149680).
+Deployment-spec wiki rows for the two flags staged (held until merge).
+
 ## 2026-06-23 — 🪶 #104 Phase E implemented + kind-validated — side-effect durability barrier (in review; flag default-off → inert in prod; PRs unmerged; server unchanged)
 
 **Headline.** Implemented + kind-validated **Phase E of #104 — the side-effect
