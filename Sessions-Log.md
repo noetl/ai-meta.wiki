@@ -14,6 +14,18 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-24 — 🚀 #130 off-server drive latency fix SHIPPED (worker v5.46.1) + DEPLOYED TO PROD ON OFF-SERVER
+
+**Landed.** The worker#133 `fix(offserver)` (event-signalled drive + release the `SharedWalIndex` lock per applied WAL message) had merged but GitHub dropped its push webhook, so semantic-release (`on: push` only) never fired and no version was cut. Re-triggered by opening a trivial docs PR ([worker#134](https://github.com/noetl/worker/pull/134), squash-merged) → semantic-release analyzed the unreleased `fix(offserver)` and cut a patch.
+
+- **Release:** **noetl-worker v5.46.1** (`4dc96df`); all 6 release jobs green; `ghcr.io/noetl/worker:5.46.1` @ `sha256:97aa2690…3bb85625` (multi-arch).
+- **Pointer:** ai-meta `repos/worker` 27c7c17 → 4dc96df ([#131](https://github.com/noetl/ai-meta/pull/131), `32e95f4`, `Refs noetl/ai-meta#130`).
+- **Deploy:** rolled v5.46.1 onto `noetl-worker-rust` + `noetl-worker-system-pool` (digest match, 0 restarts), then re-enabled `NOETL_STATE_BUILDER=offserver` on `noetl-server-rust` + `noetl-worker-system-pool` (kept `NOETL_EVENT_INGEST_PUBLISH_ONLY=true`). **Prod is now on off-server with #130.**
+- **Verified** (5× `probes/prod_latency_probe_20260623`): warm drive build **12/16 dispatches ≤0.1s** (`dispatch_duration_seconds{tool_kind=wasm}`), 12 incremental builds + 4 cold, **no `offserver_retry`** series, `state_builder_event_scans_total=0`, server stateless edge `orchestrate_drive_total{dispatched_offserver_stateless}=16`. CQRS/result-tier all hold: materializer **sole writer** (drained==projected==acked=100, dup 0, project_errors 0, lag 0), result-tier skip-on-exists + 0 fallback/put-errors. 0 pod restarts.
+- **Scope note:** the #130 drive per-hop is recovered (~0.1s warm); end-to-end 4-step wall-clock ~4.9s persists, dominated by mode-independent NATS command round-trips — #130 left **open** for that broader latency track. Rollback armed: `STATE_BUILDER=server` + image `:5.46.0`.
+
+---
+
 ## 2026-06-23 — 🪶 #104 OQ5 Option A SHIPPED — producer-staged result tier (worker v5.46.0); result_store-retirement soak gate defined (NOT started — gated)
 
 **Landed.** OQ5 Option A merged + released: the producing worker stages the over-budget result tier object at emit time under `NOETL_RESULT_PRODUCER_STAGE` (default off → byte-identical no-op), decoupling the tier write from `noetl.result_store`; the materializer skips its `result_store` fetch on already-staged objects (skip-on-exists). Shared `decide_tier` → byte-identical to a materializer-written object.
