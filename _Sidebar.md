@@ -7,6 +7,7 @@
 
 ### Active Umbrellas
 
+- **[Domain-Specific SLM Platform](Umbrella-Domain-SLM-Platform)** ([#139](https://github.com/noetl/ai-meta/issues/139)) — RFC (design); travel#63 is the reference impl
 - **[Secrets Wallet](Umbrella-Secrets-Wallet)** ([#61](https://github.com/noetl/ai-meta/issues/61)) — SECURITY (design)
 - **[Rust Server Port](Umbrella-Rust-Server-Port)** ([#49](https://github.com/noetl/ai-meta/issues/49)) — PRIMARY
 - **[Decoupled Context + Event Chain](Umbrella-Decoupled-Context-Event-Chain)** ([#115](https://github.com/noetl/ai-meta/issues/115)) — RFC (design), reframes #101

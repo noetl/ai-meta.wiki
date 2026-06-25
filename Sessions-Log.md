@@ -14,6 +14,22 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-25 — 🧠 Domain-Specific SLM platform RFC + umbrella (#139) — generalize travel SLM into MLOps-as-playbooks tooling for any org (design only)
+
+**Landed (docs + tracking only — no model trained, no infra, no prod/IAM/secret change).** Wrote a platform-level RFC generalizing the travel-domain SLM ([noetl/travel#63](https://github.com/noetl/travel/issues/63)) — which already runs its *entire* model lifecycle (dataset→train→eval→serve→shadow→cutover→retrain) as NoETL playbooks — into reusable tooling **any organization** uses to (a) stand up a domain-specific SLM for its own domain + tools, and (b) keep it continuously improved by a scheduled, playbook-driven loop.
+
+**RFC:** [`docs/rfc/domain-slm-platform.md`](https://github.com/noetl/ai-meta/blob/main/docs/rfc/domain-slm-platform.md) (ai-meta) + wiki [Umbrella — Domain-Specific SLM Platform](Umbrella-Domain-SLM-Platform). Three parts:
+
+1. **Parameterized template pack** — `automation/mlops/slm/<stage>` (dataset_build, finetune, eval, shadow_eval, package, deploy, retrain_orchestrator + new traffic_capture, drift_monitor) instantiated by **one org-facing `slm.config.yaml`** (I/O contract + data sources + teacher(s) + base-model/recipe + eval metrics/targets + serving target + improvement cadence/gates). The org provides config + schemas + prompts + seed data; the framework supplies every stage DAG. The success test: a second domain runs the same templates by config only, zero framework edits.
+2. **Continuous-improvement loop** — production-traffic capture → quality/drift monitoring → teacher-assisted / human-in-the-loop relabel → scheduled retrain → shadow-eval vs incumbent + a deterministic floor → gated auto-promotion with model-registry versioning + instant rollback. RFC §4 specifies the retrain-trigger gates (quality/outcome regression, schema-validity dip, distribution drift, data volume, contract change, cadence — + a budget check that defers, not skips) and the promotion gates (floor, incumbent-offline, schema-validity 100%, shadow-live, latency/cost, no-harm-slice).
+3. **Domain-agnostic platform foundations** generalizing travel#70/#71/#72 — G1 container/GPU k8s-Job dispatch tool, G2 long-async orchestration, G3 large-artifact storage + a versioned model/dataset/eval registry as a catalog resource kind (built on the [#104](https://github.com/noetl/ai-meta/issues/104) result tier), + G4 experiment store, G5 lineage, G6 cost controls.
+
+**Tracking.** Umbrella [#139](https://github.com/noetl/ai-meta/issues/139) (labels `slm` `ml` `platform` `epic` `rfc` `ai-task`) + 11 children: Phases A–D [#140](https://github.com/noetl/ai-meta/issues/140)–[#143](https://github.com/noetl/ai-meta/issues/143); foundations G1–G6 [#144](https://github.com/noetl/ai-meta/issues/144)–[#149](https://github.com/noetl/ai-meta/issues/149); loop engine [#150](https://github.com/noetl/ai-meta/issues/150). All 12 added to roadmap board 3. Cross-linked travel#63 (reference impl), travel#70/#71/#72 (seeds of G1/G2/G3), and ai-meta#104 (registry substrate); travel's issues now note they're the reference implementation of the platform umbrella. **8 open productization decisions** left for the platform owner (internal-capability vs marketplace, self-hosted vs managed, base-model families, build-vs-buy registry/experiment store, human-in-the-loop scope, teacher policy/budget, auto-promotion default, GPU-pool ownership).
+
+**Packaging direction (RFC §6).** A NoETL plugin / marketplace bundle (playbook pack + the G1/G3 platform tools + an `slm-init` setup skill) + the published config schema, so adoption is *install plugin → run setup skill → fill config* — mirroring the Cowork/Claude plugin+marketplace model.
+
+---
+
 ## 2026-06-24 — 🚀 #130 off-server drive latency fix SHIPPED (worker v5.46.1) + DEPLOYED TO PROD ON OFF-SERVER
 
 **Landed.** The worker#133 `fix(offserver)` (event-signalled drive + release the `SharedWalIndex` lock per applied WAL message) had merged but GitHub dropped its push webhook, so semantic-release (`on: push` only) never fired and no version was cut. Re-triggered by opening a trivial docs PR ([worker#134](https://github.com/noetl/worker/pull/134), squash-merged) → semantic-release analyzed the unreleased `fix(offserver)` and cut a patch.
