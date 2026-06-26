@@ -14,6 +14,49 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-26 — ✅ Muno COMPLETE — all 5 providers render REAL widget data on prod (planner v1.5)
+
+**Headline.** The Muno (travel) itinerary-planner now reaches all
+five providers one-shot **and renders REAL provider data in every
+widget** on prod — the last gap (synthetic placeholder cards) is
+closed.
+
+**Render-bug root cause = two Py→Rust step-result drifts (same class
+as [#135](https://github.com/noetl/ai-meta/issues/135)).**
+1. **v1.4 — `.summary` accessor shadow.** `normalize_tool_response`
+   returned its dict under key `summary`; `render_widget_chat` read
+   `{{ normalize_tool_response.summary }}`. The Rust runtime shadows a
+   step's `.summary` with an auto-derived text summary, so render got
+   a STRING → `_as_dict()`→`{}` → every widget fell to its synthetic
+   fallback. Fix: non-colliding key `tool_result`. Fixed
+   places/hotels/transfers/flights.
+2. **v1.5 — >100 KB result-tier offload.** Activities stayed synthetic
+   after v1.4: its normalize result was ~118 KB (HotelBeds duplicates
+   items under `control_data`+`data`, carried twice via
+   `raw_response`+unused `raw`), tripping the >100 KB result offload
+   ([#104](https://github.com/noetl/ai-meta/issues/104)) so the
+   off-server state builder handed render a placeholder. Trim →
+   ~25 KB; all five providers stay inlined.
+
+**Verified end-to-end on prod** (catalog **v51 / v1.5**, rollback
+handle v49): place_list (real Google Place), hotel_list (10 real
+HotelBeds), activity_list (10 real HotelBeds), transfer_list (10 real),
+flight_list (10 real Duffel) — **0 synthetic items**. Duffel covers
+flights because HotelBeds APITUDE has no flights product.
+
+**Landed.** travel [#74](https://github.com/noetl/travel/pull/74)
+(squash `fba721a9`, supersedes #59/#61) + [#73](https://github.com/noetl/travel/pull/73)
+SLM Phase A; ops [#209](https://github.com/noetl/ops/pull/209)/[#210](https://github.com/noetl/ops/pull/210)/[#212](https://github.com/noetl/ops/pull/212)/[#213](https://github.com/noetl/ops/pull/213);
+ai-meta pointer bump [#152](https://github.com/noetl/ai-meta/pull/152)
+(`fe86916`) — travel `0367056`→`dcc97c8`, ops `59c13fe`→`ae47429`.
+Closed [#135](https://github.com/noetl/ai-meta/issues/135),
+[#137](https://github.com/noetl/ai-meta/issues/137), travel#60. Wiki:
+noetl-travel-wiki@`c005470`. **OQ5 soak untouched** (off-server gate
+intact, sole-writer 5282==5282==5282/lag0/0dup/0err, event_scans=0,
+0 result-resolve fallback); **0 core pod restarts**.
+
+---
+
 ## 2026-06-26 — 🗂️ SLM platform foundation G3 — versioned model/dataset/eval registry + artifact store (first increment, review-only)
 
 **Design + slice + kind-validated + PRs; no prod deploy.** Platform
