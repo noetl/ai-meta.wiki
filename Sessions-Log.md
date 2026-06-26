@@ -58,6 +58,62 @@ Rollback handles: gateway image `sha256:97e72c97…`, toggle `=false`.
 
 Sibling of #133 (check_playbook_access — same Python→Rust dead-REST class).
 
+## 2026-06-25 — 🧩 SLM platform foundations G1 (#144) + G2 (#145) — container/GPU k8s-Job dispatch + watcher-free poll completion fallback (design + review-only PRs)
+
+Started the two platform foundations the SLM `finetune`/`package` stages
+depend on (Domain-SLM platform #139, RFC §3).
+
+**Major finding — most of G1+G2 already exists.** The Container Tool Callback
+umbrella (#43, Rounds 1–4) already ships: the `container` tool kind
+(`noetl-tools` `src/tools/container.rs` — submits a K8s Job, returns the
+`pending_callback` marker), the worker's `pending_callback` suppression
+(R4), the server callback endpoint `POST /api/internal/container-callback/
+{eid}/{step}` (R2), and the `noetl-k8s-watcher` Deployment (R1) — the
+watcher + endpoint are even **deployed on kind**. So the watcher-callback
+async-resume path (G2 variant A) works end to end; the gaps were GPU
+scheduling (G1) and a watcher-free fallback (G2).
+
+**This increment (flag-gated / additive, review-only):**
+- **G1 — noetl/tools#82 (v3.19.0):** `node_selector` + `tolerations` +
+  `volumes`/`volume_mounts` on `ContainerConfig`/`build_job` (place a GPU Job
+  on a GPU node pool + tolerate the `nvidia.com/gpu` taint + scratch/artifact
+  mounts; round-1 volume sources empty_dir/PVC/configMap/secret). The GPU
+  *resource request* already rode the existing `resources` passthrough. Plus
+  the G2 `poll_job_to_terminal` helper + `JobTerminalOutcome`/`PollOptions`
+  (re-exported), returning plain types so the worker takes no `kube` dep. 29
+  container unit tests, clippy clean.
+- **G2 — noetl/worker#139 (v5.47.0):** a watcher-free **poll completion
+  fallback** — when `NOETL_CONTAINER_COMPLETION_POLL=true` (default off) the
+  worker spawns a detached `spawn_container_poll` task that watches the Job to
+  terminal and emits the resume `call.done` via `/api/events` (no extra
+  deployment, no internal token, no server change); the slot frees the instant
+  the dispatch handler returns. New flags + metrics + `container.poll` span.
+  Mutually exclusive with the watcher (off by default). Unit-tested, clippy
+  clean.
+
+**Artifact in/out refs defer to G3 (#146):** the Job reads `DATASET_URN` /
+writes `OUTPUT_MODEL_URN` (`noetl://…`) env vars; a `register_model` step (G3)
+indexes the result — the container tool stays a thin Job-dispatcher.
+
+**Validation.** Unit-tested both crates (clippy clean). **Live-kind deferred**
+on two independent blockers (documented in the RFC): (1) cross-repo ordering —
+the worker image build can't resolve the unpublished `noetl-tools` 3.19.0
+(`[patch.crates-io]` works for `cargo` but not the in-Docker build), so a
+poll-path image can't build until tools v3.19.0 is released; (2) the local
+kind cluster was wedged with ~59k queued `NOETL_COMMANDS` from a prior runaway
+PFT `task_sequence` loop (flagged for a controlled drain — a force-purge needs
+human authorization). The deployed watcher path already proves the
+dispatch→suspend→resume mechanics on kind via the `container_callback_happy_path`
+fixture (#43 R5).
+
+No merge, no ai-meta pointer bump, no prod deploy. Worker depends on the tools
+release (CI green follows). Board 3: #144 + #145 → In progress.
+
+Design RFC: `docs/rfc/g1-g2-container-job-async.md` (ai-meta@bd1b67b). PRs:
+[noetl/tools#82](https://github.com/noetl/tools/pull/82),
+[noetl/worker#139](https://github.com/noetl/worker/pull/139). Tracks #144 / #145
+/ #139. Pairs with G3 #146 (separate session).
+
 ## 2026-06-25 — 🧠 Domain-Specific SLM platform Phase A (#140) — `dataset_build` + `eval` as generic config-driven NoETL playbooks; baseline produced (review-only)
 
 **Landed (build + validate + docs + tracking only — no model trained, no infra, no prod/IAM/secret change, no OpenAI spend).** Built the two un-gated MLOps stages of the Domain-Specific SLM platform ([#139](https://github.com/noetl/ai-meta/issues/139)) as **generic, config-driven NoETL playbooks** (the MLOps-as-playbooks dogfooding requirement) and proved the framework on the travel reference implementation + a second toy domain.
