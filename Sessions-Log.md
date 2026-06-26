@@ -14,6 +14,53 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-26 — 🗂️ SLM platform foundation G3 — versioned model/dataset/eval registry + artifact store (first increment, review-only)
+
+**Design + slice + kind-validated + PRs; no prod deploy.** Platform
+foundation **G3** ([#146](https://github.com/noetl/ai-meta/issues/146),
+umbrella [#139](https://github.com/noetl/ai-meta/issues/139) / Phase B
+[#141](https://github.com/noetl/ai-meta/issues/141)): a versioned
+**model / dataset / eval / release registry** as a typed catalog index,
+built directly on the [#104](https://github.com/noetl/ai-meta/issues/104)
+result tier (object backend + Resource-Locator URN scheme — no new storage
+invented). Additive + **flag-gated** (`NOETL_REGISTRY_ENABLED`, default off):
+a default deployment creates no table and mounts no routes.
+
+- **Server** ([noetl/server#266](https://github.com/noetl/server/pull/266)):
+  `noetl.registry` table + `RegistryService` + service-account-gated
+  `/api/internal/registry/{register,list,resolve}`. Entry = `kind`
+  (`model`/`dataset`/`eval`/`release`) + `name` + monotonic `version` +
+  `artifact_uri` (object-store key under `noetl/registry/…`, distinct from the
+  tier's `…/results/…` so the #104 GC sweep never touches it) + `metadata`
+  (metrics/base-model/recipe) + `lineage` (parent `registry://` refs).
+  Addressed by `registry://<kind>/<name>/<version>` (supports `latest`),
+  resolving like a result `noetl://` URN. Artifact bytes reuse the existing
+  `/api/internal/objects/{*key}` endpoint. Metric
+  `noetl_registry_ops_total{op,outcome}`.
+- **Design fork:** dedicated `noetl.registry` table (lower-risk) over extending
+  `noetl.catalog`'s kind FK — leaves the catalog hot path untouched, stays
+  default-off.
+- **Ops** ([noetl/ops#214](https://github.com/noetl/ops/pull/214), stacked on
+  the Phase-A branch): `slm_registry.py` client + `slm_registry_smoke.py`
+  harness + `registry.yaml` demo — the dogfood surface the
+  `finetune`/`package`/`eval`/`dataset_build` stages write through.
+- **Kind-validated** (server image + flag on): register dataset / model v1+v2
+  (monotonic) / metadata-only eval, list, resolve specific + `latest`, lineage
+  walk eval→model→dataset, artifact bytes round-trip through the Postgres
+  object backend; 4 `noetl.registry` rows + 3 `noetl.object_store` blobs
+  verified in DB; `register=4,list=2,resolve=5` on the metric. Cluster restored
+  to its baseline image after.
+- **Wiki:** `noetl/server` deployment-spec gets the `NOETL_REGISTRY_ENABLED`
+  env-var row (server.wiki@2d0028d). Board [#146](https://github.com/noetl/ai-meta/issues/146) → In progress.
+
+No prod/IAM/secret/off-server change; no ai-meta pointer bump; PRs review-only.
+**Next:** wire the SLM stages to register through this surface (Phase B);
+G4 experiment store ([#147](https://github.com/noetl/ai-meta/issues/147)) +
+G5 lineage DAG ([#148](https://github.com/noetl/ai-meta/issues/148)) build on
+these rows.
+
+---
+
 ## 2026-06-26 — 🔓 Muno (travel) auth unblocked — gateway session-validate 404 FIXED (#134 closed)
 
 **Outage fix + loop closure.** Muno (travel) sign-in was fully blocked since
