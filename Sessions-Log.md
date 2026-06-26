@@ -14,6 +14,50 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-26 — 🔓 Muno (travel) auth unblocked — gateway session-validate 404 FIXED (#134 closed)
+
+**Outage fix + loop closure.** Muno (travel) sign-in was fully blocked since
+~01:54 UTC: the Python→Rust server cutover left `/api/auth/session/validate`
+unimplemented on `noetl-server-rust`, and the gateway auth middleware
+(`src/auth/middleware.rs:51` → `resolve_session_cache_or_db` →
+`noetl_client.rs::validate_session_via_api`) POSTed that dead route on every
+NATS session-cache miss → **404**, rejecting all cache-missed sessions.
+
+**Diagnosis (verified):** the brief's preferred Option 1 (a gateway *config
+toggle* to validate via playbook) does **not** exist — `auth_playbooks.validate_session`
+is vestigial (loaded + logged as "legacy fallback" at `main.rs:73`, never wired
+to any execution path). Option 2 (port the REST route to the Rust server) is
+heavier on core than assumed (the Rust server's DB handler has no credential→
+connection resolution) and would touch core mid-OQ5-soak. **Chosen (user
+decision): gateway-side fix — core untouched.**
+
+**Fix:** gateway validates cache-missed sessions by executing the
+`auth0_validate_session` playbook via the worker NATS/HTTP-callback mechanism
+(mirrors the live `check_access` path), consuming `{valid, user, expires_at}`.
+Gated by `GATEWAY_SESSION_VALIDATE_VIA_PLAYBOOK` (default true; `=false` →
+legacy REST). The `auth0_validate_session.yaml` playbook was also corrected for
+the Rust runtime (same bug class as #133).
+
+**Landed:** [gateway#31](https://github.com/noetl/gateway/pull/31) MERGED
+(`c752eb2`) → **v3.4.1** (`8abef26`); [e2e#83](https://github.com/noetl/e2e/pull/83)
+MERGED (`36dced2`); playbook prod catalog **v87**, `check_playbook_access` **v88**.
+ai-meta pointer bump `repos/gateway`→`8abef26` + `repos/e2e`→`36dced2`
+(`ec0fa35`, `Closes #134`).
+
+**Prod (live-verified):** fix deployed to `gateway` ns (image
+`fix-validate-20260624` @`sha256:90dc6cec`, 18h / 0 restarts; the v3.4.1
+`build_on_release` image targets **ghcr only**, not the prod Artifact Registry,
+so prod stays on the same-code AR image — no re-roll). **0** `session/validate`
+404s over the 18h window; live negative probe `POST /api/auth/validate {bogus}`
+→ **200 `{valid:false}`** with gateway logs `validate_session execution_id
+328729393151090688 → Internal callback received status=success → Callback
+delivered`. No real-user `{valid:true}` log yet (no Muno traffic in window; did
+not mint a session — no-auth-table-writes / no-user-token guardrail). **Core +
+OQ5 soak untouched; noetl-server-rust / workers / system-pool 0 restarts.**
+Rollback handles: gateway image `sha256:97e72c97…`, toggle `=false`.
+
+Sibling of #133 (check_playbook_access — same Python→Rust dead-REST class).
+
 ## 2026-06-25 — 🧠 Domain-Specific SLM platform Phase A (#140) — `dataset_build` + `eval` as generic config-driven NoETL playbooks; baseline produced (review-only)
 
 **Landed (build + validate + docs + tracking only — no model trained, no infra, no prod/IAM/secret change, no OpenAI spend).** Built the two un-gated MLOps stages of the Domain-Specific SLM platform ([#139](https://github.com/noetl/ai-meta/issues/139)) as **generic, config-driven NoETL playbooks** (the MLOps-as-playbooks dogfooding requirement) and proved the framework on the travel reference implementation + a second toy domain.
