@@ -42,7 +42,7 @@ runtime surfaces ship flag-gated default-off.
 
 **Job 1 — SLM teacher OpenAI→Vertex Gemini (re-derived; the prior
 session's patch export was lost to an ephemeral sandbox).**
-- ops **[#215](https://github.com/noetl/ops/pull/215)** (`ca99561`) —
+- ops **[#216](https://github.com/noetl/ops/pull/216)** (`fc41a1e`) —
   refactor the OpenAI-only teacher into a pluggable provider seam +
   `VertexGeminiProvider`: Vertex `generateContent`, JSON mode,
   `noetl-demo-19700101` / `us-central1`, gemini-2.5-pro →
@@ -51,7 +51,7 @@ session's patch export was lost to an ephemeral sandbox).**
   key, no Secret Manager). OpenAI keychain dropped from
   `dataset_build.yaml`. 12 offline unit tests pass.
 - travel **[#75](https://github.com/noetl/travel/pull/75)**
-  (`24c4d00`) — point the travel teacher config at the
+  (`cce0145`) — point the travel teacher config at the
   `vertex_gemini` provider; README updated.
 - Both feature branches FF-pushed to remote; the originals
   ([ops#212](https://github.com/noetl/ops/pull/212) /
