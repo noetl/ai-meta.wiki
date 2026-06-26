@@ -14,6 +14,68 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-26 — 🧱 SLM platform foundation G1/G2/G3 merged + released; SLM teacher → Vertex Gemini
+
+**Headline.** Merged + released the three `main`-based SLM-platform
+foundation PRs, bumped the ai-meta pointers, and re-derived the lost
+SLM Gemini-teacher swap as reviewable PRs. No prod deploy — both new
+runtime surfaces ship flag-gated default-off.
+
+**Job 2 — foundation merges + releases (review-only).**
+- **tools [#82](https://github.com/noetl/tools/pull/82) → v3.19.0**
+  (`f36d020`) — G1 container GPU placement
+  (`node_selector`/`tolerations`/`volumes`) + G2 poll-to-terminal
+  helper. Published to crates.io first because worker#139 CI gates
+  on `noetl-tools ^3.19`.
+- **worker [#139](https://github.com/noetl/worker/pull/139) → v5.47.0**
+  (`32b0e96`) — G2 watcher-free poll-based completion fallback for
+  long-running k8s Jobs (`NOETL_CONTAINER_COMPLETION_POLL`, default
+  off). semantic-release regenerated its lockfile against
+  noetl-tools `^3.19` and published crate + multi-arch image cleanly.
+- **server [#266](https://github.com/noetl/server/pull/266) → v3.46.0**
+  (`1d86464`) — G3 versioned model/dataset/eval registry on the
+  [#104](https://github.com/noetl/ai-meta/issues/104) object tier
+  (`NOETL_REGISTRY_ENABLED`, default off).
+- **ai-meta pointer bump `2e79af6`** (pushed to `main`): tools
+  `1d49dd5→f36d020`, worker `4dc96df→32b0e96`, server
+  `21da3ef→1d86464`.
+
+**Job 1 — SLM teacher OpenAI→Vertex Gemini (re-derived; the prior
+session's patch export was lost to an ephemeral sandbox).**
+- ops **[#215](https://github.com/noetl/ops/pull/215)** (`ca99561`) —
+  refactor the OpenAI-only teacher into a pluggable provider seam +
+  `VertexGeminiProvider`: Vertex `generateContent`, JSON mode,
+  `noetl-demo-19700101` / `us-central1`, gemini-2.5-pro →
+  gemini-2.5-flash fallback; OAuth token minted in-python from the
+  GKE metadata server with stdlib `urllib` (no google-auth, no API
+  key, no Secret Manager). OpenAI keychain dropped from
+  `dataset_build.yaml`. 12 offline unit tests pass.
+- travel **[#75](https://github.com/noetl/travel/pull/75)**
+  (`24c4d00`) — point the travel teacher config at the
+  `vertex_gemini` provider; README updated.
+- Both feature branches FF-pushed to remote; the originals
+  ([ops#212](https://github.com/noetl/ops/pull/212) /
+  [travel#73](https://github.com/noetl/travel/pull/73)) were
+  squash-merged, so new PRs were opened. On the Phase-A track
+  ([#140](https://github.com/noetl/ai-meta/issues/140)).
+  **ops#214 held open** (stacked on the ops SLM branch; base ≠ main).
+
+**Validation.** 12 offline teacher unit tests (OpenAI + Vertex
+request build, JSON parse, usage mapping, pro→flash fallback, clean
+WI-block error, provider selection). No on-cluster Vertex run — needs
+Vertex AI enabled on `noetl-demo-19700101` + the worker pod's WI
+bound to a Vertex-enabled service account (operator step). No prod
+deploy; OQ5 gate / NATS / IAM / secrets untouched.
+
+**Board.** [#144](https://github.com/noetl/ai-meta/issues/144) /
+[#145](https://github.com/noetl/ai-meta/issues/145) /
+[#146](https://github.com/noetl/ai-meta/issues/146) stay **In
+progress** — this is the foundation increment; GPU node pool, durable
+resume, ops#214 (registry playbook client), and the Vertex on-cluster
+run are still ahead.
+
+---
+
 ## 2026-06-26 — ✅ Muno COMPLETE — all 5 providers render REAL widget data on prod (planner v1.5)
 
 **Headline.** The Muno (travel) itinerary-planner now reaches all
