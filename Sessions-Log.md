@@ -14,6 +14,85 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-26 — 🧠 SLM Phase 1 schema-constrained teacher LANDED + validated on-cluster + MERGED
+
+**Headline.** Turned the SLM teacher from a below-floor liability into a
+schema-valid label source by **constraining the decoder, not growing the
+model** — then validated it end-to-end on the cluster and merged the track.
+
+**The finding that drove it.** The first on-cluster ceiling run (raw
+`gemini-2.5-pro`, no output-schema enforcement, exec `328967313246134272`)
+scored **0% valid widget envelopes / 49% valid extractions** — *below* the
+deterministic oracle floor. Cause: the model picked valid widget *types* but
+emitted the wrong tool-request keys (`tool_id`/`tool_name`/`parameters` instead
+of `tool`/`arguments` — which also crashed the batch with `KeyError: 'tool'`)
+and empty widget payloads. The fix the finding implies: **grammar-constrained
+decoding + a small model**, not a bigger teacher.
+
+**What shipped.**
+- **ops [#216](https://github.com/noetl/ops/pull/216)** (→ ops `7281798`):
+  `slm_schema.py` — a draft-07-subset → Vertex `generationConfig.responseSchema`
+  converter (string-only enums; `const`→enum for strings, type-only for ints —
+  Vertex rejects integer enums with HTTP 400); `VertexGeminiProvider` /
+  `OpenAIProvider` accept a `response_schema`; per-pass extract schema +
+  per-turn render schema pinned to the authoritative oracle's widget types;
+  `Teacher.extract` normalizes drifted tool-request keys; default model →
+  `gemini-2.5-flash`; `dataset_build_distributed.yaml` + `build_distributed_playbook.py`
+  (a generator that packs lib + config + schemas + seed as a base64 file tree
+  in one `kind:python` step so the engine runs on a worker pod with **no repos
+  on disk** — and the **worker has no PyYAML**, so the config travels as
+  pre-parsed JSON and `load_config` reads it without `yaml`); validate+repair
+  of teacher widgets toward the oracle contract; +constrained-decoding tests
+  (16 pass).
+- **travel [#75](https://github.com/noetl/travel/pull/75)** (→ travel
+  `c55c1f5`): oracle `_tool_summary` reads the tool key defensively (no more
+  `KeyError`); `slm.config.yaml` teacher → `gemini-2.5-flash` +
+  `constrained_decoding: true`.
+- **ops [#217](https://github.com/noetl/ops/pull/217)** (→ ops `5117bfc`,
+  supersedes [#214](https://github.com/noetl/ops/pull/214)): G3 registry
+  surface, cherry-picked clean onto `main` to drop the stale OpenAI-teacher
+  history that conflicted with the merged Vertex teacher. #214 closed.
+- ai-meta pointer bump **`f87fb06`** (ops `ae47429`→`5117bfc`, travel
+  `dcc97c8`→`c55c1f5`).
+
+**On-cluster validation** (noetl-demo, `-r distributed`, `muno/slm/*` tenant)
+via the generic `dataset_build_distributed` playbook — full 45-turn exec
+`328988024618622976` + a 5-turn smoke `328994773044043776`:
+
+| metric | unconstrained pro (prior) | **constrained flash (now)** | oracle floor |
+| :-- | :-- | :-- | :-- |
+| widget_envelope_valid_rate | 0.00 | **1.00** (37/37, all widget types) | 1.00 |
+| extract_schema (labeled turns) | 0.49 | **1.00** (40/40) | 1.00 |
+| tool_vocab / render_intent_vocab | drifted (`tool_id`) | **1.00 / 1.00** | 1.00 |
+
+40/45 turns labeled; **5 missed on Vertex flash network timeouts** under the
+90-call burst (infra, not schema — the 5-turn smoke had 0 timeouts; the
+authoritative oracle floor covers those turns). Cost **\$0.068** (85 flash
+calls). The bug-finding path cost three cheap probes: floor probe caught the
+no-PyYAML worker; constrained smoke caught Vertex's string-only enum.
+
+**Phase 1 dataset.** 45 examples (29 train / 16 eval, deterministic split).
+**Label combination:** the deterministic oracle is the authoritative training
+target on every example (100% valid by construction); the constrained-flash
+teacher rides alongside as `labels_teacher` (raw) + `labels_teacher_repaired`
+(per-widget oracle substitution on payload-schema failure) so the trainer can
+use it as augmentation after validation. Extract is the teacher's authoritative
+contribution (not repaired); render payloads are repaired toward the oracle
+contract. Regenerable via `noetl exec muno/slm/dataset-build-constrained
+-r distributed` (`build/` gitignored).
+
+**Conclusion confirmed:** the SLM win is **schema/grammar-constrained decoding +
+a small model**, not a bigger teacher — exactly what the ceiling-run finding
+predicted. Board [#140](https://github.com/noetl/ai-meta/issues/140) +
+[#141](https://github.com/noetl/ai-meta/issues/141) → In progress.
+
+**Prod undisturbed:** no service deploy, no worker/server image rebuild (the
+`kind:python` embed runs on the existing image), OQ5 soak / off-server gate /
+NATS / dual-write / IAM / secrets all untouched; all work in the `muno/slm/*`
+namespace on the demo worker pool; 0 core restarts.
+
+---
+
 ## 2026-06-26 — 🧱 SLM platform foundation G1/G2/G3 merged + released; SLM teacher → Vertex Gemini
 
 **Headline.** Merged + released the three `main`-based SLM-platform
