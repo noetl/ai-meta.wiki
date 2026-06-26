@@ -2,8 +2,8 @@
 
 **ai-task:** [noetl/ai-meta#139](https://github.com/noetl/ai-meta/issues/139)
 · **Opened:** 2026-06-25
-· **Last update:** 2026-06-25 (RFC + umbrella + 11 children filed; design only)
-· **Status:** RFC draft (design + tracking only — no model trained, no infra, no prod change)
+· **Last update:** 2026-06-25 (Phase A #140 landed — dataset_build + eval generic templates proven on travel + a 2nd domain; review-only PRs)
+· **Status:** Phase A in progress (un-gated stages built + validated; no model trained, no infra, no prod change)
 · **RFC:** [`docs/rfc/domain-slm-platform.md`](https://github.com/noetl/ai-meta/blob/main/docs/rfc/domain-slm-platform.md)
 · **Reference implementation:** [noetl/travel#63](https://github.com/noetl/travel/issues/63) (the travel-domain SLM)
 · **Generalizes:** [`repos/travel/docs/rfc/travel-slm.md`](https://github.com/noetl/travel/blob/main/docs/rfc/travel-slm.md)
@@ -40,6 +40,15 @@ live traffic → traffic_capture → drift_monitor → [retrain TRIGGER?]
 - **Retrain triggers** (RFC §4.1) — quality regression (> 2pts), outcome regression (> 1.5× baseline corrections/errors), schema-validity dip (< 99.5%), distribution drift (> 5% new intents/tools/entities), data volume (≥ N new labels), contract change (forces retrain), cadence floor (≥ max staleness) — AND a G6 budget check (over-budget **defers + alerts**, never silently skips).
 - **Promotion gates** (RFC §4.2) — floor (≥ deterministic baseline on every metric), incumbent-offline (≥ incumbent, no regression > tolerance), schema-validity == 100%, shadow-live (match-rate + p95 ≤ incumbent), latency/cost (≤ budget + ≤ incumbent cost), no-harm-slice (no critical slice regresses). Per-role promotion; every promote/rollback is an auditable event; rollback is a flag re-flip because every version stays in the registry.
 
+## Recent activity
+
+| Date | What | Pointers |
+|---|---|---|
+| 2026-06-25 | **Phase A (#140) — dataset_build + eval shipped as generic, config-driven NoETL playbooks; baseline produced.** The two un-gated stages run from one org `slm.config.yaml`. Travel instance = config #1 (deterministic oracle as zero-cost label source — no OpenAI spend). **Config-only proven**: a 2nd toy domain (support-triage, no tools/widgets) runs the *same* playbooks with zero framework edits (RFC §2.2 extraction test). Validated via `noetl exec -r local`. **Baseline (45 turns → 29/16):** 100% schema validity (extract/render/48 widget envelopes), eval gate passed, floor latency sub-ms, 9 intents/4 tools/10 widget types covered. | ops PR [#212](https://github.com/noetl/ops/pull/212) (generic pack) · travel PR [noetl/travel#73](https://github.com/noetl/travel/pull/73) (travel instance) · [#140](https://github.com/noetl/ai-meta/issues/140) · [noetl/travel#64](https://github.com/noetl/travel/issues/64) |
+| 2026-06-25 | RFC + umbrella + 11 children filed (design only). | RFC `docs/rfc/domain-slm-platform.md` · [#139](https://github.com/noetl/ai-meta/issues/139) |
+
+**Baseline reading (de-risks the model choice):** schema validity is already 100% at the floor (the SLM must *match*, not improve it); the floor latency is essentially free, so an SLM must justify itself on **accuracy over the deterministic floor, not latency**. The candidate-ranking number — agreement with the OpenAI **ceiling** — needs teacher labels (Phase 1 next). `finetune`/`package`/`serve` stay gated on G1/G2/G3; **model-choice deferred** until this baseline informs it.
+
 ## Children
 
 | # | Title | Role |
@@ -63,8 +72,8 @@ Travel#63 is the **already-in-flight worked example** that proves the framework,
 ## Next concrete steps
 
 1. Platform owner answers the open decisions (RFC §10): internal-capability vs external-marketplace, self-hosted vs managed, supported base-model families, build-vs-buy the registry/experiment store, human-in-the-loop scope, teacher policy + budget, auto-promotion default, GPU-pool ownership.
-2. Phase A (#140) — run travel's un-gated stages (dataset/eval/shadow + capture/drift) on the generic templates + travel config; produce floor/ceiling/baseline by the framework.
-3. Phase B (#141) — extract the template pack + land G1/G2/G3; prove the **extraction test** with a second toy domain.
+2. Phase A (#140) — **dataset_build + eval done** (ops PR #212 + travel PR #73, review-only). Next within Phase A: enable the OpenAI **teacher** (decision #6) for the ceiling + better labels; wire **event-log replay** (decision #8) for a golden-replay eval set; merge the PRs + bump pointers.
+3. Phase B (#141) — extract the remaining stages + land G1/G2/G3. The **extraction test is already passing** (the `examples/support_triage` toy domain runs the Phase-A templates config-only); B finishes finetune/package on G1/G2/G3.
 
 ## Open decisions (for the platform owner)
 

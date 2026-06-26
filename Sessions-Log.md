@@ -14,6 +14,30 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-25 — 🧠 Domain-Specific SLM platform Phase A (#140) — `dataset_build` + `eval` as generic config-driven NoETL playbooks; baseline produced (review-only)
+
+**Landed (build + validate + docs + tracking only — no model trained, no infra, no prod/IAM/secret change, no OpenAI spend).** Built the two un-gated MLOps stages of the Domain-Specific SLM platform ([#139](https://github.com/noetl/ai-meta/issues/139)) as **generic, config-driven NoETL playbooks** (the MLOps-as-playbooks dogfooding requirement) and proved the framework on the travel reference implementation + a second toy domain.
+
+**PRs (open, review-only):**
+- **Generic template pack** — [noetl/ops#212](https://github.com/noetl/ops/pull/212): `automation/mlops/slm/{dataset_build,eval}.yaml` + `lib/` engines (`slm_dataset_build.py`, `slm_eval.py`, `slm_common.py` incl. a stdlib draft-07 JSON-Schema validator — runtime has no `jsonschema`) + `examples/support_triage/` (toy 2nd domain).
+- **Travel instance** — [noetl/travel#73](https://github.com/noetl/travel/pull/73): `automation/mlops/slm/travel/` — `oracle.py` (rule-based reimplementation of the planner's `extract_turn` + `render_widget_chat` contract; the **zero-cost label source** = the planner's `fallback_used:true` deterministic engine), a 45-turn seed corpus (all intents/tools, multi-turn, edge + adversarial), extract/render contract schemas (widgets validated against `playbooks/widget-contract/*`), and `slm.config.yaml` (the one config object — RFC §2.2).
+
+**Config-only design proven, not asserted.** The `examples/support_triage` toy domain (ticket triage — no tools, no widgets, a different contract shape) stands up `dataset_build` + `eval` by supplying only its own config + oracle + corpus + schema, running the **same two playbooks with zero framework edits** — the RFC §2.2 "second domain" extraction test, passing already in Phase A.
+
+**Baseline (travel seed, 45 turns → 29 train / 16 eval) — deterministic FLOOR + harness validation; OpenAI ceiling deferred:**
+- **100%** schema validity — extract, render, and all 48 widget envelopes pass `widget-contract/*`.
+- Eval gate **passed**: widget-schema / extract-schema / tool-vocab / render-intent-vocab validity all **1.0**.
+- Match-vs-floor (tool/arg/slot/render-intent/widget-type) **1.0** (harness sanity — deterministic candidate reproduces the floor; not a model score).
+- Floor latency **sub-millisecond** (p50 ~0.02 ms); coverage 9 render-intents / all 4 tools / 10 widget types.
+
+**De-risks the model choice:** schema validity is already 100% at the floor (the SLM must *match*, not improve it) and the floor latency is essentially free → an SLM must justify itself on **accuracy over the deterministic floor, not latency**. The candidate-ranking number — agreement with the OpenAI **ceiling** — needs teacher labels (next).
+
+**Validation:** both playbooks run end-to-end via `noetl exec -r local` (embedded NoETL Rust interpreter; no server). Distributed `kind: python`-on-kind is the mechanical follow-up — identical engine logic lives in `lib/`, and these playbooks ship no container image (outside the GKE-image kind-validation policy).
+
+**Phase 1 needs next:** (1) OpenAI **teacher budget** (RFC decision #6) for the ceiling + better labels; (2) **event-log replay** access (decision #8) for a golden-replay eval set; (3) the **model-choice decision** (RFC §10), now baseline-informed. `finetune`/`package`/`serve` stay gated on **G1/G2/G3** ([#144](https://github.com/noetl/ai-meta/issues/144)/[#145](https://github.com/noetl/ai-meta/issues/145)/[#146](https://github.com/noetl/ai-meta/issues/146)); the continuous-improvement loop is Phase C ([#142](https://github.com/noetl/ai-meta/issues/142)/[#150](https://github.com/noetl/ai-meta/issues/150)). Tracks [#140](https://github.com/noetl/ai-meta/issues/140) + [noetl/travel#64](https://github.com/noetl/travel/issues/64); board 3 #140 → In progress.
+
+---
+
 ## 2026-06-25 — 🧠 Domain-Specific SLM platform RFC + umbrella (#139) — generalize travel SLM into MLOps-as-playbooks tooling for any org (design only)
 
 **Landed (docs + tracking only — no model trained, no infra, no prod/IAM/secret change).** Wrote a platform-level RFC generalizing the travel-domain SLM ([noetl/travel#63](https://github.com/noetl/travel/issues/63)) — which already runs its *entire* model lifecycle (dataset→train→eval→serve→shadow→cutover→retrain) as NoETL playbooks — into reusable tooling **any organization** uses to (a) stand up a domain-specific SLM for its own domain + tools, and (b) keep it continuously improved by a scheduled, playbook-driven loop.
