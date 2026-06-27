@@ -14,6 +14,66 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-27 — 🕶️ SLM shadow rollout Option A — serving + planner shadow branch + flywheel BUILT + kind-validated
+
+**Headline:** Built Option A of the shadow-rollout RFC (review-only): a local-MLX
+shadow-inference path for the v3 travel SLM, a non-blocking shadow branch in the
+itinerary-planner, and the data-flywheel wiring — validated end-to-end on kind/local.
+Nothing on prod.
+
+**What landed (review-only, not merged, no pointer bump):**
+- **Serving + flywheel** (`noetl/ops`, branch `kadyapam/slm-shadow-serving`, PR
+  [ops#222](https://github.com/noetl/ops/pull/222)): `lib/slm_serve.py` (stdlib
+  `http.server` over `SlmRunner` — `POST /extract`+`/render`+`GET /healthz`,
+  returns the planner's shapes + `schema_valid`); `SlmRunner.run_extract`/
+  `run_render` (`slm_infer.py`); `lib/slm_shadow.py` (`ShadowClient` + per-field
+  agreement extractors identical to `slm_eval`); `lib/slm_shadow_validate.py`
+  (host harness); `slm_replay.py --shadow` (event-log shadow records →
+  `dataset_build --corpus`).
+- **Planner branch + self-test** (`noetl/travel`, branch
+  `kadyapam/slm-shadow-rollout-rfc`, PR [travel#78](https://github.com/noetl/travel/pull/78)):
+  `itinerary-planner.yaml` `workload.slm_shadow` (default OFF) + an `inclusive`
+  fork at `render_widget_chat` to a single `shadow_slm_compare` terminal leaf
+  (never on the response path); `playbooks/slm/shadow-selftest.yaml`; RFC §6b
+  implementation status + the one-leaf design note + the operator turn-on step.
+
+**Design finding (on the real orchestrator):** the Rust orchestrator marks an
+execution terminal the instant the main path's terminal step completes, then
+drives no further commands — so a multi-hop parallel shadow chain
+(extract→render→log) has its tail hop orphaned. Collapsed to a **single
+`shadow_slm_compare` leaf** dispatched at the `inclusive` fork; it runs to
+completion and persists its comparison record in the event log even after the
+execution goes terminal. With `enabled=false` the shadow arc's `when` is false →
+`step.skipped` → byte-identical served turn.
+
+**Validation (kind/local, v3, review-only):**
+- **(a)** the `shadow_slm_compare` leaf wrote a `slm_shadow_comparison` record to
+  the event log carrying BOTH the live and the SLM extract+render + per-field
+  agreement + `schema_valid` + real endpoint latencies (worker pod → host MLX
+  endpoint via `host.containers.internal`), `chosen: live`, `fell_back: false`.
+- **(b)** the self-test's `final_response` was **byte-identical** between a
+  shadow-OFF and a shadow-ON run on the same input.
+- **(c)** `slm_replay --shadow` pulled the shadow record into a corpus and
+  `dataset_build --corpus` re-labeled it into a training dataset
+  (`travel/shadow_flywheel`, 100% schema validity).
+- **Real agreement** (`slm_shadow_validate`, 22-turn stratified eval, all 11
+  widget classes): tool/arg/slot **0.86**, render_intent **0.82**,
+  **widget_type 0.73**, schema validity **100%**, latency p50 ~2.9s extract /
+  3.4s render. `widget=False` lands on the data-bearing list widgets — the §6
+  blocker, reproduced on a live shadow harness.
+
+**Operator turn-on (NOT executed):** stand up the endpoint per Option A, then flip
+`itinerary-planner` `workload.slm_shadow.enabled=true` + set `endpoint`. Rollback
+is the inverse flag. No code change, no redeploy.
+
+**Pointers:** [#153](https://github.com/noetl/ai-meta/issues/153) (umbrella under
+[#139](https://github.com/noetl/ai-meta/issues/139)) · ops [#222](https://github.com/noetl/ops/pull/222)
+· travel [#78](https://github.com/noetl/travel/pull/78) · RFC
+`travel/docs/rfc/travel-slm-shadow-rollout.md` §6b · kind exec OFF `329357242568544256`
+/ ON `329357269655359488`.
+
+---
+
 ## 2026-06-26 — 🏋️ SLM Phase B — finetune + eval(SLM) + package training spine MERGED to ops
 
 **Headline.** Built the Phase-B training/serving spine (#141) as generic,
