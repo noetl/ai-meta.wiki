@@ -14,6 +14,56 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-26 — 🏋️ SLM Phase B — finetune + eval(SLM) + package training spine MERGED to ops
+
+**Headline.** Built the Phase-B training/serving spine (#141) as generic,
+config-driven NoETL playbooks on the G1/G2/G3 foundations, and proved the whole
+dataset → finetune → registry → eval → release orchestration end-to-end on CPU
+with no GPU and no prod change.
+
+**What landed (ops [#219](https://github.com/noetl/ops/pull/219) `176124c`, closes ops#218).**
+
+- `finetune.yaml` + `lib/slm_finetune.py` — a SINGLE multitask LoRA (extract +
+  render in one adapter), registering a **G3** model with lineage → dataset.
+  `mode=local` runs a CPU **stub** retrieval backend (the validation path);
+  `mode=container` dispatches the real qwen2.5-1.5b / llama-3.2-1b LoRA as a
+  **G1** GPU k8s Job (node_selector / tolerations / GPU resources) with **G2**
+  poll-completion so the worker slot frees during the long run.
+- `eval.yaml candidate=slm` + `lib/slm_eval.py` — pull the registered model,
+  score it on the eval split under the SAME schema-constrained decoding the
+  ceiling used, register a **G3** eval (lineage → model). Backward compatible:
+  default `candidate=deterministic_oracle` unchanged.
+- `package.yaml` + `lib/slm_package.py` — model card (metrics included) + **G3**
+  release (lineage → model + eval).
+- `lib/slm_infer.py` — the serving runner (stub retrieval + peft LoRA, both
+  constrained-decoded); `lib/slm_registry.py` gains a local file-backed backend
+  (`NOETL_REGISTRY_BACKEND=local`) mirroring the G3 server semantics for offline
+  smokes; `lib/slm_pipeline_smoke.py` is the reproducible end-to-end CPU smoke.
+
+**Validation (CPU, offline — no GPU, no prod).** On the travel v1_constrained
+dataset the full lineage DAG (dataset → model → eval → release, tenant
+`muno/travel`) is proven. The constrained-decoding invariant holds: **100%
+schema validity** (widget + extract + tool/intent vocab) — matching the oracle
+floor's validity target — while the per-field **match** gate honestly FAILS on
+the tiny stub (`tool_match≈0.69`, `widget_type_match≈0.50`), the signal a real
+LoRA must close. Nothing is faked to 1.0. Oracle candidate + the support_triage
+second domain still gate-pass.
+
+**Gated on operator infra (NOT done here).** The real GPU run needs: a GPU node
+pool (taint + accelerator label + device plugin), a `slm-trainer` image (CUDA
+torch + transformers + peft + datasets + the `lib/` engine), a dataset PVC, a
+WI-bound `noetl-slm-trainer` SA with registry + GCS write, and the G1/G2/G3
+flags enabled (server `NOETL_REGISTRY_ENABLED`, worker
+`NOETL_CONTAINER_COMPLETION_POLL`, tools ≥ 3.19.0). README § "Real GPU training"
+is the precise checklist. Prod undisturbed.
+
+**Pointers.** ops [#219](https://github.com/noetl/ops/pull/219) `176124c` ·
+ops#218 (closed) · ai-meta `repos/ops` pointer bump · umbrella
+[#139](https://github.com/noetl/ai-meta/issues/139) /
+[#141](https://github.com/noetl/ai-meta/issues/141).
+
+---
+
 ## 2026-06-26 — 🧠 SLM Phase 1 schema-constrained teacher LANDED + validated on-cluster + MERGED
 
 **Headline.** Turned the SLM teacher from a below-floor liability into a
