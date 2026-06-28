@@ -14,6 +14,49 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-28 — 📱 Muno mobile responsive layout SHIPPED to prod (travel SPA)
+
+**Headline:** The live travel SPA (`travel.mestumre.dev`) was still
+serving the broken overlapping 3-column shell on mobile because the
+responsive fix had been built but never deployed. Merged the fix and
+published it to Cloudflare Pages; verified the authenticated mobile
+shell is now single-column with drawers on the live site.
+
+**What shipped:** [travel#80](https://github.com/noetl/travel/pull/80)
+(squash-merged to `main` as `a8e78f1`) reflows the 3-panel shell to a
+single column at the `md` breakpoint, with the sidebar and Trip-state
+panels moved into temporary MUI drawers reached by a hamburger (☰) and
+luggage (🧳) button in the chat header. Four front-end files:
+`src/App.tsx` (`useMediaQuery(theme.breakpoints.down('md'))` +
+two `Drawer`s), `src/components/shell/ChatThread.tsx` (the two header
+buttons), `src/components/shell/Sidebar.tsx` + `RightPane.tsx` (height
+fills). CI green on the PR (Build and verify + Cloudflare Pages).
+
+**Deploy:** The merge to `main` triggered the repo's `Cloudflare Pages`
+GitHub Actions workflow ([run 28329391574](https://github.com/noetl/travel/actions/runs/28329391574)),
+whose `Deploy` job (CF secrets configured in GitHub) published the
+production deploy — **`https://417ab9ee.travel-bgo.pages.dev`** (project
+`travel`, branch `main`). Live bundle `index-0naZf1z6.js`. Local
+`wrangler` is not authenticated, so the local `npm run deploy:cf` path
+was not used; CI carried the deploy.
+
+**Verified live (signed in, 380×820):** chat panel x=0 / w=380
+(full-width single column); sidebar + Trip-state NOT rendered inline;
+☰ opens a 300px left drawer (backdrop, Searches/Orders visible); 🧳
+opens a 334px right drawer (backdrop, Region/Dates/Party visible);
+composer input full-width (x=16, w=292) with Send reachable in the
+viewport. Desktop (2549px) still shows the correct sidebar(280) +
+chat(1909) + trip(360) three columns. **Known minor nit:** a 16px
+horizontal overflow from the composer `<form>` (396px vs 380px
+viewport) — cosmetic, not the reported overlap; left for a follow-up.
+
+**Pointer:** ai-meta `repos/travel` `79be476` → `a8e78f1`. No backend /
+planner / OQ5 / IAM / GKE touched (SPA front-end + Cloudflare Pages
+only). No ai-task issue (front-end layout reflow; the merged PR + this
+log entry are the durable record).
+
+---
+
 ## 2026-06-27 — 🚀 #104 result_store dual-write RETIRED on prod (server v3.47.0)
 
 **Headline:** Completed the OQ5 result_store dual-write retirement on prod —
