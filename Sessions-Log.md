@@ -14,6 +14,64 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-27 — 🚀 #104 result_store dual-write RETIRED on prod (server v3.47.0)
+
+**Headline:** Completed the OQ5 result_store dual-write retirement on prod —
+deployed server **v3.47.0** behavior-neutral, then flipped
+`NOETL_RESULT_STORE_DUAL_WRITE=false`. The legacy `noetl.result_store`
+write is now retired from the over-budget result flow; the #104 result
+tier (URN-addressed) is the sole authoritative byte source. Existing
+result_store data is frozen, not deleted.
+
+**What shipped (prior session, this session deployed):**
+[server#267](https://github.com/noetl/server/pull/267) (commit `31ab342`,
+released v3.47.0 `bd831e6`) added `NOETL_RESULT_STORE_DUAL_WRITE` (default
+**true** = behavior-neutral). When false, `PUT /api/result/{eid}` mints a
+byte-identical ref via `ResultStoreService::mint_ref_only()` but skips the
+`noetl.result_store` INSERT, counting
+`noetl_result_store_dual_write_skipped_total`. The #114 `__command_context__`
+offload path is untouched.
+
+**Build:** Cloud Build `7cb160ea` (20m18s) →
+`us-central1-docker.pkg.dev/noetl-demo-19700101/noetl/server-rust:v3.47.0`
+`@sha256:140066d9cb6d9211958844bc4605e7e348345c0657185db94b202e05cbf824fe`
+(the prior session's build had been lost; re-ran the standard
+`gcloud builds submit --tag` from the server repo @ v3.47.0 tag).
+
+**Prod rollout** (project `noetl-demo-19700101` / us-central1 /
+`noetl-cluster` / ns `noetl`):
+- **Baseline** healthy — server v3.46.0 `@sha256:6254838…` (rollback handle),
+  0 restarts, sole-writer balanced, lag-0; lever pre-checked (probe exec on
+  v3.46.0 produced `dual_write_total=1`, `result_store_resolve_total=0` —
+  resolution already served from the tier).
+- **Stage 4 (behavior-neutral)** — rolled v3.46.0 → v3.47.0, flag still
+  default-on. Test exec `329506837923635200` COMPLETED;
+  `dual_write_total=1` + `put_total{ok}=1` (result_store still written);
+  sole-writer 92==92==92, 0 restarts.
+- **Stage 5 (the flip)** — `NOETL_RESULT_STORE_DUAL_WRITE=false`, rolled.
+  Execs `329507624074616832` + `329507625303547904` COMPLETED;
+  `put_total`/`dual_write_total` absent (0 writes), `dual_write_skipped_total=2`;
+  0 resolve errors; sole-writer 142==142==142, dup-0, lag-0; server +
+  system-pool 0 restarts.
+
+**Verification probe:** `muno/oq5-retire/test/overbudget` (catalog_id
+`659006659255075693`) — over-budget tabular producer + deep bulk-bind
+consume that forces resolve-by-URN.
+
+**Armed revert (one step):** `kubectl -n noetl set env
+deploy/noetl-server-rust NOETL_RESULT_STORE_DUAL_WRITE=true` re-arms the
+dual-write (frozen data resumes receiving writes); deeper lever
+`NOETL_RESULT_MINT_AUTHORITATIVE=false` (still present); image rollback to
+v3.46.0 `@sha256:6254838…`.
+
+**Pointers:** ai-meta server submodule v3.46.0 `1d86464` → v3.47.0
+`bd831e6`. Issue [#104](https://github.com/noetl/ai-meta/issues/104) stays
+open (umbrella — remaining NATS-as-WAL durability barrier, crash-recovery
+resume, URN shard topology legs unaffected);
+[comment](https://github.com/noetl/ai-meta/issues/104#issuecomment-4825120866).
+
+---
+
 ## 2026-06-27 — 🕶️ SLM shadow rollout Option A — serving + planner shadow branch + flywheel BUILT + kind-validated
 
 **Headline:** Built Option A of the shadow-rollout RFC (review-only): a local-MLX
