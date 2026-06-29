@@ -14,6 +14,42 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-29 — 🖥️ chatui SPA stuck "planning…" spinner fix DEPLOYED on prod
+
+**What landed.** noetl/travel#82 (squash `340ca5a3`) — bound the SSE
+turn-completion waiter and reconcile in-flight turns on reconnect, so a
+Muno chat turn can no longer hang forever on "Muno is planning…".
+
+**Root cause.** The gateway routes a turn's terminal lifecycle frame
+(`playbook/state` / `playbook/result`) to the specific SSE `client_id`
+its callback was bound to; if that connection closes during a reconnect
+gap the frame is dropped with no redelivery. `waitForExecutionCompletion`
+registered its waiter with **no timeout** (only `onerror` set a 15s
+grace), so a lost frame on an otherwise-healthy connection left the
+spinner spinning with no retry/error. (Diagnosed during the 2026-06-29
+auth incident — the stuck turn created **no** server execution; the drive
+itself was healthy, a replica turn COMPLETED in ~36s.)
+
+**Fix (`src/api/noetlClient.ts`).** Absolute 180s ceiling on the waiter
+(→ existing `getExecution` poll fallback recovers the result), plus a
+reconcile pass on every (re)connect handshake that polls authoritative
+status and resolves terminal turns promptly. Added tests for both paths;
+full SPA suite (25) + tsc green.
+
+**Deploy.** Merged → GitHub Actions → Cloudflare Pages (run
+`28380808863`, build + deploy green; CI holds the CF secrets — local
+wrangler is unauthenticated). New bundle **`index-DAu5znRh.js`** live on
+travel.mestumre.dev (was `index-FvFLb7pJ.js`); served bundle contains the
+fix string. Backend untouched — `NOETL_OFFSERVER_ATTACH_TAIL=false` stays
+OFF (#156), no server/worker/IAM/result_store/OQ5/shadow changes.
+
+**Verification.** Login drive COMPLETED ~5s; "Trip to Paris" turn
+(tenant `muno/ship-verify`) COMPLETED ~37s with widget render.
+
+**Pointers.** Issue [#158](https://github.com/noetl/ai-meta/issues/158)
+(closed); relates to planner-latency [#155](https://github.com/noetl/ai-meta/issues/155)
+and tail-attach rollback [#156](https://github.com/noetl/ai-meta/issues/156).
+
 ## 2026-06-29 — ⚡ #156 off-server drive tail-attach RELEASED + DEPLOYED on prod
 
 **Headline.** Closed the remaining planner-latency floor from
