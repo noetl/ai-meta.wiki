@@ -14,6 +14,44 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-29 — 🖼️ Muno place_list won't render (photos format:uri) → keyless Google photo URLs + browser-key append, both DEPLOYED
+
+**What landed.** Two PRs, both prod-verified:
+- **noetl/ops#226** (`2e58c27`) — google-places MCP **v9** (cid
+  `660107619595453300`; rollback v8 `657088814002733907`).
+- **noetl/travel#85** (`79c3df8`) — SPA `withMapsKey`; Cloudflare Pages bundle
+  **`index-B5Qmj3Fq.js`** live on travel.mestumre.dev (was `index-Bd31xyoX.js`).
+
+**Symptom.** After planner v56 started returning places, the place_list widget
+failed with **"Unable to render this response (template mismatch):
+data/items/0/photos/0 must match format 'uri'"** (prod exec
+`330050830289870848`, "Trip to Paris").
+
+**Root cause.** The google-places MCP `_google_summary` built the widget photo
+URL as `https://maps.googleapis.com/maps/api/staticmap?...&key=<widget_key>`
+where `widget_key` is the `google-maps-widget-key` **secret**. The server's
+response-boundary scrubber masks the resolved secret → the whole `image_url`
+field becomes `[REDACTED]`, which is not a valid URI → the place_card
+`photos[].format: uri` contract rejects the widget. (A secret was deliberately
+ridden into a client-delivered field; the scrubber was doing its job.)
+
+**Fix.** Stop shipping the secret in the photo URL:
+- **MCP** emits **keyless** valid-URI `image_url`/`maps_static_url` (optional-key
+  builders; keyed standalone tools unchanged) + a `_valid_widget_uri` guard
+  (valid http(s) URL or `""` — never an invalid token).
+- **SPA** `withMapsKey` appends the browser's own restricted
+  `VITE_GOOGLE_MAPS_KEY` to keyless `maps.googleapis.com`/`places.googleapis.com`
+  photo URLs at `<img>` time so the image loads; non-Google hosts (HotelBeds) and
+  already-keyed URLs pass through.
+
+**Validation.** MCP routing unit test (keyless valid URIs, junk rejected, keyed
+tools intact). Prod Paris turn `330053920342679552` COMPLETED → place_list with
+photo `https://maps.googleapis.com/maps/api/staticmap?center=48.857…` that
+**passes `format: uri` (ajv)** — no `[REDACTED]`. SPA: 37 tests pass; new bundle
+live + carries the maps/places.googleapis.com key-append. Closes #161; relates
+#155. No schema loosening; #156 flag / OQ5 / IAM / secrets untouched; live
+planner v56/v55 not edited.
+
 ## 2026-06-29 — 🗺️ Muno "Trip to paris" empty-"Ready." diagnosis → planner v56 + chatui reconcile-unwrap, both DEPLOYED
 
 **What landed.** Two fixes, two PRs, both shipped + prod-verified:
