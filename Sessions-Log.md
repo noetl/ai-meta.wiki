@@ -14,6 +14,42 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-28 — 🚑 #157 Muno hotels-turn drive wedge fixed forward + DEPLOYED (worker v5.47.3)
+
+**Headline:** the pre-existing hotels-turn wedge surfaced during the #155
+latency deploy (tracked as [#157](https://github.com/noetl/ai-meta/issues/157))
+is fixed forward and live on prod. A hotels follow-up ("What hotels are in
+Paris?") wedged in RUNNING with no terminal event: the hotelbeds render-hop
+`__orchestrate__` control-plane drive result (~138KB) crossed the 100KB inline
+budget and was offloaded to a `noetl://` result-store ref — which the server
+can't resolve under `NOETL_RESULT_STORE_DUAL_WRITE=false` (#104 OQ5
+retirement), so the off-server drive couldn't advance (a #154-class wedge). The
+smaller google-places turn stayed under budget and never wedged.
+
+**What landed:** [noetl/worker#141](https://github.com/noetl/worker/pull/141)
+(squash `f8f4d12`, released **v5.47.3** `9f83ab5`) keeps the `__orchestrate__`
+step result inline regardless of size (`build_call_done_result`,
+`src/executor/command.rs`), so the drive never depends on the retired
+externalization path. 280 worker tests + clippy pass; new regression test
+`build_call_done_result_inlines_oversize_orchestrate_result`. Multi-arch image
+`ghcr.io/noetl/worker:5.47.3` (amd64 + arm64). Worker-behavior-only — no
+result_store data, OQ5 flag, IAM, secrets, or shadow change.
+
+**Deploy + validation:** ai-meta worker pointer `5.47.2 → 5.47.3` (`60938f4`).
+Both pools rolled new-pod-first; all pods 0 restarts; materializer
+`projected = drained = acked` balanced, `project_errors_total = 0`, lag 0;
+system-pool NATS reconnect 0/30s (Fix A intact). Prod proof: hotels turn exec
+`329775581438681088` **COMPLETED** (35.7s) driving the previously-wedging arc
+`call_hotelbeds_hotels → normalize_tool_response → render_widget_chat →
+final_result → playbook.completed`, returning a `hotel_list` widget with real
+HotelBeds offers; places no-regression "Trip to Paris" exec `329775627576025088`
+**COMPLETED** (30.5s) returning `place_list`. Three stuck #157 diagnosis execs
+cleared (two already FAILED; `329736322111512576` failed here via append-only
+`playbook.failed`). Rollback target = both pools → `ghcr.io/noetl/worker:5.47.2`.
+
+**Pointers:** worker#141, ai-meta@`60938f4`; closed #157, referenced on
+[#155](https://github.com/noetl/ai-meta/issues/155).
+
 ## 2026-06-28 — 📱 Muno mobile responsive layout SHIPPED to prod (travel SPA)
 
 **Headline:** The live travel SPA (`travel.mestumre.dev`) was still
