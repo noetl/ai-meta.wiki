@@ -14,6 +14,47 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-29 — ⚡ #156 off-server drive tail-attach RELEASED + DEPLOYED on prod
+
+**Headline.** Closed the remaining planner-latency floor from
+[#155](https://github.com/noetl/ai-meta/issues/155): the off-server drive's
+per-hop state rehydration was coupled to **global** `noetl_events` WAL volume
+(the worker serves a hop only once its drain — one ephemeral DeliverAll consumer
+racing the whole stream under one mutex — independently indexes this hop's
+`expected_head`; under load it lags past the ~1s budget and the hop drops to the
+server's fixed 8s reconcile tick → the ~8–13s per-hop variance #156 pins). The
+fix attaches the just-published per-execution event tail to the dispatch and the
+worker applies it to its WAL index before building → per-hop **O(execution)**,
+drain-independent, no reconcile cliff.
+
+**What landed.**
+- **noetl-server v3.48.0** ([server#268](https://github.com/noetl/server/pull/268),
+  `ddca5c4`): `ChainTails` ring + `tail_events` on `__offserver_build__`; flag
+  `NOETL_OFFSERVER_ATTACH_TAIL` (default off) + `NOETL_OFFSERVER_TAIL_CAP` (64).
+- **noetl-worker v5.48.0** ([worker#142](https://github.com/noetl/worker/pull/142),
+  `12710b6`): applies `tail_events` before the build loop.
+- ai-meta pointer bump `f2b5666` (server `bd831e6→ddca5c4`, worker `9f83ab5→12710b6`).
+
+**Validation + deploy.** Kind output-equivalence IDENTICAL off vs on; deterministic
+harness on the real primitives: BEFORE p50 scales 0.4→642 ms then **8s cliff @100%
+miss**, AFTER flat **~0.3 ms p50 ≤1.4 ms p95 0-miss** (variance collapsed). Prod
+rollout staged: rolled server (AR `server-rust:3.48.0` `@sha256:3842a47…`, ghcr→AR
+copy) + both worker pools (`ghcr.io/noetl/worker:5.48.0`) **flag-off**
+(behavior-neutral: 0 restarts, materializer balanced/lag-0, reconnect 0/30s, Paris
+turn COMPLETED 23 s correct widget), then **flipped flag on** (server + system-pool):
+5 Muno turns (Paris + hotels) COMPLETED **identical correct widgets**, accelerator
+engaging (90 drives attached, O(tail) mean 24 ≤64, all served, 0 fallback), 0
+restarts, reconnect 0/30s. On the healthy-drain window the median is flat (the win
+is variance/cliff collapse under load); `applied_new=0` (drain currently keeping
+up). 1-step rollback = `NOETL_OFFSERVER_ATTACH_TAIL=false`.
+
+**Pointers.** Issue [#156](https://github.com/noetl/ai-meta/issues/156)
+(comments: attribution → implementation → kind → prod). OQ5 / result_store / IAM /
+secrets untouched; shadow off; planner v55 live (v54 rollback) unedited. Builds on
+[#155](https://github.com/noetl/ai-meta/issues/155).
+
+---
+
 ## 2026-06-28 — 🚑 #157 Muno hotels-turn drive wedge fixed forward + DEPLOYED (worker v5.47.3)
 
 **Headline:** the pre-existing hotels-turn wedge surfaced during the #155
