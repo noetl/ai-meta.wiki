@@ -14,6 +14,51 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-29 — ⚡ Muno planner latency: inline google-places + duffel dispatch (planner v57, −44% places) + #156 flag reverted OFF
+
+**What landed.**
+1. **#156 scoped tail-attach reverted to OFF.** The earlier-today scoped
+   re-enable (server v3.49.0, flag scoped to planner+mcp prefixes) validated
+   **safe for auth** (login 2.79s, auth `scoped_out`) but delivered **no prod
+   latency benefit** — under current load the WAL drain keeps up (`applied_new=0`,
+   0 reconcile fallback), so there's no 8s cliff to remove (the win is
+   load-latent). Flipped `NOETL_OFFSERVER_ATTACH_TAIL=false` on `noetl-server-rust`
+   (image kept at v3.49.0 — scoping capability retained; flag-off behavior-neutral;
+   1-step re-enable). Login + Paris turn re-verified, 62-event fold identical to
+   flag-on. [#156 comment](https://github.com/noetl/ai-meta/issues/156#issuecomment-4837646644).
+2. **Planner v57 — inline provider dispatch (the real latency lever).**
+   `call_google_places` / `call_duffel_offers` / `call_duffel_create_order` were
+   `kind: playbook` children of `automation/agents/mcp/{google-places,duffel}` —
+   each spawned a **separate execution** (child start + dispatch + parent
+   `return_result` round-trip) around a **sub-second** real API call. Those MCP
+   playbooks are each a single self-contained `kind: python` step (WI
+   metadata-token mint + urllib HTTP, [#137](https://github.com/noetl/ai-meta/issues/137)),
+   so the dispatch code was lifted **verbatim** into the planner as inline python.
+   Envelope identical → `normalize_tool_response` unchanged; HotelBeds + Firestore
+   stay children. **Prod A/B (paired, same window, 4 places turns each): median
+   34.7s → 19.4s (−44%, ~15s/turn).** Registered planner **v57** (cid
+   `660221263901623160`, metadata `1.5`→`1.6`; rollback v56 `660049140881032051` /
+   v55 `659471698130895729`). [travel#86](https://github.com/noetl/travel/pull/86) (OPEN).
+3. **P3 — `flight_list` `total_count` + emphasis are real.** Hardcoded
+   `total_count: 1` / `emphasis_offer_id: "synthetic-offer-1"` while rendering 10
+   real Duffel offers. Both now derive from the rendered items. Prod-verified: 10
+   live offers → `total_count: 10`, real emphasis `off_0000B7q5…`.
+4. **P4 — failed `create_order` retries `search_offers`, not re-book.** An expired
+   offer (HTTP 422) can't be re-booked; the `error_card` retry now redirects any
+   `create_order` failure to a fresh flight search (logic unit-checked).
+
+**Validation.** Real-path v57 drives: places `place_list` (real "Paris"), flights
+`flight_list` (10 real offers, total_count 10). Login unaffected (gateway validate
+~1.6s). All core pods 0 restarts. kind can't exercise real Google/Duffel auth (no
+metadata server / GSM) → validated via the prod temp-path candidate A/B.
+
+**Untouched.** #156 stays OFF, OQ5 / result_store / `NOETL_RESULT_STORE_DUAL_WRITE`
+/ IAM / secrets / SLM shadow. v56/v55 not edited in place. Refs
+[#155](https://github.com/noetl/ai-meta/issues/155). Pointer bump deferred to
+travel#86 merge.
+
+---
+
 ## 2026-06-29 — 📷 Muno place_list "No photo available" → stale-cache diagnosis + prefer real Places photo (google-places v10)
 
 **What landed.** **noetl/ops#227** (`038ca94`) — google-places MCP **v10** (cid
