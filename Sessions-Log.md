@@ -14,6 +14,35 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-29 — 📷 Muno place_list "No photo available" → stale-cache diagnosis + prefer real Places photo (google-places v10)
+
+**What landed.** **noetl/ops#227** (`038ca94`) — google-places MCP **v10** (cid
+`660119782112363381`; rollback v9 `660107619595453300`). No SPA change (the
+`withMapsKey` deploy from earlier today already handles it).
+
+**"No photo available" root cause.** The place_list rendered (the
+keyless-URL/format:uri fix worked) but the photo didn't load. Diagnosis: the
+browser was running a **stale cached bundle** (pre-`withMapsKey`,
+`index-Bd31xyoX.js`) that used the keyless photo URL directly → Google Static
+Maps returns **HTTP 403** without a key → `<img>` onError → EmptyPhoto. The
+deployed `withMapsKey` (`index-B5Qmj3Fq.js`) is correct — **verified in a real
+browser** from the `travel.mestumre.dev` origin (Playwright): the keyless URL
+fails, the keyed URL loads a real 800×520 image. Fix for the user: hard-refresh.
+
+**Improvement (the real ship).** The `searchText` field mask (the place_list
+path) omitted `places.photos`, so `photo_resource` was always empty and every
+card fell back to a static **map**; `_google_summary` also tried the static map
+first. v10 adds `places.photos` to `SEARCH_FIELDS` and flips `_google_summary`
+to prefer the place's **actual Google Places photo**
+(`places.googleapis.com/.../media`), static-map fallback only when there's no
+photo (e.g. a locality anchor). URLs stay keyless; the SPA's `withMapsKey` keys
+both `maps.`/`places.googleapis.com` hosts.
+
+**Validation.** Prod "Trip to Paris" exec `330059892117217280` → place_list with
+a real Places photo media URL; in-browser (real origin) the keyed URL loads a
+**400×492 real Paris photo**. Comment trail on #161; relates #155. No schema
+loosening; #156 OFF / OQ5 / IAM / secrets untouched; planner v56 unedited.
+
 ## 2026-06-29 — 🖼️ Muno place_list won't render (photos format:uri) → keyless Google photo URLs + browser-key append, both DEPLOYED
 
 **What landed.** Two PRs, both prod-verified:
