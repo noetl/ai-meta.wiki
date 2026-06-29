@@ -14,6 +14,47 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-29 — 🗺️ Muno "Trip to paris" empty-"Ready." diagnosis → planner v56 + chatui reconcile-unwrap, both DEPLOYED
+
+**What landed.** Two fixes, two PRs, both shipped + prod-verified:
+- **noetl/travel#83** (`b7c4289`) — planner **v56** (cid `660049140881032051`,
+  registered + active on prod; rollback v55 `659471698130895729`).
+- **noetl/travel#84** (`e9a1805`) — chatui reconcile-unwrap; Cloudflare Pages
+  bundle **`index-Bd31xyoX.js`** live on travel.mestumre.dev + travel-bgo.pages.dev
+  (was `index-DAu5znRh.js`, #82).
+
+**Diagnosis.** Prod exec `330004004241154048` ("Trip to paris", lowercase)
+COMPLETED and the backend delivered a valid `date_range_picker` +
+"Pick the travel dates." (gateway 200) — but the user saw a blank "Ready." with
+no place_list. **The lowercase-"paris" case-sensitivity theory was disproven** —
+`_city_hint` lowercases; region resolved to Paris fine. Two independent causes:
+1. **Planner** — the `show_places` gate was `region_ready and "places_seen" not
+   in next_state`. The thread already had `places_seen` from a prior turn, so a
+   **repeated/changed** destination never re-showed places — it fell through to
+   collect_missing → date picker. (Also latent on destination *change*: London on
+   a Paris thread would be denied a London place_list.)
+2. **SPA** — on the #82 getExecution reconcile path, the payload is nested under
+   a double `result.context.result.context.data` wrap; `contextHasPayload`/
+   `getEventContext` only descended one level → final_result skipped →
+   `extractBotMessage` returned the literal "Ready." with no widget.
+
+**Planner fix.** When a free-text `user_message` (re)states a region, clear
+`places_seen`/`total_results_seen` (`region_restated`) and fire show_places
+again. Scoped to `user_message` so a `user_widget_submit` place-pick advances
+the flow instead of re-searching. In-flow dates/party follow-ups untouched.
+
+**SPA fix.** `resolvePayloadBag` — bounded recursive descent through the
+`{context}`/`{result.context}`/`{data}` wrappers to the object that carries the
+payload; `getEventContext` + `extractPayloadContext` route through it. SSE
+pre-unwrapped payloads still resolve at the top level.
+
+**Validation.** Planner: routing unit test (real embedded code, 5 scenarios)
+green; prod (real Google auth) — fresh→place_list, **repeat→place_list**,
+**Paris→London→London place_list**, dates follow-up→date_range_picker. SPA: 31
+tests pass + a check against the **real** buggy exec `330004004241154048` proves
+the fixed helpers now yield `date_range_picker` + "Pick the travel dates." (not
+"Ready."). Closes #159, #160; relates #155. Backend (#156 flag) untouched.
+
 ## 2026-06-29 — 🖥️ chatui SPA stuck "planning…" spinner fix DEPLOYED on prod
 
 **What landed.** noetl/travel#82 (squash `340ca5a3`) — bound the SSE
