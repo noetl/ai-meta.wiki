@@ -14,6 +14,56 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-30 — RFC: object-store-backed sharded `state_builder` (durable fix for the unbounded in-memory WAL index)
+
+**Headline.** Design-only architecture RFC for the durable fix to the
+recurring system-pool OOM/wedge (#163/#161). No code, no prod change,
+read-only.
+
+**What surfaced it.** The off-server `state_builder`'s in-memory WAL
+chain-index (`repos/worker/src/state_builder.rs` `WalEventIndex`) is
+**O(all event history)**: measured **654 executions / 17,803 events /
+~1.28 GiB resident at idle**, ~73 KiB/event because `IndexedEvent::raw`
+clones the **full event envelope** verbatim (the chain links are a few
+dozen bytes; the clone is ~99% of the footprint). Eviction is
+terminal-only (`playbook_completed/failed/cancelled`) — necessary but
+not sufficient: nothing bounds concurrent-live / stuck / abandoned
+executions, per-event bytes, or the ephemeral `DeliverPolicy::All`
+consumer's **full 24h WAL replay on every boot** (#119 path). The
+768Mi→2Gi bump in #163 moves the OOM date; it doesn't change the slope.
+
+**The RFC.** Object store = source of truth for state/event-index shards
+(Arrow **Feather**, extending the #104 tier from result bytes to state
+shards); workers = **bounded LRU/TTL/byte-ceiling cache** + projection
+compute, cold-load on miss → memory becomes **O(active working set)**.
+Reconciles the two hashes already in the codebase — #104 FNV-1a
+`shard_key(tenant‖project‖execution_id)` for the object-store folder
+(co-locate state with result bytes), #116 XxHash64 `shard_for(execution_id)`
+for cache ownership (the drive owner = the cache owner). Slim chain
+(drop the full-envelope clone) + lazy `result_ref` URN; stateful vs
+stateless worker split; failover = cold-load from the tier (state stops
+being a single resident copy that dies with the pod). Preserves
+sole-writer (#103), causal order (#117), `expected_head` staleness guard
+(#156), never-scan `noetl.event` (#115). Reuses `arrow_codec`,
+`decide_tier`, `object_put/get`, `shard_key`, `sharding.rs` — only a new
+`StateCoordinates` URN + a `noetl_state_materializer` consumer are
+net-new, both siblings of tested components.
+
+**Recommended Phase 1.** LRU + TTL + byte-ceiling on the existing
+`WalEventIndex` + **slim chain** + cold-rebuild-on-miss from the bounded
+per-execution WAL replay — worker-only, flag-gated (defaults = today's
+unbounded behavior). Caps memory immediately and produces the
+hit-rate/miss-cost evidence that de-risks the object-store path before
+any object-store latency hits the #130/#156 hot path.
+
+**Artefacts.** Issue [#166](https://github.com/noetl/ai-meta/issues/166)
+(`ai-task`, `repo:worker`, on roadmap board 3 → In progress). Doc PR
+[noetl/docs#188](https://github.com/noetl/docs/pull/188) —
+`docs/architecture/sharded_state_builder.md` (review-only, branch
+`rfc/sharded-state-builder`). Refs #163 #161 #104 #115 #116 #130 #156.
+
+---
+
 ## 2026-06-30 — Muno full guided walk completes — planner v62 slot-trim (summary/Confirm un-wedged) + map verified
 
 **Headline.** Resumed #165. v61 was already live (cid `660485920969196420`)
