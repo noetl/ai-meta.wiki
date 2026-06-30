@@ -14,6 +14,48 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-29 — 🏨 #162 Muno HOTELS bookable end-to-end on prod — planner v58 + HotelBeds MCP v4 (book_hotel) + hotel_confirmation widget
+
+**Headline.** Hotels were search-only (pick → `skip_tool_dispatch → summary`); now a
+**Book** CTA on a hotel card carries the search-time `rate_key` to
+`mcp/hotelbeds.book_hotel` (APITUDE **checkRate→bookings**) and a new **`hotel_confirmation`**
+widget renders the real booking reference — the HotelBeds analogue of the proven Duffel
+`create_order` flight pattern.
+
+**SAFETY — TEST/SANDBOX only.** Live registered MCP v4 uses
+`hotelbeds_api_base: https://api.test.hotelbeds.com`, `hotelbeds_env: test`, secret
+`hotelbeds-hotels-test`. Hard `_is_sandbox()` gate returns `not_sandbox` and books nothing on
+any non-test host; no booking overrides the base. No real-money path exists.
+
+**Registered (prod catalog, latest-wins).**
+- HotelBeds MCP `automation/agents/mcp/hotelbeds` → **catalog v4, cid `660409660586853242`**
+  (book_hotel + `rateKey` surfacing). Backward-compatible — live v57 only calls `search_hotels`.
+- Planner `muno/playbooks/itinerary-planner` → **catalog v58, cid `660417115383399292`**
+  (metadata 1.7: book branch + dispatch + normalize + `hotel_confirmation` render + Book CTA).
+
+**Verified end-to-end on prod (`muno/hotelbook-*`).** Real TEST booking references (HotelBeds
+APITUDE sandbox, all `status: CONFIRMED`, `env=test`): `197-14375473` (direct MCP),
+`197-14375474` (v58 candidate planner flow), **`197-14375476` (live planner path)** — each
+De la Jatte, Paris, 2026-07-30→08-03, ~317 EUR, `hotel_confirmation` rendered (bot: *"Your
+HotelBeds test booking is confirmed."*). Regression: plain hotel search renders `hotel_list`
+on both v57+MCP-v4 and v58; "Trip to Paris" renders `place_list`; **login** healthy
+(`auth0_validate_session` v87 → `start → send_invalid_callback` invalid-token branch,
+COMPLETED — distinct from the #161/#156 outage signature). **Core pods 0 restarts.** Note:
+HotelBeds sandbox simulates price/allotment volatility, so individual book attempts can return
+`PRODUCT_ERROR` (price-tolerance / insufficient allotment) → the planner correctly redirects to
+an `error_card` retry-search; booking succeeds on stable rates.
+
+**Rollback (1-step).** Re-register planner **v57 cid `660221263901623160`** (metadata 1.6) →
+latest-wins; MCP v3 cid `657200967409992536` (backward-compatible, not required for planner
+rollback); SPA prior bundle `index-vhmE9bnn.js` still served.
+
+**Pointers.** PRs [ops#228](https://github.com/noetl/ops/pull/228) (MCP) +
+[travel#87](https://github.com/noetl/travel/pull/87) (planner + widget) merged; FE bundle
+`index-Buo8vFKk.js` already live (Cloudflare). Catalog registration was the final step (no
+image release). Refs [#155](https://github.com/noetl/ai-meta/issues/155).
+
+---
+
 ## 2026-06-29 — ⚡ Muno planner latency: inline google-places + duffel dispatch (planner v57, −44% places) + #156 flag reverted OFF
 
 **What landed.**
