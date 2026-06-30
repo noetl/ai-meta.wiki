@@ -14,6 +14,52 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-30 — #166 Phase 1 SHIPPED: bounded off-server WAL index (system-pool OOM cured on prod)
+
+**Headline.** Implemented + prod-deployed the RFC's Phase 1 — bound the
+existing `WalEventIndex` (worker [#144](https://github.com/noetl/worker/pull/144),
+**v5.49.0**). System-pool idle RSS **1265 Mi → 67 Mi** (~95%), holding,
+0 OOMKills. The recurring #163/#161 OOM root cause is now bounded at the
+source, not just mitigated by the 2Gi limit.
+
+**What landed.** Worker-only, every knob flag-gated to today's unbounded
+behavior so the deploy was behavior-neutral until flipped:
+- **Slim chain** (`NOETL_STATE_INDEX_SLIM`) — lossless projection of the
+  stored envelope to the fields the orchestrate-core `Event` deserializer
+  reads (serde drops the rest on decode → output-equivalent `from_events`).
+- **Bounded cache** (`_MAX_BYTES`/`_TTL_SECS`/`_MAX_EXECUTIONS`) — TTL evicts
+  idle/abandoned non-terminal chains (the class terminal eviction misses —
+  the 654); byte ceiling holds the resident set, LRU-first; sweep runs on
+  idle + busy streams (`_SWEEP_SECS`). Memory → `O(active working set)`.
+- **Cold-rebuild on miss** (`_REHYDRATE_ON_MISS`) — targeted retained-WAL
+  re-replay, makes eviction wedge-safe with #156 tail-attach off.
+- Metrics: `index_bytes`/`index_events` gauges, `evictions_total{reason}`,
+  `rehydrate_total{outcome}`.
+
+**Finding.** Worker-only slim only losslessly drops the non-`Event` envelope
+fields — `result`/`context`/`meta` bodies are load-bearing for the drive
+decision (`from_events` stores `event.result` into step state for
+`next.arcs`/`when`), so the full byte-collapse needs an orchestrate-core
+lazy-`result_ref` refetch (the later object-store phases). **The TTL
+eviction is the cure**; slim is a modest lossless extra.
+
+**Validation.** Kind: container boots with all flags (0 restarts), TTL sweep
+reclaimed all idle execs on a quiet stream (272 events / 221 KiB → 0). 33
+unit tests + scaled integration proof (unbounded 47 MB vs ceiling-bound 9.4
+MB). **Prod:** rolled both pools to 5.49.0 flags-off (behavior-neutral, 0
+restarts) → flipped system-pool flags (`SLIM`, `TTL_SECS=900`,
+`MAX_BYTES=256Mi` ledger, `REHYDRATE_ON_MISS`, `SWEEP_SECS=30`) → idle RSS
+1265Mi→67Mi holding, TTL swept 579 idle execs (resident = 8 active), drives
+served (627→665, no fallback), `/livez` 200, login (auth0_validate_session)
+COMPLETED, "Trip to Paris" turn `330390737327759360` COMPLETED (38s).
+
+**Pointers.** worker `4e163b9` (v5.49.0), ai-meta `6b772e6`; ops
+[#231](https://github.com/noetl/ops/pull/231) (durable system-pool env).
+Instant rollback = flags off; deeper = image v5.48.1. 2Gi limit kept as
+headroom (#163). #166 stays open for Phases 2-5 (object-store cold-load).
+
+---
+
 ## 2026-06-30 — RFC: object-store-backed sharded `state_builder` (durable fix for the unbounded in-memory WAL index)
 
 **Headline.** Design-only architecture RFC for the durable fix to the
