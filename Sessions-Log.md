@@ -14,6 +14,18 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-30 — #166 Phase 2 SHIPPED (shadow): object-store state-shard writer live on prod
+
+Built **Phase 2** of the [sharded state_builder RFC](https://github.com/noetl/docs/blob/main/docs/architecture/sharded_state_builder.md) (after Phase 1's bounded index, v5.49.0): `noetl_state_materializer`, the **shadow** per-execution state-shard writer. A third read-model projector off the `noetl_events` WAL (durable consumer `noetl_state_materializer`, **self-ensured** → worker-only, no server release) that projects each execution's **slim event-chain** (`event_id`, `prev_event_id`, `event_type`, `node_name`, `status`, the #104 `result_ref` URN, a bounded `extracted` block) into an Arrow **Feather** shard at the new `StateCoordinates` §7 key (`…/execution=<eid>/state/<open|sealed>.feather`, co-located with that execution's result bytes via the #104 `shard_key`). Append-while-live, **seal-on-terminal**. SHADOW: off the drive path, nothing reads it yet (Phase 3). **READ-ONLY w.r.t. `noetl.*`** (object PUT only — #103 sole-writer preserved). Reuses `arrow_codec` / `shard_key` / `CellPlacement` / `object_put`; only the URN + consumer are net-new. Flag-gated `NOETL_STATE_SHARD_WRITE`, default off.
+
+**Landed:** noetl/worker [#145](https://github.com/noetl/worker/pull/145) (writer) + [#148](https://github.com/noetl/worker/pull/148) (open-shard write-amplification fix) → **v5.50.0 → v5.50.1**; ai-meta `f7e599a`; worker-wiki deployment-spec (`4045df0`). 15 unit tests, clippy clean.
+
+**Kind validation:** flag-on multi-hop execs → correct Feather shards (slim-chain rows + `prev_event_id` chain + `result_ref` URNs), sealed on terminal (open=7 rows / sealed=8 incl. terminal), drive output-equivalent flag-on vs off, metrics fire; flag-off = byte-identical (writer not spawned).
+
+**Prod shadow (system-pool only):** neutral roll to v5.50.0 flag-off (byte-identical) → flipped `NOETL_STATE_SHARD_WRITE` on. Shards landing in GCS (`gs://noetl-demo-19700101-results/.../cell=usc1-a/.../state/`); a live **Paris turn** sealed-shard captured the full 63-event chain (~99 B/event vs ~73 KB/event full-envelope). **Finding fixed:** the writer rewrote each live exec's `open.feather` every drain cycle → GCS HTTP **429** (single-object mutation ~1/s) → fixed by throttling open rewrites to ≤1 / `NOETL_STATE_SHARD_OPEN_MIN_INTERVAL_SECS` (30s) / exec (sealed never throttled). After v5.50.1: **write_errors=0**, open_shards 0 (bounded), 0 restarts, mem 1199Mi (<2Gi — no regression), login + Paris turns COMPLETE, drive unaffected. Rollback = flag off → image v5.49.0. **Phases 3–5 remain** (cold-load on miss / exec-affinity cache / P2P + GC).
+
+---
+
 ## 2026-06-30 — #166 Phase 1 SHIPPED: bounded off-server WAL index (system-pool OOM cured on prod)
 
 **Headline.** Implemented + prod-deployed the RFC's Phase 1 — bound the
