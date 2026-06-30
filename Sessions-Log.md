@@ -14,6 +14,70 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-30 — 🧾 #165 Muno itinerary SUMMARY made real — planner v60 (was hardcoded $960)
+
+**Headline.** Item 3 of the Muno end-to-end booking work. The
+terminal `itinerary_summary` / `calendar_view` step emitted
+**synthetic** data — `total_cost` hardcoded ~$960, calendar
+events hardcoded (`"Depart SFO"` 08:00) — ignoring the user's
+actual booked flight (PNR/price/times) and hotel
+(name/total/dates/ref). Now that flights (`create_order` → PNR)
+and hotels (`book_hotel` → CONFIRMED ref) book end-to-end, the
+summary is assembled from the real `slot_state`.
+
+**Change** ([travel#89](https://github.com/noetl/travel/pull/89),
+planner **v60** cid `660463949309019009`). New
+`render_widget_chat` helpers (all reading the `slot_state` the
+normalize step already populates):
+
+- `_picked_flight_card()` / `_picked_hotel_card()` embed the real
+  picked offer + hotel cards as `picked_flight` / `picked_hotel`.
+  The `itinerary_summary` schema already carried both `$ref` slots
+  and the live bundle `index-Buo8vFKk.js`
+  (`ItinerarySummary.tsx`) already renders them — **no FE change**.
+- `_summary_components()` / `_summary_financials()` compute real
+  per-currency subtotals — flight USD + hotel EUR are **never
+  summed into one misleading figure**; `total_cost` carries the
+  flight-currency subtotal and the full breakdown + PNR + booking
+  ref ride the `notes` string.
+- `_calendar_events()` reworked — flight depart/arrive use the
+  offer's **real IATA + times**, hotel check-in/out use the
+  booking's **real dates** (RFC3339-normalised so the closed
+  `calendar_event` schema validates).
+- Partial itineraries (flight only / hotel only / neither)
+  summarise gracefully without fabricating missing pieces. The
+  render step gains `import re` + `import copy`.
+
+**Validation.** `scripts/summary_planner_harness.py` (ai-meta)
+faithfully execs the **real** `render_widget_chat` embedded Python
+across 4 scenarios, each schema-validated against the closed
+contracts; `scripts/hotelbook_planner_harness.py` no regression.
+
+**Prod verification (temp-path candidate, identical code).**
+`muno/playbooks/itinerary-planner-summaryv60-validate`, thread
+`muno-summaryv60-231536`: booked flight **PNR NGWAGB** ($335.26
+USD) + hotel **ref 197-14375485** (Hotel De La Villa Biron,
+€497.00 / 4 nights, CONFIRMED) → terminal `itinerary_summary`
+showed real `total_cost` 335.26 USD, both cards, notes with PNR +
+ref + per-currency subtotals; `calendar_view` with real flight
+times (22:27 / 19:56) + real check-in/out. Real-path v60
+(`muno/playbooks/itinerary-planner`): flight search + book
+(**BH5Q27**) output-equivalent, `activity_list` renders real
+items, `place_list` (Paris) renders; **login** probe
+(`auth0_validate_session`, bogus token) COMPLETED. server/worker
+0 restarts (system-pool one **OOMKilled** restart, unrelated to
+this planner-only change — recovered).
+
+**Rollback.** Re-register planner **v59** cid
+`660442656010404734`.
+
+[#165](https://github.com/noetl/ai-meta/issues/165) open until
+travel#89 merges + pointer bump; refs
+[#155](https://github.com/noetl/ai-meta/issues/155),
+[#162](https://github.com/noetl/ai-meta/issues/162).
+
+---
+
 ## 2026-06-29 — 🎟️ #164 Muno ACTIVITIES render fixed on prod — planner v59 (was blank)
 
 **Headline.** Item 2 of the Muno end-to-end booking work. The
