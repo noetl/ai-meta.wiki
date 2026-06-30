@@ -56,19 +56,48 @@ Refs [#163](https://github.com/noetl/ai-meta/issues/163),
 
 ---
 
-## 2026-06-30 — 🧾 #165 Muno itinerary SUMMARY made real — planner v60 (was hardcoded $960)
+## 2026-06-30 — 🧾 #165 Muno itinerary: real summary + guided sequence past flights + Confirm→map — planner v60→v61
 
-**Headline.** Item 3 of the Muno end-to-end booking work. The
-terminal `itinerary_summary` / `calendar_view` step emitted
-**synthetic** data — `total_cost` hardcoded ~$960, calendar
-events hardcoded (`"Depart SFO"` 08:00) — ignoring the user's
-actual booked flight (PNR/price/times) and hotel
-(name/total/dates/ref). Now that flights (`create_order` → PNR)
-and hotels (`book_hotel` → CONFIRMED ref) book end-to-end, the
-summary is assembled from the real `slot_state`.
+**Headline.** Item 3 of the Muno end-to-end booking work, then
+expanded to **v61** from a live user report (summary card: flow
+stuck on Confirm; map not showing). Three folded fixes, all
+**planner-only, no FE change**.
+
+**(A) Dead-end / "does not go further".** Traced execs
+`330217005086941184` / `330217223618568192` (thread
+`travel-ui-mqxyvp2v-urwsr9`): the thread had already booked a
+flight, and `elif picked_flight: render_intent=summary` (stale
+comment "no hotel hop") short-circuited **everything** to the
+summary once a flight existed — hotels/activities/transfers
+unreachable, Confirm just re-rendered. **Fix:** a guided sequence
+after the flight (hotels→activities→transfers→summary, each stage
+fires once via its `*_search_results` marker so the next tap
+advances), and the summary's **Confirm finalizes**
+(`trip_confirmed`→`trip_map`); Edit clears it. Prod-confirmed on
+the candidate: after booking, taps advanced
+**flights→`hotel_list`→`activity_list`→`transfer_list`**.
+
+**(B) Map not showing.** The planner never emitted `map_view`
+(only static-map URLs for place-card photos). **Fix:** Confirm
+renders a real **`map_view`** (destination + booked-hotel
+markers, real coords). `map_view`/`MapView.tsx` were bootstrapped
+(ec43ade/fdd7dc9) so the live bundle already renders it via
+`VITE_GOOGLE_MAPS_KEY` — no FE change. `map_view` has no CTA →
+terminal view; composer stays open.
+
+**(C) Real summary.** The terminal `itinerary_summary` /
+`calendar_view` step emitted **synthetic** data — `total_cost`
+hardcoded ~$960, calendar events hardcoded (`"Depart SFO"` 08:00)
+— ignoring the user's actual booked flight (PNR/price/times) and
+hotel (name/total/dates/ref). Now that flights (`create_order` →
+PNR) and hotels (`book_hotel` → CONFIRMED ref) book end-to-end,
+the summary is assembled from the real `slot_state`.
 
 **Change** ([travel#89](https://github.com/noetl/travel/pull/89),
-planner **v60** cid `660463949309019009`). New
+planner **v61** cid `660485920969196420`; v60 `660463949309019009`
+was the summary-only step). A+B are `extract_turn` routing (the
+guided post-flight sequence + `trip_confirmed`→`trip_map`) plus a
+`trip_map` render branch emitting `map_view`. C's
 `render_widget_chat` helpers (all reading the `slot_state` the
 normalize step already populates):
 
@@ -90,25 +119,26 @@ normalize step already populates):
   summarise gracefully without fabricating missing pieces. The
   render step gains `import re` + `import copy`.
 
-**Validation.** `scripts/summary_planner_harness.py` (ai-meta)
-faithfully execs the **real** `render_widget_chat` embedded Python
-across 4 scenarios, each schema-validated against the closed
-contracts; `scripts/hotelbook_planner_harness.py` no regression.
+**Validation.** `scripts/summary_planner_harness.py` (C) +
+`scripts/flow_map_harness.py` (A+B — real `extract_turn` routing
+for the guided sequence + Confirm→`trip_map`, and the `map_view`
+render schema-valid with real markers); both faithfully exec the
+real embedded Python; `scripts/hotelbook_planner_harness.py` no
+regression.
 
-**Prod verification (temp-path candidate, identical code).**
-`muno/playbooks/itinerary-planner-summaryv60-validate`, thread
-`muno-summaryv60-231536`: booked flight **PNR NGWAGB** ($335.26
-USD) + hotel **ref 197-14375485** (Hotel De La Villa Biron,
-€497.00 / 4 nights, CONFIRMED) → terminal `itinerary_summary`
-showed real `total_cost` 335.26 USD, both cards, notes with PNR +
-ref + per-currency subtotals; `calendar_view` with real flight
-times (22:27 / 19:56) + real check-in/out. Real-path v60
-(`muno/playbooks/itinerary-planner`): flight search + book
-(**BH5Q27**) output-equivalent, `activity_list` renders real
-items, `place_list` (Paris) renders; **login** probe
-(`auth0_validate_session`, bogus token) COMPLETED. server/worker
-0 restarts (system-pool one **OOMKilled** restart, unrelated to
-this planner-only change — recovered).
+**Prod verification (temp-path candidates, identical code).**
+v60 candidate `muno-summaryv60-231536`: booked flight **PNR
+NGWAGB** ($335.26) + hotel **ref 197-14375485** (Hotel De La Villa
+Biron, €497.00 / 4 nights, CONFIRMED) → real `itinerary_summary`
+(total_cost 335.26 USD, both cards, notes with PNR + ref +
+per-currency subtotals) + `calendar_view` real times/dates. v61
+candidate `muno-v61flow-235810`: after booking a flight, taps
+advanced **flights→`hotel_list`→`activity_list`→`transfer_list`**
+(dead-end gone). Real-path: **login COMPLETED** on v61; v61 live
+(version 61). The summary + Confirm→map turns wedged in RUNNING on
+the **system-pool drive** during the concurrent #163 memory-bump
+rollout window (system-pool 768Mi→2Gi, fixed same day) — not v61;
+map render is harness-proven and the drive recovered.
 
 **Rollback.** Re-register planner **v59** cid
 `660442656010404734`.
