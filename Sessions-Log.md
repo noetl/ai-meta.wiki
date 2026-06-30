@@ -14,6 +14,76 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-29 — 🎟️ #164 Muno ACTIVITIES render fixed on prod — planner v59 (was blank)
+
+**Headline.** Item 2 of the Muno end-to-end booking work. The
+**activities** turn rendered **blank** on prod — `final_result`
+emitted `emitted_widget_types: []` / `render: null` — though the
+HotelBeds activities provider returned 10 real activities (HTTP
+200).
+
+**Root cause (measured on prod).** `render_widget_chat`'s result
+crossed the ~100 KB result-tier offload threshold and was
+offloaded to a `noetl://` ref that **404s on prod** (post
+result_store dual-write retirement, [#154](https://github.com/noetl/ai-meta/issues/154))
+→ the SPA received nothing. Driving an activities turn on a
+**fresh thread (zero accumulated state)** already produced a
+**75 KB** `render_widget_chat` result: the 10 activity cards are
+duplicated **~6×** across the render result — `widgets`,
+`first_widget`, `final_slot_state.activity_offers`,
+`post_docs[0].doc` (slot_state), and two `post_events`
+(`agent_tool_response` + `agent_widget_emit`). Each card was
+~1.2 KB, dominated by a raw `[:600]` **HTML** description. Once a
+real session accumulates hotel/flight offers in `slot_state`
+(carried 2× via `final_slot_state` + `post_docs`), the total
+crossed 100 KB → offload → blank.
+
+**Fix.** [travel#88](https://github.com/noetl/travel/pull/88)
+(review-only) — `_activity_card` (in the `normalize_tool_response`
+step, the single place activity cards are built) now strips HTML
+tags + collapses whitespace into a short plain-text teaser
+(`_plain_text`, 160 chars, was raw `[:600]` HTML), caps modalities
+5→2 and drops the unused `code` field, and bounds
+name/type/country. Card drops **~1.2 KB → ~0.57 KB**, shrinking
+all ~6 copies linearly (mirrors the proven google-places /
+[#152](https://github.com/noetl/ai-meta/issues/152) trim). **No
+widget-schema / FE change** — the trimmed `activity_list` is the
+same shape and the CLOSED `activity_list.schema.json` still
+validates, so no SPA/bundle deploy was needed.
+
+**Validation (prod temp-path candidate, then live v59).**
+
+| step | v58 | v59 |
+| --- | --- | --- |
+| `render_widget_chat` | 75.3 KB | **39.5 KB** (−48%) |
+| `normalize_tool_response` | 25.9 KB | 13.9 KB |
+| `final_result` | 25.0 KB | 13.0 KB |
+
+Activities turn emits a real **`activity_list` with 10 real
+activities** (no synthetic fallback, no `noetl://` offload, schema
+PASS). On the live v59 path: places `place_list`, hotels
+`hotel_list` (10), flights `flight_list` (10) all render with data
+under budget; **login** `POST /api/auth/validate` → `{valid:false}`
+200 in **3.1 s** (well under the 15 s gateway timeout); **0 pod
+restarts**.
+
+**Deploy / rollback.** Registered live as planner **v59** (catalog
+cid `660442656010404734`) via `POST /api/catalog/register`
+(latest-wins; v58 left intact). 1-step rollback = re-register
+**v58** (cid `660417115383399292`).
+
+**Pointers.** Code [travel#88](https://github.com/noetl/travel/pull/88)
+(branch `kadyapam/planner-v59-activities-trim`); issue
+[#164](https://github.com/noetl/ai-meta/issues/164) (open until
+travel#88 merges + ai-meta travel pointer bump); refs
+[#155](https://github.com/noetl/ai-meta/issues/155). Kind can't
+auth the providers (no GSM/Workload Identity), so validation used
+the prod temp-path candidate `muno/playbooks/itinerary-planner-actvalidate`
+then the live path. OQ5 / result_store / IAM / secrets / #156 flag
+(OFF) untouched.
+
+---
+
 ## 2026-06-29 — 🏨 #162 Muno HOTELS bookable end-to-end on prod — planner v58 + HotelBeds MCP v4 (book_hotel) + hotel_confirmation widget
 
 **Headline.** Hotels were search-only (pick → `skip_tool_dispatch → summary`); now a
