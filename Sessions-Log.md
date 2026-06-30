@@ -14,6 +14,64 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-30 — Muno full guided walk completes — planner v62 slot-trim (summary/Confirm un-wedged) + map verified
+
+**Headline.** Resumed #165. v61 was already live (cid `660485920969196420`)
+and its guided sequence + map were shipped, but a fresh **tap-driven** full
+walk (never typing "flights"/"hotels") surfaced a real gap: the
+**summary and Confirm turns permanently wedged** on a full walk
+(flight + hotel + activities + transfers all searched) — the off-server
+drive never advanced past `extract_turn` (RUNNING 35+ min). The
+travellers→flights pivot itself worked tap-driven (`PIVOT_…: true`).
+
+**Root cause.** v61's guided sequence walks every provider, and
+`normalize_tool_response` persisted each provider's full result cards in
+slot_state. `activity_offers` (~6KB) + `transfer_offers` are **written but
+never read** by anything downstream (the activity/transfer list widgets
+render from the same turn's `tool_summary`; summary + rate_key read
+neither). Carried turn-over-turn they bloated a full-walk slot to ~21KB+,
+and the per-hop off-server reconcile (#156 tail-attach flag OFF, #130/#163
+family) then wedged the render-only summary/Confirm turns. A flight+hotel
+thread that never walked activities/transfers stayed under the threshold —
+why the prior session's summary verification passed and this didn't (the
+#163 OOM attribution was incomplete; the wedge reproduced with OOM fixed).
+
+**Fix (planner v62).** Drop the two unread `*_offers` writes; keep the
+lightweight `*_search_results` routing markers. Measured on prod: persisted
+slot **21KB → 15.5KB** (`activity_offers`/`transfer_offers` gone) — back to
+the proven-working flight+hotel weight. Planner-only, **no widget-shape /
+FE change** (the map "not showing" was the wedged Confirm turn never
+reaching render, not a schema/key issue; map_view already renders on the
+live bundle `index-Buo8vFKk.js`).
+
+**Prod verification.** Registered a temp-path candidate (cid
+`660644910474724229`), then promoted **v62 live** (cid `660672070371509126`,
+version 62; rollback v61 `660485920969196420`). Full tap-driven walk
+(thread `muno-v62clean-a`) all 10 turns COMPLETED:
+`place_list → date_range_picker → party_picker → flight_list` (pivot, **no
+free text**) `→ order_confirmation → hotel_list → activity_list →
+transfer_list → itinerary_summary + calendar_view → map_view`. map_view
+real data: `center {48.8566, 2.3522}` (Paris), marker `[Paris]`, `zoom 12`.
+**Login** healthy post-promotion: gateway `POST /api/auth/validate` (bogus
+muno- token) → `200 {valid:false}`. Harnesses (flow_map / summary /
+hotelbook) pass.
+
+**Caveat (out of scope).** The off-server drive is slow on heavy threads
+(~minutes/turn under load) — the #156/#130 latency floor (tail-attach flag
+stays OFF). v62 fixes the *wedge*, not the latency; the flow completes but
+slowly. A system-pool `rollout restart` (#161/#163 recovery) would clear
+the in-memory index bloat and speed it up — a separate infra action (a
+prod restart was correctly auto-denied this session as out-of-scope).
+
+**Artefacts.** [travel#89](https://github.com/noetl/travel/pull/89) (v62
+commit `4f8278e` appended; review-only). [#165](https://github.com/noetl/ai-meta/issues/165)
+stays open until merge + ai-meta pointer bump. Refs
+[#155](https://github.com/noetl/ai-meta/issues/155),
+[#156](https://github.com/noetl/ai-meta/issues/156),
+[#163](https://github.com/noetl/ai-meta/issues/163).
+
+---
+
 ## 2026-06-30 — 🚑 #163 system-pool OOMKill crashloop fixed — memory 768Mi→2Gi
 
 **Headline.** PROD reliability fix. `noetl-worker-system-pool` was
