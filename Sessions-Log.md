@@ -14,6 +14,48 @@ pick up where the last one ended.
 
 ---
 
+## 2026-06-30 — 🚑 #163 system-pool OOMKill crashloop fixed — memory 768Mi→2Gi
+
+**Headline.** PROD reliability fix. `noetl-worker-system-pool` was
+**OOMKill-crashlooping** (5 restarts in ~3h46m, exitCode 137 /
+`OOMKilled`), wedging the off-server drive (`commands=0`) and stopping
+Muno planner turns + login from completing ("does not go further").
+Same login-outage surface as #161/#156, **different trigger: memory**.
+
+**Confirmed cause.** This single pod carries the off-server orchestrate
+**drive** + the sole-writer CQRS **materializer**; its `state_builder`
+WAL chain-index grows with prod event volume (live: **479 indexed
+executions / 12878 events**) and sat at **~748Mi steady against the
+768Mi limit (97%)**. A burst tipped it over. The step-worker pool
+(`noetl-worker-rust`), no drive/materializer, sits at **9Mi** on the
+same limit.
+
+**Fix.** Resource-limit-only edit to
+`worker-system-pool-deployment-prod.yaml`: `limits.memory` **768Mi→2Gi**
+(~1.3Gi headroom over steady + the 320Mi `/dev/shm` Arrow IPC tmpfs
+charged to the cgroup), `requests.memory` **128Mi→1Gi** (was far below
+actual usage → top eviction candidate). Applied **live** via `kubectl
+set resources` (resources-only — preserves the drifted-from-git
+`worker:5.48.1` self-heal image + `NOETL_OFFSERVER_ATTACH_TAIL=false`),
+then committed so prod and git agree. PR
+[noetl/ops#230](https://github.com/noetl/ops/pull/230) (review-only).
+
+**Verification (prod, post-fix).** New pod `Running`, **0 restarts**,
+**~751Mi / 2Gi (≈37%)** steady; `/livez` 200; `state_builder_healthy 1`;
+drive producing commands (`chain_hops_count` increments). **Login**
+COMPLETE (creds-free `auth0_validate_session` → COMPLETED, 200
+`{"valid":false}`); **Paris turn** COMPLETE
+(`muno/playbooks/itinerary-planner` "Trip to Paris" → exec
+`330238106479370240`, 63 events, ~10s). Self-heal (v5.48.1) + `/livez`
+backstop intact.
+
+**Scope.** Resource limit only — no IAM/secrets/result_store/OQ5/shadow/
+#156-flag/image/app-config change; append-only event log untouched.
+Refs [#163](https://github.com/noetl/ai-meta/issues/163),
+[#155](https://github.com/noetl/ai-meta/issues/155).
+
+---
+
 ## 2026-06-30 — 🧾 #165 Muno itinerary SUMMARY made real — planner v60 (was hardcoded $960)
 
 **Headline.** Item 3 of the Muno end-to-end booking work. The
