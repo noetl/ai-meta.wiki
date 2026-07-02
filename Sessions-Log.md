@@ -6,6 +6,22 @@ commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
+## 2026-07-02 — Muno map_view RESOLVED: operator enabled Maps JavaScript API (project `noetl-demo-19700101`) → probe now constructs the map cleanly, no `ApiTargetBlockedMapError` (#172 CLOSED)
+
+After the diagnosis below, the operator enabled the Maps APIs (incl. Maps
+JavaScript API + Weather) at the **project level** in Google Cloud
+(project `noetl-demo-19700101`). Re-ran the exact probe from the real
+`travel.mestumre.dev` origin with the live bundle key: **`MAP_CONSTRUCTED_OK`,
+no `gm_authFailure`, no `ApiTargetBlockedMapError`, 0 console errors** (was
+1), and static-map photos still `STATIC_OK 400x260` (no regression).
+**Project-level enablement was sufficient** — the key has no `API
+restrictions` allow-list excluding the JS API, so no Credentials →
+Restrict-key change was needed (`ApiTargetBlockedMapError` can come from
+*either* project-non-enablement *or* a key allow-list; here it was the
+former). User action: hard-refresh `travel.mestumre.dev` → the itinerary
+`map_view` renders a live interactive map. **[#172](https://github.com/noetl/ai-meta/issues/172)
+CLOSED** (no code change; board → Done).
+
 ## 2026-07-02 — Diagnosed Muno map_view failure: `ApiTargetBlockedMapError` — operator-owned Google Cloud key config, not a SPA code bug (#172 opened)
 
 A real user tap-through on https://travel.mestumre.dev (bundle
