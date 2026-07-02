@@ -6,6 +6,33 @@ commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
+## 2026-07-02 — Muno map_view graceful static-map fallback MERGED + DEPLOYED to prod (travel#92 → bundle `index-DrqpPLc8.js`); #172 CLOSED
+
+Merged [travel#92](https://github.com/noetl/travel/pull/92) (squash `b18fcf1`)
+and shipped it via the repo's Cloudflare Pages GitHub Action (run
+`28609768621`, **success**). `MapView.tsx` now hooks `window.gm_authFailure`
++ `<APIProvider onError>` and, on either, swaps the interactive Google Map
+for a **Static Maps `<img>`** (same key via `withMapsKey`) + caption
+*"Interactive map unavailable — showing static view."* (coordinate
+placeholder if the image also fails). Google's raw *"didn't load correctly"*
+banner is never surfaced to the user regardless of key/propagation state.
+FE-only; backend/auth untouched.
+
+**Prod verification (clean browser, new bundle `index-DrqpPLc8.js`):**
+(a) app loads self-consistent — index.html references only `index-DrqpPLc8.js`,
+asset HTTP 200, **0 console errors** on load; (b) the new bundle carries the
+fallback (`gm_authFailure` hook + "Interactive map unavailable" + "showing
+static view" strings all present); (c) interactive path currently
+authenticates clean on the live key (`MAP_CONSTRUCTED_OK`, `suffix=none`,
+no `gm_authFailure`) → logged-in users get the **live** map now; (d) the
+fallback's static image loads on the real origin (`STATIC_OK 1280x800`) →
+if the JS API ever flaps, users get the static view, **never** the raw
+banner. No load regression → no rollback. ai-meta `repos/travel` pointer
+`571bf2d`→`b18fcf1`. **[#172](https://github.com/noetl/ai-meta/issues/172)
+CLOSED** (durable user-facing fix deployed; board → Done). Note: `map_view`
+schema/payload unchanged; earlier stale-bundle/propagation banner is now
+moot since the widget degrades gracefully.
+
 ## 2026-07-02 — Muno map_view: probe authenticates clean but user still hits the banner → shipping a graceful static-map fallback (travel#92, review-only; #172 REOPENED)
 
 The user still saw *"didn't load Google Maps correctly"* on a fresh exec
