@@ -6,6 +6,39 @@ commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
+## 2026-07-02 — Diagnosed Muno map_view failure: `ApiTargetBlockedMapError` — operator-owned Google Cloud key config, not a SPA code bug (#172 opened)
+
+A real user tap-through on https://travel.mestumre.dev (bundle
+`index-CCFdWtGQ.js`, planner v62 `map_view`, exec `331070406733602816`)
+worked end-to-end — login, place photos, flight search+book — **except**
+the interactive itinerary map, which showed Google's *"This page didn't
+load Google Maps correctly"* banner.
+
+**Diagnosis (decisive, no secrets touched).** Read the deployed bundle
+(one embedded `AIza…MP2o` maps key), confirmed both `MapView.tsx` (JS
+loader via `@vis.gl/react-google-maps` `APIProvider`) and the static-map
+photo path (`withMapsKey`) use the **same** `VITE_GOOGLE_MAPS_KEY`, and
+the key IS present in the build — so not a missing/wrong-env-var code
+bug. Loaded the Maps JS API from the real `travel.mestumre.dev` origin
+(exact prod referrer) with that key via Playwright: exact console class
+**`ApiTargetBlockedMapError`** + `gm_authFailure()`. Same-origin,
+same-key control: **Maps Static API returned `STATIC_OK 400x260`** while
+the **JS Maps API was blocked** — proving key valid, billing on, and the
+HTTP-referrer restriction already allows `travel.mestumre.dev`. The block
+is the key's **API-restrictions allow-list** excluding **Maps JavaScript
+API** (it permits Static Maps + Places, which the photo path uses).
+
+**Root cause = Google Cloud KEY CONFIG, operator-owned — not code.** No
+SPA change fixes it. Opened **[#172](https://github.com/noetl/ai-meta/issues/172)**
+(`ai-task`, `repo:travel`, `bug`) with the exact operator action: on the
+key `AIza…MP2o`, enable **Maps JavaScript API** on the project and add it
+to the key's *Restrict key → API restrictions* list (additive; keep
+Static Maps + Places; leave referrer restrictions as-is). Verification is
+pending the operator key change — no code redeploy needed; place photos
+(static-map path) unaffected. Optional code follow-up noted in the issue:
+graceful static-map fallback in `MapView.tsx` when the JS loader auth
+fails (spirit of travel#90/#91 robustness), not required to resolve #172.
+
 ## 2026-07-02 — Merged the remaining Muno fix PRs + shipped each to prod: #171 orphaned-command guardrail LIVE (server v3.50.0) + #167 SPA auth-timeout / slow-turn robustness LIVE (travel bundle `index-CCFdWtGQ.js`)
 
 Merged the three remaining Muno fix PRs and carried each through its
