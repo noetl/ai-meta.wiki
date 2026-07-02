@@ -6,6 +6,18 @@ commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
+## 2026-07-02 — Duffel 5xx booking hardening + itinerary total-rollup fix SHIPPED + LIVE on prod (#173, #174 CLOSED)
+
+Verified three prod Muno execs (test mode) then shipped two fixes.
+
+**Part A — verification.** `331087810482151424` = clean flight search (flight_list, BF SFO→ORY $683). `331087930778984448` = the booking turn that hit a **Duffel-side HTTP 503 `service_unavailable`** (Duffel `request_id GL6BW_m0R8Acz8gACRWD`) on `create_order` — confirmed provider-side transient, not our worker; it reached the UI as an `error_card` whose `description` was the **raw Duffel JSON blob**. `331088253618757632` = itinerary summary showing a **$0 total + "(booked)"** for the un-booked $683 flight → total-rollup bug.
+
+**Part B — Duffel MCP hardening** ([ops#232](https://github.com/noetl/ops/pull/232), merged `e3a94cf2`). `_request()` retry-with-backoff (exp+jitter, ≤3) gated to **idempotent-safe** calls only; **create_order NOT retried** (Duffel has no Idempotency-Key → double-booking risk) — instead a friendly `Flights are temporarily unavailable, please try again in a moment.` with the raw blob kept in `_meta` for logs. Live catalog **v18** (`662330088389608328`, rollback v17). Live-verified with an injected transient: happy search → 10 real offers; injected 5xx on search AND create_order → friendly message, no raw blob.
+
+**Part C — total-rollup fix** ([travel#93](https://github.com/noetl/travel/pull/93), merged `c491e72a` onto the live v60-summary branch). `_summary_components()` now gates on a **confirmed order** (id / booking_reference / order_id): not-confirmed → price from the picked offer + "selected"; confirmed → order total + PNR. Same guard mirrored to hotels. Live catalog planner **v63** (`662334888577598346`, rollback v62). Live-verified: booked a real Duffel TEST order (PNR **QCA7FU**, $654.54) → summary showed `total_cost {654.54 USD}` + `Flight AA SFO→POX - 654.54 USD (PNR QCA7FU)`.
+
+Deploy = catalog registration (no image/worker redeploy — MCP python runs in-worker). Login healthy post-deploy (gateway `/api/auth/validate` clean in ~0.7s). Both fixes offline-tested (YAML/compile + deterministic unit tests over real prod slot_state shapes) before promote. ai-meta pointer bumps deferred (ops/travel submodule trees hold unrelated in-flight work).
+
 ## 2026-07-02 — Muno map_view graceful static-map fallback MERGED + DEPLOYED to prod (travel#92 → bundle `index-DrqpPLc8.js`); #172 CLOSED
 
 Merged [travel#92](https://github.com/noetl/travel/pull/92) (squash `b18fcf1`)
