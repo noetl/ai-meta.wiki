@@ -5,6 +5,70 @@ ecosystem.  Each entry links to the durable artefacts (PRs,
 commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
+<!-- SESSIONS-LOG-TOP -->
+## 2026-07-02 — Merged the remaining Muno fix PRs + shipped each to prod: #171 orphaned-command guardrail LIVE (server v3.50.0) + #167 SPA auth-timeout / slow-turn robustness LIVE (travel bundle `index-CCFdWtGQ.js`)
+
+Merged the three remaining Muno fix PRs and carried each through its
+deploy + prod verification.
+
+**(1) SPA robustness — [travel#90](https://github.com/noetl/travel/pull/90) then [#91](https://github.com/noetl/travel/pull/91) (stacked) → main.**
+#90 raises the SPA gateway-auth client timeout **15_000 → 40_000** + one
+silent retry (`GATEWAY_AUTH_MAX_ATTEMPTS=2`) so a slow-but-succeeding auth
+drive no longer locks the user out — **closes [#167](https://github.com/noetl/ai-meta/issues/167)** (the client-timeout
+decouple; the structural cure #168 is already live). #91 adds
+`friendlyTurnError` (any transport failure — `Load failed` / `Failed to
+fetch` / `NetworkError` / timeout → one actionable "…Tap Retry" message,
+never a bare "Load failed"; a real permission-deny / playbook-failure
+passes through verbatim), a `checkPlaybookAccess` 20s per-attempt timeout +
+one retry on transient transport failure (a genuine `allowed=false` deny and
+a caller-abort are **not** retried — authorization decisions unchanged), a
+Retry button that re-runs the exact tap/message, and "planning…" for the
+whole wait. Merge to travel main auto-fired the Cloudflare Pages production
+deploy → new bundle **`index-CCFdWtGQ.js`** live on travel.mestumre.dev (was
+`index-Buo8vFKk.js`). Verified the shipped bundle carries all four markers
+(`4e4`=40_000, the Retry text + `Load failed`/`Failed to fetch`/`NetworkError`
+tokens, `/api/auth/check-access`, "planning…"); login validate 0.84s and a
+"Trip to Paris" turn renders `place_list` (exec `330937154622464000`) — no
+regression. Rollback = redeploy prior bundle `index-Buo8vFKk.js`.
+
+**(2) Orphaned-command guardrail — [server#271](https://github.com/noetl/server/pull/271) → v3.50.0, LIVE on prod.**
+Server-side, flag-gated background sweep (`src/handlers/orphan_sweep.rs`)
+terminates dead-worker-orphaned RUNNING execs append-only (`playbook.failed`)
+once the owner is absent/stale in `noetl.runtime` — fail-not-re-queue (no
+double side-effect), never touches live-worker execs, #103 sole-writer +
+#118 idempotent-terminal preserved. Fixes the recurring worker-roll zombie
+re-drive (incident exec `330319143314137088` re-drove 111×/15min).
+semantic-release cut **v3.50.0** on merge (ghcr `server:3.50.0`); copied
+ghcr→AR `us-central1-docker.pkg.dev/noetl-demo-19700101/noetl/server-rust:v3.50.0`
+(`sha256:02f27459…`, `podman pull --platform linux/amd64` → tag → push, same
+flow as v3.49.0). Rolled `noetl-server-rust` to v3.50.0 flag-OFF first
+(behavior-neutral: login 0.95s + Paris turn COMPLETED), then flipped
+`NOETL_ORPHAN_SWEEP_ENABLED=true` and rolled. Sweep logged ENABLED with prod
+defaults (interval=60 / grace=180 / worker_ttl=90 / max_per_tick=20).
+**Prod-verified the terminate path LIVE:** baseline 0 false positives (sweep
+runs, terminates nothing, metric family absent); a pre-NATS-ack orphan
+(killed the claiming worker on the fast `start` step) **auto-recovered via
+NATS redelivery** and COMPLETED in ~40s; a post-ack orphan (killed the worker
+mid-`call_duffel_offers`, exec `330942348248752128`) wedged RUNNING ~3.5min
+(reconciler couldn't recover it) → **swept to FAILED at 05:30:44Z** — log
+`terminated dead-worker-orphaned execution … dead_worker=…v2xxn
+node_name=call_duffel_offers`, killed 05:27:02Z so grace(180s)+one tick;
+metric `noetl_orphan_sweep_total{candidate=1,terminated=1}` idempotent, 0
+`error`, 0 collateral (0 RUNNING after). Workers recovered 2/2, server +
+system-pool 0 restarts (login never interrupted), final login 0.4s + Paris
+turn COMPLETED. Rollback = `NOETL_ORPHAN_SWEEP_ENABLED=false` → image v3.49.0.
+No pre-existing zombies to clear (the PR's 9 stayed cleared; 0 non-terminal
+execs at session start).
+
+**Pointers + trails.** ai-meta `repos/server` → `283f948` (v3.50.0),
+`repos/travel` → `571bf2d`. **#171** (auto-closed on merge) commented with the
+deploy + prod verification; **#167** closed citing travel#90; **#168**
+commented with the SPA slow-turn guarantee. Home dashboard, Releases, and this
+log updated in the same change set. Hard constraints honored: append-only
+throughout (the swept exec terminated via `playbook.failed`, no SQL/deletes),
+IAM / secrets / OAuth / result_store / OQ5 / #156-flag / shadow untouched,
+`NOETL_AUTH_SYNC` + `NOETL_AUTHZ_SYNC` stay ON, all test execs `muno/`-tagged.
+
 > **How this log stays current.** Each session adds an entry at
 > the **top** when meaningful work lands (issues opened, PRs
 > merged, pointer bumps, design decisions captured).  Use the
