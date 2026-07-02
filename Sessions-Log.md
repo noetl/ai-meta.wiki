@@ -6,6 +6,32 @@ commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
+## 2026-07-02 — Muno map_view: probe authenticates clean but user still hits the banner → shipping a graceful static-map fallback (travel#92, review-only; #172 REOPENED)
+
+The user still saw *"didn't load Google Maps correctly"* on a fresh exec
+(`331088253618757632`) after the project-level enablement. Re-probed
+fresh ×3 from the real `travel.mestumre.dev` origin with the live
+deployed key: **all clean — `authFail=false`, `suffix=none`,
+`MAP_CONSTRUCTED_OK`** (none of `ApiTargetBlocked`/`RefererNotAllowed`/
+`BillingNotEnabled`/`ApiNotActivated` fired). So the current deployed
+bundle+key authenticates from this vantage point — the user's residual
+banner is **propagation flap and/or a stale cached SPA bundle** (maps
+auth is key/origin-based; hard-refresh is the immediate step). Could not
+read the key's referrer/API-restriction/billing state (no Google Cloud
+console access this session; won't read API-key config — secret risk),
+but the probe suffix=`none` says nothing is currently blocking.
+
+**Root fix (stop chasing Google config): graceful fallback** so the raw
+banner is never shown regardless of key state → **[travel#92](https://github.com/noetl/travel/pull/92)**
+(review-only, NOT merged). `MapView.tsx` hooks `window.gm_authFailure` +
+`APIProvider onError` and swaps to a **Static Maps `<img>`** (same key
+via `withMapsKey`; Static Maps already loads — `STATIC_OK 400x260`) with
+caption *"Interactive map unavailable — showing static view."*; degrades
+to the coordinate placeholder if the image also fails. No widget-schema /
+payload change. 49 tests pass, `tsc --noEmit` + `npm run build` clean.
+Awaiting operator go-ahead to merge/deploy. **[#172](https://github.com/noetl/ai-meta/issues/172)
+REOPENED** (board → In progress) until #92 merges or the refresh resolves it.
+
 ## 2026-07-02 — Muno map_view RESOLVED: operator enabled Maps JavaScript API (project `noetl-demo-19700101`) → probe now constructs the map cleanly, no `ApiTargetBlockedMapError` (#172 CLOSED)
 
 After the diagnosis below, the operator enabled the Maps APIs (incl. Maps
