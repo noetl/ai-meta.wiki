@@ -14,6 +14,56 @@ pick up where the last one ended.
 
 ---
 
+## 2026-07-01 — #171: orphaned-command guardrail — auto-recover executions orphaned by a dead/rolled worker (stop the zombie re-drive) + cleared 9 prod zombies
+
+Fixed the recurring source of Muno prod latency degradation and the day's
+"Load failed": when a worker replicaset is rolled/replaced, the step command
+the now-dead `worker_id` had claimed (`command.claimed` carries the pod name)
+never gets a `command.completed`/`command.failed`. The orchestrate reconciler
+(`spawn_orchestrator_reconciler`, every 8s) then re-drives `__orchestrate__`
+**forever** — the step is outstanding, 0 new commands fan out, the execution is
+wedged `RUNNING` permanently, loading the system-pool drive and the
+`noetl.event`/`noetl.command` reconcile queries. Incident: exec
+`330319143314137088` (dead worker-rust RS `5bbc55c678`) re-drove 111×/15min
+until a human cleared it by hand. Same failure family as [#154](https://github.com/noetl/ai-meta/issues/154) / [#161](https://github.com/noetl/ai-meta/issues/161) / [#163](https://github.com/noetl/ai-meta/issues/163).
+
+**Guardrail** ([server#271](https://github.com/noetl/server/pull/271), review-only, branched off `origin/main` to
+stay independent of the concurrent #168 auth-sync work; `src/handlers/orphan_sweep.rs`):
+a server-side, flag-gated background sweep that finds RUNNING executions whose
+latest outstanding `command.claimed` is owned by a `worker_id` NOT in the live
+`noetl.runtime` set (heartbeat within `NOETL_ORPHAN_WORKER_TTL_SECS`=90s; absent
+gracefully-deregistered pod OR stale crashed pod both read as dead) and older
+than `NOETL_ORPHAN_SWEEP_GRACE_SECS`=180s, then terminates each **append-only**
+with `playbook.failed` via the emit chokepoint (#103 sole-writer + #118
+idempotent-terminal preserved), rate-limited. **Correctness-first:** server-side
+only (off the hot claim path), **fail-not-re-queue** (the dead worker released
+its slot → zero double-side-effect risk), **never fails live work** (a
+live-owner exec is skipped every tick), default-OFF (`NOETL_ORPHAN_SWEEP_ENABLED`)
+so merging is behavior-neutral. Reads the owner from
+`COALESCE(worker_id, meta->>'worker_id')` — the materialized claim (CQRS
+publish-only gate) stores it in meta with the column NULL. Metric
+`noetl_orphan_sweep_total{outcome}`.
+
+**Kind-validated end-to-end** (server v3.49.0-dev image, sweep on, aggressive
+timings, publish-only gate ON = prod shape): 5 unit tests on the disposition
+logic; force-killed a live worker holding a claim → its exec terminated ~60s
+later (TTL + one tick); a genuinely-live-worker exec was skipped 20× then
+terminated only *after* its pod was killed; terminated execs show
+`playbook_started → command.issued → command.claimed → playbook.failed` (no
+re-execution); exactly one terminal per exec (idempotent); 362 weeks-stale
+`noetl.runtime` rows correctly treated as dead (TTL-freshness, not
+row-existence); 0 `error` outcomes.
+
+**Cleared 9 pre-existing prod zombies** append-only with the same
+`playbook.failed` shape (all `muno/` demo-tenant, verified orphaned by the dead
+scaled-to-0 RS `5bbc55c678`, not live work) → prod RUNNING count 9→0, relieving
+the system-pool drive immediately. Prod enablement of the guardrail is gated on
+merge + `NOETL_ORPHAN_SWEEP_ENABLED=true` roll; instant rollback = flag off.
+
+Artifacts: [server#271](https://github.com/noetl/server/pull/271) · issue [#171](https://github.com/noetl/ai-meta/issues/171) (board 3 → In progress) · refs #154/#161/#163.
+
+---
+
 ## 2026-07-01 — #168 SHIPPED: synchronous auth fast-path — session validation + login OFF the off-server drive (structural cure for the recurring login lockout)
 
 Built the **structural cure** for the recurring Muno login lockout (`Gateway auth request timed out after 15s`). Root cause: `auth0_login` / `auth0_validate_session` run as a **multi-hop off-server orchestration drive** on the system worker pool, gated by the gateway's hard ~15s deadline — each hop can fall to the server's ~8s reconcile tick under load (#130/#156) and the whole drive wedges when the system-pool is disrupted (#161/#163/#166). But both playbooks reduce to `(JWT-claims-decode + Postgres)` — a plain session-store lookup + user-upsert that never needed a worker. #167 raised the timeout (band-aid); this takes auth **off the drive**.
