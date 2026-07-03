@@ -6,6 +6,20 @@ commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
+## 2026-07-03 — Muno HotelBeds: hotel photos + booking price-tolerance + friendly errors SHIPPED + LIVE on prod ([#175](https://github.com/noetl/ai-meta/issues/175))
+
+A Muno user ran a full Paris flow (test mode) and hit three HotelBeds problems; all fixed and live via catalog registration.
+
+**Diagnosis (live execs).** Search `331299389123338240` — every hotel carried `photos: []` (all 10 cards "No photo available") → **upstream**: the MCP never sourced images (HotelBeds availability returns none). Booking `331299610611949568` — HTTP 500 `PRODUCT_ERROR` "Price has changed … exceeds the allowed tolerance - Current tolerance: 2.00%"; the MCP did checkRate→bookings but booked at the default 2% tolerance and sandbox drift exceeded it. The raw HotelBeds JSON blob leaked into `error_card.description` (fixed for Duffel #173 but not HotelBeds).
+
+**Fix 1 — photos** ([ops#233](https://github.com/noetl/ops/pull/233)). `search_hotels` enriches each hotel with photo URLs from the HotelBeds **Content API** (`GET /hotel-content-api/1.0/hotels?fields=images&codes=…`, one call for all codes), mapping each image `path` → GIATA CDN `https://photos.hotelbeds.com/giata/bigger/<path>`. Fully graceful. Planner `_hotel_card` maps `images` → card `photos` ([travel#95](https://github.com/noetl/travel/pull/95)); **no FE change** — the SPA `PhotoStrip` already renders `photos[0]` with an onError placeholder and passes non-Google hosts through.
+
+**Fix 2 — booking tolerance** (ops#233). Book with the checkRate-fresh BOOKABLE rateKey and a generous, configurable `tolerance` (`workload.book_tolerance`, default 15%) so a re-priced TEST booking completes; record `price_changed`; residual price rejection surfaces the fresh price for re-confirmation.
+
+**Fix 3 — friendly errors** (ops#233). HotelBeds MCP `_error()` gains a `user_message` param (mirrors the Duffel #173 hardening): raw diagnostic stays in `_meta.error`; `summary`/`text` become a friendly line the planner renders. No raw blob to UI.
+
+**Deploy** = catalog registration (latest-wins, no image/worker redeploy). MCP → live `automation/agents/mcp/hotelbeds` **v5** (`662611025673323404`, rollback v4 `660409660586853242`); planner → live `muno/playbooks/itinerary-planner` **v64** (`662612263798309774`, rollback v63 `662334888577598346`). MCP promoted before planner (backward-compatible). **Verified (test mode):** search 10/10 hotels with photos (CDN img HTTP 200, 96 KB jpeg); TEST bookings CONFIRMED (`197-14375919/920/924`, Peyris Opera); a transient checkRate 500 surfaced a friendly no-blob `error_card`; login `/api/auth/validate` clean `valid:false` ~0.5s. Pointers not bumped (registration deploy; submodule trees hold in-flight work), mirroring #173.
+
 ## 2026-07-02 — Duffel 5xx booking hardening + itinerary total-rollup fix SHIPPED + LIVE on prod (#173, #174 CLOSED)
 
 Verified three prod Muno execs (test mode) then shipped two fixes.
