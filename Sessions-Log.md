@@ -6,6 +6,24 @@ commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
+## 2026-07-03 — Muno trip map centres on the resolved destination — Paris-constant fallback removed ([#176](https://github.com/noetl/ai-meta/issues/176))
+
+Muno's `map_view` rendered every non-built-in destination centred on **Paris**. The `trip_map` render branch in `muno/playbooks/itinerary-planner` used a hardcoded 5-city dict `{PAR,MIA,NYC,LON,BOS}` and fell back to a **Paris constant** `(48.8566, 2.3522)` for any other city — so "Trip to Tbilisi" showed a Paris map.
+
+**Fix (planner-only, catalog registration v64 → v65).**
+
+1. **Capture** the destination centroid into a **top-level `region_center`** slot field — from the google-places geocode (overwrite) and HotelBeds hotels (fill). Google Places returns coordinates as **strings**, so `_ll` coerces with `float()`.
+2. **`trip_map` centre priority:** `region_center` → known-city dict → booked-hotel coords → **skip the map**. No Paris constant — the map is never shown at the wrong location.
+3. **Geocode on pick:** the autocomplete pick no longer pre-seeds `places_seen`, so an unknown destination is geocoded via the existing `show_places` path (the same behaviour a known city gets when typed as free text). `region_center` is **top-level** (not nested in `region`) because `render_widget_chat` rebuilds slot_state via a shallow merge where the turn's `slot_updates.region` (no coords) would clobber a nested `region.lat/lng`.
+
+**Verification (prod live path, test mode).** Registered `muno/playbooks/itinerary-planner` **v65** (catalog_id `662902606028604309`; rollback v64 `662612263798309774`) and drove confirm turns: Tbilisi (41.6938, 44.8015) ✓ was Paris, Tokyo (35.6764, 139.6500) ✓, Rome (41.8967, 12.4822) ✓, Paris (48.8575, 2.3514) ✓ real geocode / no regression / fast-path preserved. Login `auth0_validate_session` COMPLETED healthy (~4s).
+
+**Merge + Pages deploy.** [travel#96](https://github.com/noetl/travel/pull/96) squash-merged to main (`8b9dda3`, planner-only YAML, cut from origin/main = code-identical to live v64). The push triggered the Cloudflare Pages workflow (run `28683579312`): WIF-authenticated, fetched the Google Maps key from the `maps-java-script-api` Secret Manager secret (masked, len 39), empty-key guard in place, built the **keyed** `index-Dmz52ZDu.js` (byte-identical to the pre-merge bundle — #96 is planner-only, no SPA source change).
+
+**Deploy-pipeline finding (not caused by #96): a Cloudflare native Git build shipped a KEYLESS bundle to production.** The production custom domain `travel.mestumre.dev` briefly served `index-B-aHADq9.js` (0 baked maps keys) — a build **no GitHub Actions run produced**. Root cause: a **Cloudflare Pages native Git integration** builds on push-to-main **without** the WIF Secret-Manager key (keyless) and raced/beat the keyed wrangler deploy for the production alias. **Restored** by re-running the keyed deploy via `workflow_dispatch` (run `28684016312` — no git push → no competing native build) → production back on the **keyed** `index-Dmz52ZDu.js` (byte-identical to the known-working pre-merge bundle, key `AIza…ClxY` len 39; browser load: 0 console errors, keyed bundle served). **Operator follow-up: disable the Cloudflare Pages native Git integration** so only the keyed wrangler deploy publishes — otherwise the race recurs on the next push-to-main.
+
+**State after.** Catalog planner **v65 intact**; login healthy; ai-meta `repos/travel` pointer `b18fcf1` → `8b9dda3`. No IAM/secrets/server/worker/OQ5 change. Issue [#176](https://github.com/noetl/ai-meta/issues/176) on board 3 (In progress; PR merged, restore done).
+
 ## 2026-07-03 — Muno HotelBeds: hotel photos + booking price-tolerance + friendly errors SHIPPED + LIVE on prod ([#175](https://github.com/noetl/ai-meta/issues/175))
 
 A Muno user ran a full Paris flow (test mode) and hit three HotelBeds problems; all fixed and live via catalog registration.
