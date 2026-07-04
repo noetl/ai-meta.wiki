@@ -6,6 +6,52 @@ commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
+## 2026-07-04 — Auth0 JWT signature verification dark-launched on noetl-server ([#169](https://github.com/noetl/ai-meta/issues/169) → [server#276](https://github.com/noetl/server/pull/276))
+
+Closed the security gap where `POST /api/auth/login` (the live sync
+auth fast-path, `NOETL_AUTH_SYNC` on in prod) — and the `auth0_login`
+playbook it mirrors — trusted the Auth0 ID token after a **claims-only
+decode** (base64url payload + `iss`/`exp`/`sub`), with **no JWKS fetch
+and no RS256 signature check**. A forged token with the right claims
+would have been accepted. Preserved byte-identically through the
+#167/#168 sync work; hardened here.
+
+**What shipped (review-only PR, flag default OFF).** New
+`repos/server/src/handlers/auth_verify.rs`: fetch the tenant JWKS →
+select the signing key by the token header `kid` → verify the RS256
+signature + `iss`/`exp`/`nbf` (+ `aud` only when configured), via the
+`jsonwebtoken` crate (`ring`, already in the rustls stack). `Validation`
+is RS256-only, so an `alg:none`/HS256 forgery is rejected before key
+lookup (alg-confusion closed). JWKS TTL-cached; unknown `kid` forces a
+refresh → key rotation transparent.
+
+**Flag `NOETL_AUTH_VERIFY_SIGNATURE`** (tri-state, default `off`):
+`off` = byte-identical to today (no verification, no JWKS dependency);
+`shadow` = verify + log/meter but still allow (canary lever); `enforce`
+= reject on failure. Audience not enforced unless `NOETL_AUTH0_AUDIENCE`
+is set (the Muno SPA requests no `audience`, so `aud` = SPA client_id, a
+secret kept out of the repo).
+
+Metrics `noetl_auth_jwt_verify_total{mode,outcome}` +
+`noetl_auth_jwks_total{event}`; rejection reasons logged WARN with a
+fixed taxonomy — never token/key/claim values. 12 unit tests (valid /
+tampered-sig / tampered-payload / wrong-iss / wrong-aud / expired /
+not-yet-valid / unknown-kid / alg=none / aud-not-enforced); clippy-clean;
+existing 11 auth tests still green (flag-off unchanged). Real prod tenant
+JWKS + OIDC discovery fetched (public) — derived issuer
+`https://mestumre-development.us.auth0.com/` + JWKS URL match, two live
+RS256 keys.
+
+**Not rolled out.** Proposed canary (unset → `shadow` on one replica →
+watch success-only → `enforce` → fleet; instant revert = `off`) recorded
+on #169. Remaining before close: parallel verification in the
+`auth0_login.yaml` Python drive-path step; the gated prod canary.
+
+Wiki: `noetl-server` deployment-specification env-var catalogue updated
+([noetl-server-wiki@fab7815](https://github.com/noetl/server/wiki/deployment-specification)),
+also backfilling the previously-undocumented `NOETL_AUTH_SYNC`/
+`NOETL_AUTHZ_SYNC` auth section. Roadmap board 3: #169 → In progress.
+
 ## 2026-07-03 — Muno trip map centres on the resolved destination — Paris-constant fallback removed ([#176](https://github.com/noetl/ai-meta/issues/176))
 
 Muno's `map_view` rendered every non-built-in destination centred on **Paris**. The `trip_map` render branch in `muno/playbooks/itinerary-planner` used a hardcoded 5-city dict `{PAR,MIA,NYC,LON,BOS}` and fell back to a **Paris constant** `(48.8566, 2.3522)` for any other city — so "Trip to Tbilisi" showed a Paris map.
