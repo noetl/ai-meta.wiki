@@ -6,6 +6,47 @@ commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
+## 2026-07-04 — #169 Auth0 JWT verify finish-handover published (shadow canary live)
+
+Documentation / state-sync only — **no code, no prod, no flag change.**
+Prepared a focused handover so Codex or an operator can finish security
+follow-up [#169](https://github.com/noetl/ai-meta/issues/169) (Auth0 JWT
+signature verification) safely from its current state.
+
+**State confirmed.** The RS256/JWKS verification
+([server#276](https://github.com/noetl/server/pull/276)) is **merged →
+server v3.52.0 → deployed to prod** ns `noetl`, `deploy/noetl-server-rust`,
+**single replica**, running in **`shadow`** (`NOETL_AUTH_VERIFY_SIGNATURE=shadow`
+= verify + meter + log but **always allow** — cannot lock anyone out).
+`NOETL_AUTH0_DOMAIN=mestumre-development.us.auth0.com` (**bare host** —
+the code builds the issuer via `format!("https://{domain}/")`, so a URL
+value would double-prefix and break every verify). `NOETL_AUTH0_AUDIENCE`
+**unset** (aud not enforced). JWKS reachable from the pod (2 RS256 keys);
+`outcome=success` not yet captured (metrics are lazily registered — need
+one real Muno login). The drive-path mirror
+([e2e#84](https://github.com/noetl/e2e/pull/84)) is still open/unmerged.
+Prod v3.50.0 → v3.52.0 (v3.51.0 never built); v3.52.0 also carries #166
+Phase 5, flags dark.
+
+**Deliverables.** Wiki page [Handover-169-JWT](Handover-169-JWT) + repo
+copies
+[`docs/HANDOVER-169-JWT.md`](https://github.com/noetl/ai-meta/blob/main/docs/HANDOVER-169-JWT.md)
+(full finish reference — metric interpretation table, flag tri-state,
+rollback ladder, pre-check list, DoD) and
+[`docs/CODEX-169-HANDOFF-PROMPT.md`](https://github.com/noetl/ai-meta/blob/main/docs/CODEX-169-HANDOFF-PROMPT.md)
+(standalone copy-paste Codex kickoff). The finish sequence: capture a
+real-login `outcome=success` shadow metric → set `NOETL_AUTH0_AUDIENCE`
+(= SPA `client_id`, value never printed) → merge e2e#84 → gated flip to
+`enforce` with **instant one-variable rollback** (`=shadow`). Single
+replica = **all-or-nothing** (no partial canary); a wrong
+issuer/audience/JWKS config under enforce rejects **100% of logins**.
+
+**Issue + board.** [#169](https://github.com/noetl/ai-meta/issues/169)
+updated with a current-state + remaining-steps comment; kept **In
+progress** (not closed) — enforce is not live. Wiki dashboard (Home
+ecosystem-map server cell v3.50.0→v3.52.0 + shadow note, Releases row,
+this entry) refreshed in the same change set.
+
 ## 2026-07-04 — Codex handover published (Muno/travel + domain-SLM + safe prod deploy)
 
 Compiled a full **Codex handover** so an AI coding agent can continue

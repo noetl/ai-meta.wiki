@@ -5,6 +5,7 @@
 - [Releases](Releases)
 - [Sessions Log](Sessions-Log)
 - **[Codex Handover](Codex-Handover)** — Muno/travel + SLM + safe deploy
+- **[Handover #169 JWT](Handover-169-JWT)** — Auth0 JWT verify: shadow → enforce
 
 ### Active Umbrellas
 
