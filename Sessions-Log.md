@@ -6,6 +6,47 @@ commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
+## 2026-07-04 — Codex handover published (Muno/travel + domain-SLM + safe prod deploy)
+
+Compiled a full **Codex handover** so an AI coding agent can continue
+improving the Muno/travel workflows and the travel domain-SLM and ship
+to prod safely. Documentation/state-sync only — **no code, no prod
+change.**
+
+**Deliverables.** Wiki page [Codex-Handover](Codex-Handover) +
+repo copies
+[`docs/HANDOVER-CODEX.md`](https://github.com/noetl/ai-meta/blob/main/docs/HANDOVER-CODEX.md)
+(full reference) and
+[`docs/CODEX-HANDOFF-PROMPT.md`](https://github.com/noetl/ai-meta/blob/main/docs/CODEX-HANDOFF-PROMPT.md)
+(a standalone copy-paste kickoff for a Codex chat). Covers: the
+off-server CQRS drive; the itinerary-planner guided sequence
+(place→dates→travellers→flights→hotels→activities→transfers→summary→map)
+and providers (Google Places, Duffel [test], HotelBeds [sandbox]); the
+**catalog-registration deploy loop** (register a candidate at a temp
+path via `scripts/register_planner.py` → test-mode drive with a
+slash-free `thread_id` → promote to the live path, latest-wins →
+rollback by re-registering the prior version); the **SLM training
+pipeline** (`repos/ops/automation/mlops/slm/` dataset_build→finetune→eval→package,
+champion v3, `improve.yaml` on unmerged ops#223, all review-only); the
+**deploy matrix** (server+gateway via `gcloud builds submit`→Artifact
+Registry; worker via ghcr multi-arch; SPA via keyed GitHub-Actions WIF
+only — never keyless wrangler, #177); verification (login via
+`/api/auth/validate` after every backend change + a Paris turn + GMP
+metrics); and guardrails (append-only event log, sandbox/TEST bookings
+only, instant rollback, don't touch OQ5/#156-tail/shadow/IAM/secrets,
+JWT not enforced in prod).
+
+**State captured.** Prod live: server **v3.50.0** / worker **v5.52.0** /
+gateway (release tag v3.4.1, `NOETL_AUTH_SYNC`+`NOETL_AUTHZ_SYNC` on) /
+planner catalog **v66** (cid 663751206480642967, rollback v65). server
+**v3.51.0** is merged/tagged but **NOT rolled** — it carries the #169
+JWT-verify dark-launch + #166 Phase-5 legs (server#273/#275), all flags
+default OFF. #166 Phases 1–4 live on the 2-replica system-pool drive.
+
+**Issues touched** (current-state comments): #166, #169, #177, #174.
+Roadmap board statuses left as-is (all gated items stay In progress /
+Todo; nothing closed).
+
 ## 2026-07-04 — Auth0 JWT signature verification dark-launched on noetl-server ([#169](https://github.com/noetl/ai-meta/issues/169) → [server#276](https://github.com/noetl/server/pull/276))
 
 Closed the security gap where `POST /api/auth/login` (the live sync

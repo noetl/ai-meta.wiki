@@ -4,6 +4,7 @@
 - [Repo Map](Repo-Map)
 - [Releases](Releases)
 - [Sessions Log](Sessions-Log)
+- **[Codex Handover](Codex-Handover)** — Muno/travel + SLM + safe deploy
 
 ### Active Umbrellas
 
