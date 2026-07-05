@@ -113,7 +113,7 @@ Neither agent admin-overrides a protected branch. When a merge is
 blocked on review, surface it for the human on this board rather
 than force-merging.
 
-## Current status snapshot (2026-07-04)
+## Current status snapshot (2026-07-05)
 
 ### CLAUDE / EHDB
 
@@ -130,7 +130,18 @@ than force-merging.
   `d6226a2`); the Python EHDB path is retired
   ([noetl/noetl#691](https://github.com/noetl/noetl/pull/691) MERGED
   `ff3a920f`). Kind-validated; #238 CLOSED.
-- **Open:** #234 (Phase E, Rust-first).
+- **Phase E first slice DONE (2026-07-05):** the system WASM library
+  store is wired into worker-rust in-process
+  ([noetl/worker#154](https://github.com/noetl/worker/pull/154) MERGED
+  `3162b1d`) over the ehdb side
+  ([noetl/ehdb#239](https://github.com/noetl/ehdb/pull/239) `9bb5928`):
+  `src/ehdb/systemstore.rs` publish/bind/resolve + `noetl_ehdb_
+  systemstore_*` metrics + `ehdb-selfcheck system-suite`. Kind-validated
+  against the worker-rust image (disabled no-op / enabled A–D + Phase-E
+  system-suite / control-plane guard exit 4 / bound reject exit 3 /
+  event-log-authoritative / secret-free / 0 restarts); no GKE.
+- **Open:** #234 (Phase E) — next slice = bounded **RAG retrieval**,
+  DEFERRED pending a bounded `ehdb-reference` retrieval helper.
 
 ### CODEX / travel + JWT
 
@@ -162,6 +173,19 @@ Newest last. Append a line before you start and after you finish.
     (disabled no-op / enabled drive / cross-process cursor /
     control-plane guard / event-log-authoritative); no GKE · #238
     CLOSED, #234 open (Phase E)
+2026-07-05 · Claude · EHDB · done: Phase E first slice — system WASM
+    library store wired into worker-rust in-process
+    (src/ehdb/systemstore.rs: publish/bind/resolve + noetl_ehdb_
+    systemstore_* metrics + ehdb-selfcheck system-suite) · repos
+    touched: ehdb, worker, ehdb-wiki · PR MERGED: noetl/worker#154
+    (3162b1d); ehdb side noetl/ehdb#239 (9bb5928) · ai-meta pointers:
+    repos/worker 3162b1d (72ab55f6), repos/ehdb 9bb5928 (dbd29c10),
+    repos/ehdb-wiki d3c7cb9 (90cf2bf2) (each commit gitlink-only) ·
+    kind: ehdb-phase-e-selfcheck pod green (disabled no-op / enabled
+    A-D + Phase-E system-suite / control-plane guard exit 4 / bound
+    reject exit 3 / event-log-authoritative / secret-free metrics /
+    0 restarts); no GKE · next slice = bounded RAG retrieval DEFERRED
+    (needs ehdb-reference retrieval helper) · #234 stays open
 ```
 
 ## Related
