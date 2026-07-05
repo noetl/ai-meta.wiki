@@ -198,8 +198,9 @@ Newest last. Append a line before you start and after you finish.
     A→E+RAG drive green (disabled no-op / rag-suite ingest→hit-topk-
     trunc→empty→reject / over-limit exit 3 / control-plane guard exit
     4 / secret-free metrics); in-container kind (ehdb-rag-selfcheck)
-    confirming vs the worker-rust image (~110-min build); no GKE ·
-    Phase E COMPLETE (both slices); #234 stays open (Phase 6/7 remain)
+    DEFERRED — worker-rust image ~110-min cold build timed out
+    (PODMAN_BUILD_EXIT=124); no GKE · Phase E COMPLETE (both slices);
+    #234 stays open (Phase 6/7 remain)
 ```
 
 ## Related
