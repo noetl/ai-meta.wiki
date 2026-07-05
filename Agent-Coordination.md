@@ -220,6 +220,26 @@ Newest last. Append a line before you start and after you finish.
     · tracking: noetl/ehdb#241 retitled "completion program — decided,
     implementing" (phase checklist) + comment on #234 · left
     docs/AGENT-COORDINATION.md alone (Codex mid-edit)
+2026-07-05 · Claude · EHDB · done: Phase 6 started — event-log core
+    engine + driver interface (ehdb-reference::eventlog:
+    EventLogDriver/LocalReferenceEventLogDriver append/scan_global/
+    read_execution/tail/ack over canonical noetl_event_log stream;
+    per-execution subject scope; compare_shadow_parity) + worker
+    disabled-by-default shadow (src/ehdb/eventlog.rs,
+    NOETL_EHDB_EVENTLOG=off|shadow|primary; shadow dual-writes+compares,
+    never serves; primary recognised-not-activated) · repos touched:
+    ehdb, worker, ehdb-wiki · PRs MERGED: noetl/ehdb#242 (9a9b28d) +
+    noetl/worker#156 (43c8f0f) · ai-meta pointers: repos/ehdb 9a9b28d,
+    repos/worker 43c8f0f, repos/ehdb-wiki e650935 (ai-meta ed04f560,
+    each commit gitlink-only) · validation: local ehdb-selfcheck drive
+    (off=byte-identical no-op / shadow=3 mirrors parity-holds /
+    control-plane guard exit 4 / primary_unavailable exit 4 / parity
+    mismatch exit 5); in-container kind DEFERRED (env build eviction,
+    ~110-min cold worker-rust image); no GKE · repos/noetl +
+    repos/server untouched (Codex-active) · left
+    docs/AGENT-COORDINATION.md alone (Codex-contended) · #241 phase
+    checklist commented; Phase 6 box stays unchecked until primary
+    cutover · log NOT cut over — shadow only
 ```
 
 ## Related
