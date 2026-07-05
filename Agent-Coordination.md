@@ -146,12 +146,16 @@ than force-merging.
   projection ([ehdb#243](https://github.com/noetl/ehdb/pull/243)
   `e0f1c0f` + [worker#157](https://github.com/noetl/worker/pull/157)
   `eadc3a5`), both disabled-by-default shadows; no tier cut to primary.
-- **Phase 8 IN PROGRESS (2026-07-05):** design (all three engines) +
-  KV/state engine slice ([ehdb#244](https://github.com/noetl/ehdb/pull/244)
-  `e2547200`) + worker KV shadow
-  ([worker#158](https://github.com/noetl/worker/pull/158) `7876be06`,
-  `NOETL_EHDB_KV` default off). Object/blob + vector slices remain.
-- **Open:** #234 (umbrella) — Phase 8 object/blob + vector engines next;
+- **Phase 8 IN PROGRESS (2026-07-05):** design (all three engines) + two
+  slices merged. KV/state slice
+  ([ehdb#244](https://github.com/noetl/ehdb/pull/244) `e2547200`) + worker KV
+  shadow ([worker#158](https://github.com/noetl/worker/pull/158) `7876be06`,
+  `NOETL_EHDB_KV` default off). Object/blob slice
+  ([ehdb#245](https://github.com/noetl/ehdb/pull/245) `e019ad9`) + worker object
+  shadow ([worker#159](https://github.com/noetl/worker/pull/159) `1a24388`,
+  v5.59.0, `NOETL_EHDB_OBJECT` default off; content-addressed, digest/length/
+  retrievability parity, state-shards + result-tier). Vector slice remains.
+- **Open:** #234 (umbrella) — Phase 8 vector engine next (last slice);
   per-tier primary cutover is Phase 9.
 
 ### CODEX / travel + JWT
@@ -277,6 +281,34 @@ Newest last. Append a line before you start and after you finish.
     docs/AGENT-COORDINATION.md alone (Codex-contended, regressive staged
     edit) · #241 commented; Phase 8 box unchecked — object/blob +
     vector slices remain; no tier cut to primary
+2026-07-05 · Claude · EHDB · done: Phase 8 object/blob engine slice
+    (slice 2 of 3) — content-addressed object engine (ehdb-reference::
+    object: ObjectBlobDriver put/get/list/delete/locate over a
+    key->digest registry stream noetl_object_store + a content-addressed
+    LocalObjectStore keyed by sha256 digest; get=get_verified; delete=
+    tombstone; compare_object_parity presence/digest/length/retrievability;
+    logical key noetl/env=.../state|results/... rides verbatim, never
+    touches the physical path so `.`/`/`/`=` round-trip) + worker
+    disabled-by-default object shadow (src/ehdb/object.rs, NOETL_EHDB_
+    OBJECT=off|shadow|primary; mirror_put dual-writes+compares, never
+    serves, never touches the external object store; primary inert;
+    mirror-object/object-suite selfcheck verbs) · repos touched: ehdb,
+    worker, ehdb-wiki · PRs MERGED: noetl/ehdb#245 (e019ad9) +
+    noetl/worker#159 (1a24388, released v5.59.0) · ai-meta pointers:
+    repos/ehdb e019ad9, repos/worker 1a24388, repos/ehdb-wiki 8424b64
+    (ai-meta bumps 551c128b/08cb25db/a3bcde1f on parent 2fb93c94, each
+    commit gitlink-only) · internal tier shadowed: state-shards (#166) +
+    result-tier (#104), server-mediated (/api/internal/objects/{key});
+    business-connector buckets stay external · validation: ehdb-reference
+    109 tests / ehdb::object 13 tests / clippy -D warnings clean / fmt
+    (unrelated rustfmt-version reflow restored) / ehdb-selfcheck (off=
+    no-op empty-metrics exit 0 / shadow mirror-object=parity-holds exit 0
+    / object-suite=6/6 + secret-free metrics exit 0 / control-plane guard
+    exit 4 / primary inert exit 4 / oversize rejected exit 3);
+    in-container kind DEFERRED (env build eviction); no GKE ·
+    repos/noetl + repos/server untouched (Codex-active); Codex dirty
+    repos/* pointers NOT swept · #241 commented; Phase 8 box unchecked —
+    vector slice remains; no tier cut to primary
 ```
 
 ## Related
