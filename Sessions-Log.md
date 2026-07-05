@@ -6,6 +6,26 @@ commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
+## 2026-07-04 — Agent-Coordination surface added (Claude ⇄ Codex deconfliction board)
+
+Documentation / wiki / pointer only — **no code, no prod, no flag change.**
+Added a lightweight [Agent-Coordination](Agent-Coordination) page (repo
+mirror [`docs/AGENT-COORDINATION.md`](https://github.com/noetl/ai-meta/blob/main/docs/AGENT-COORDINATION.md))
+so the two agents that develop this ecosystem stay deconflicted. It
+records the current **lanes** (Claude = EHDB integration; Codex =
+travel workflows + JWT/#169 + SLM), the **shared-surface rules** (the
+primary one: every ai-meta pointer-bump commit carries only its own
+intended gitlink — never sweep in the other agent's dirty pointer;
+plus repos/noetl + repos/server serialize-and-announce, prod-image
+announce-before-roll, distinct kind resource names, no admin-override
+of REVIEW_REQUIRED mains), a **2026-07-04 status snapshot** per lane,
+and an **append-only session board**. Linked from `_Sidebar` +
+`Home` Conventions. Also recorded the pending **ehdb-wiki pointer bump
+to `d0bb460`** (Rust-first re-home wiki state, already pushed to the
+ehdb wiki remote) as its own clean gitlink-only commit. Cross-links:
+one comment each on [noetl/ehdb#234](https://github.com/noetl/ehdb/issues/234)
+and [noetl/ai-meta#169](https://github.com/noetl/ai-meta/issues/169).
+
 ## 2026-07-04 — #169 Auth0 JWT verify finish-handover published (shadow canary live)
 
 Documentation / state-sync only — **no code, no prod, no flag change.**

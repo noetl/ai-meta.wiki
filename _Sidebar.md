@@ -33,6 +33,7 @@
 
 ### Conventions
 
+- **[Agent Coordination](Agent-Coordination)** — Claude ⇄ Codex lanes + shared-surface deconfliction
 - [Issue Tracking](Issue-Tracking)
 - [Wiki Convention](Wiki-Convention)
 - [Handoffs](Handoffs)
