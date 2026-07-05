@@ -186,6 +186,20 @@ Newest last. Append a line before you start and after you finish.
     reject exit 3 / event-log-authoritative / secret-free metrics /
     0 restarts); no GKE · next slice = bounded RAG retrieval DEFERRED
     (needs ehdb-reference retrieval helper) · #234 stays open
+2026-07-05 · Claude · EHDB · done: Phase E second slice — bounded RAG
+    retrieval wired into worker-rust in-process (src/ehdb/rag.rs:
+    retrieve + ingest + noetl_ehdb_rag_* metrics + ehdb-selfcheck
+    ingest-rag/retrieve-rag/rag-suite) over a new ehdb-reference
+    retrieve/ingest helper · repos touched: ehdb, worker, ehdb-wiki
+    · PRs MERGED: noetl/ehdb#240 (c2aaad5) + noetl/worker#155
+    (d1ebaf2) · ai-meta pointers: repos/ehdb c2aaad5 (27d22e2),
+    repos/worker d1ebaf2 (da2182f), repos/ehdb-wiki 5292168 (987cfff)
+    (each commit gitlink-only) · validation: built ehdb-selfcheck
+    A→E+RAG drive green (disabled no-op / rag-suite ingest→hit-topk-
+    trunc→empty→reject / over-limit exit 3 / control-plane guard exit
+    4 / secret-free metrics); in-container kind (ehdb-rag-selfcheck)
+    confirming vs the worker-rust image (~110-min build); no GKE ·
+    Phase E COMPLETE (both slices); #234 stays open (Phase 6/7 remain)
 ```
 
 ## Related
