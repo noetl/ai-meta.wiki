@@ -140,8 +140,19 @@ than force-merging.
   against the worker-rust image (disabled no-op / enabled A–D + Phase-E
   system-suite / control-plane guard exit 4 / bound reject exit 3 /
   event-log-authoritative / secret-free / 0 restarts); no GKE.
-- **Open:** #234 (Phase E) — next slice = bounded **RAG retrieval**,
-  DEFERRED pending a bounded `ehdb-reference` retrieval helper.
+- **Phase 6/7 shadows DONE (2026-07-05):** event-log
+  ([ehdb#242](https://github.com/noetl/ehdb/pull/242) `9a9b28d` +
+  [worker#156](https://github.com/noetl/worker/pull/156) `43c8f0f`) +
+  projection ([ehdb#243](https://github.com/noetl/ehdb/pull/243)
+  `e0f1c0f` + [worker#157](https://github.com/noetl/worker/pull/157)
+  `eadc3a5`), both disabled-by-default shadows; no tier cut to primary.
+- **Phase 8 IN PROGRESS (2026-07-05):** design (all three engines) +
+  KV/state engine slice ([ehdb#244](https://github.com/noetl/ehdb/pull/244)
+  `e2547200`) + worker KV shadow
+  ([worker#158](https://github.com/noetl/worker/pull/158) `7876be06`,
+  `NOETL_EHDB_KV` default off). Object/blob + vector slices remain.
+- **Open:** #234 (umbrella) — Phase 8 object/blob + vector engines next;
+  per-tier primary cutover is Phase 9.
 
 ### CODEX / travel + JWT
 
@@ -240,6 +251,32 @@ Newest last. Append a line before you start and after you finish.
     docs/AGENT-COORDINATION.md alone (Codex-contended) · #241 phase
     checklist commented; Phase 6 box stays unchecked until primary
     cutover · log NOT cut over — shadow only
+2026-07-05 · Claude · EHDB · done: Phase 8 started — design note (all
+    three engines: KvStateDriver / ObjectBlobDriver / VectorDriver,
+    each mirroring the Phase 6/7 driver+shadow shape) + KV/state engine
+    slice (ehdb-reference::kv: KvStateDriver get/put/delete/scan/CAS/TTL
+    over per-key subject noetl.kv.<bucket>.<hex(key)>; delete=tombstone;
+    clock-free TTL; compare_kv_parity) + worker disabled-by-default KV
+    shadow (src/ehdb/kv.rs, NOETL_EHDB_KV=off|shadow|primary; mirror_put
+    dual-writes+compares, never serves, never touches NATS-KV; primary
+    inert; mirror-kv/kv-suite selfcheck verbs) · repos touched: ehdb,
+    worker, ehdb-wiki · PRs MERGED: noetl/ehdb#244 (e2547200) +
+    noetl/worker#158 (7876be06, released v5.58.0 5b17896b) · ai-meta
+    pointers: repos/ehdb e2547200, repos/worker 5b17896b,
+    repos/ehdb-wiki bd2b26c (ai-meta 211efdb9, each commit
+    gitlink-only) · internal tier confirmed pre-design: NATS-KV bucket
+    noetl_subscription_circuit (circuit.<sub_id>→JSON, history=1); #115
+    ChainHeads/#166 shards NOT NATS-KV; object=server-mediated
+    state-shards+result-tier; vector=already in-process (Phase-E RAG,
+    no external Qdrant) · validation: ehdb-reference 91 tests / ehdb::kv
+    13 tests / clippy -D warnings clean / ehdb-selfcheck (off=no-op
+    empty-metrics / shadow mirror=parity-holds / kv-suite=7/7 +
+    secret-free metrics / control-plane guard exit 4 / primary inert
+    exit 4); in-container kind DEFERRED (env build eviction); no GKE ·
+    repos/noetl + repos/server untouched (Codex-active) · left
+    docs/AGENT-COORDINATION.md alone (Codex-contended, regressive staged
+    edit) · #241 commented; Phase 8 box unchecked — object/blob +
+    vector slices remain; no tier cut to primary
 ```
 
 ## Related
