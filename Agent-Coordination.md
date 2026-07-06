@@ -309,6 +309,32 @@ Newest last. Append a line before you start and after you finish.
     repos/noetl + repos/server untouched (Codex-active); Codex dirty
     repos/* pointers NOT swept · #241 commented; Phase 8 box unchecked —
     vector slice remains; no tier cut to primary
+2026-07-05 · Claude · EHDB · done: Phase 8 VECTOR engine slice (3/3)
+    — closes the Phase-8 engine set at shadow-complete (engine ehdb#246
+    f6c5a6f: VectorDriver upsert/query-topk/delete over platform RAG
+    collections, bounded cosine top-k, compare_vector_parity; worker
+    shadow worker#160 c7b8872 released v5.60.0 0f57625, src/ehdb/vector.rs,
+    NOETL_EHDB_VECTOR=off|shadow|primary; mirror_upsert dual-writes +
+    self-retrieval top-k parity, never serves, never touches the Qdrant
+    path; primary inert; mirror-vector/vector-suite selfcheck verbs) ·
+    repos touched: ehdb, worker, ehdb-wiki · PRs MERGED: noetl/ehdb#246
+    (f6c5a6f) + noetl/worker#160 (c7b8872, released v5.60.0) · ai-meta
+    pointers: repos/ehdb f6c5a6f, repos/worker 0f57625, repos/ehdb-wiki
+    71759f7 (ai-meta bumps a35ec112/0dcadc8e/ba0bfccb on parent 96133971,
+    each commit gitlink-only) · internal tier shadowed: platform RAG /
+    catalog embeddings, formalizing the in-process Phase-E retrieval
+    behind a VectorDriver; business vector collections stay external
+    (own Qdrant) · validation: ehdb-reference 17 vector tests / ehdb::vector
+    14 tests / ehdb::metrics 2 tests / clippy -D warnings + fmt clean /
+    ehdb-selfcheck (off=no-op empty-metrics exit 0 / shadow mirror-vector=
+    parity-holds exit 0 / vector-suite=4/4 + secret-free metrics exit 0 /
+    control-plane guard exit 4 / primary inert exit 4 / over-limit-dims
+    rejected exit 3 / zero-vector invalid exit 4); in-container kind
+    DEFERRED (env build eviction); no GKE · repos/noetl + repos/server
+    untouched (Codex-active); Codex dirty repos/* pointers NOT swept ·
+    #241 commented; all three Phase-8 engines (KV+object+vector)
+    shadow-complete — Phase 8 box still UNCHECKED, per-tier primary
+    cutover is Phase 9
 ```
 
 ## Related
