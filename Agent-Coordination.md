@@ -335,6 +335,23 @@ Newest last. Append a line before you start and after you finish.
     #241 commented; all three Phase-8 engines (KV+object+vector)
     shadow-complete — Phase 8 box still UNCHECKED, per-tier primary
     cutover is Phase 9
+2026-07-06 · Claude · EHDB · done: wired the event-log shadow mirror
+    into the worker's LIVE event path — closes the "runtime not wired"
+    gap (mirror engines had only run via ehdb-selfcheck + tests, so a
+    real drive did NOT dual-write). Hook site = ControlPlaneClient::
+    emit_event (the single authoritative event-append chokepoint every
+    worker path funnels through); armed only when EHDB enabled +
+    NOETL_EHDB_EVENTLOG=shadow + data-plane role (runtime_hook_env);
+    mirror_live_event is panic-isolated + best-effort (never breaks the
+    real path) · repos touched: worker, ehdb-wiki · PR MERGED:
+    noetl/worker#167 (d310c7b), released v5.67.0 (ae4164d) · ai-meta
+    pointers: repos/worker ae4164d + repos/ehdb-wiki a936567 (single
+    commit ae054419, gitlink-only, siblings not swept) · cargo test
+    --lib 457 pass (+7 hook tests) + clippy --lib clean; NO GKE, NO
+    image build inline · in-kind live-drive proof PENDING — redeploy ·
+    remaining tier hooks (projection/kv/object/vector) = follow-up
+    slices on the same seam · repos/noetl + repos/server untouched
+    (Codex-active) · #241 comment posted, #234 open
 ```
 
 ## Related
