@@ -352,6 +352,23 @@ Newest last. Append a line before you start and after you finish.
     remaining tier hooks (projection/kv/object/vector) = follow-up
     slices on the same seam · repos/noetl + repos/server untouched
     (Codex-active) · #241 comment posted, #234 open
+2026-07-07 · Claude · EHDB · done: KV + object tier shadow mirrors
+    wired into the live worker runtime paths (KV at
+    SpoolRuntime::persist_circuit NATS-KV write; object at
+    ControlPlaneClient::object_put chokepoint) · projection + vector
+    DEFERRED with documented seams in src/ehdb/mod.rs (projection =
+    batch materialize needs incumbent full fold; vector = no live
+    upsert site yet) · repos touched: worker, ehdb-wiki · PR MERGED:
+    noetl/worker#168 (2ec2e2b), released v5.68.0 (3927bdf) · ai-meta
+    pointers: repos/worker 3927bdf (2117ef6) + repos/ehdb-wiki
+    69e4714 (174194e4) — separate commits, each gitlink-only, siblings
+    not swept · 16 new hook tests + 158 ehdb tests green, clippy no new
+    lints; NO GKE, NO image build inline · in-kind live-drive proof
+    PENDING — redeploy (live pool on v5.67.0; v5.68.0 carries hooks) ·
+    NOTE: sibling durable-backend track also running (repos/ehdb
+    segment store, ehdb#255) — this round avoided the durable
+    segment-store files · repos/noetl + repos/server untouched ·
+    #241 comment posted, #234 open
 ```
 
 ## Related
