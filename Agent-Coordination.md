@@ -388,6 +388,31 @@ Newest last. Append a line before you start and after you finish.
     each gitlink-only, other dirty repos/* NOT swept · LOCAL/KIND only —
     NO GKE, NO worker image build (cargo test + clippy + selfcheck) ·
     #254 checklist item 3 checked off; #234/#254 open
+2026-07-07 · Claude · EHDB · done: durable event-log backend slice 4 —
+    WORKER WIRING. worker-rust event-log tier now selects its storage
+    backend from NOETL_EHDB_EVENTLOG_BACKEND (local_reference default |
+    durable_segment); durable_segment builds the slice-1+2+3 stack
+    (SharedTierEventLog over AffinityRoutedEventLog over per-shard
+    DurableEventLogDriver), ownership from the worker's OWN NOETL_SHARD_
+    INDEX/COUNT (byte-identical XxHash64 to crate::sharding::shard_for).
+    New src/ehdb/eventlog_backend.rs; mirror_event dispatches through it
+    (shadow + gated primary append); config matrix surfaces eventlog_
+    storage_backend; new ehdb-selfcheck durable-eventlog verb. ehdb-
+    reference pin bbc5047 -> cca0d0d (slices 1-3 + object fix). 13 new
+    tests + 191 ehdb tests green, no new clippy warnings, fmt (reflow
+    gotcha: reverted 30 unrelated cargo-fmt files) · repos touched:
+    worker, ehdb-wiki (repos/ehdb UNCHANGED — already at cca0d0d) · PR
+    MERGED: noetl/worker#171 (squash 9947d9b → release 5e71319 v5.70.0) ·
+    ai-meta pointers: repos/worker 5e71319 (f5af0c3) + repos/ehdb-wiki
+    3574456 (ff21f283) — separate commits, each gitlink-only via temp-
+    index off HEAD, other dirty repos/* NOT swept, no sibling revert ·
+    SIBLING (concurrent): a v5.69.0 kind redeploy/re-proof task is running
+    (ops-only, builds the EXISTING image, no worker code change) — minimal
+    collision; worker branch/pointer here move to v5.70.0 independently ·
+    LOCAL/KIND only — NO GKE, NO worker image build inline; in-cluster
+    durable-backend live proof PENDING a redeploy (drive with NOETL_EHDB_
+    EVENTLOG_BACKEND=durable_segment) · #254 checklist item 4 checked off
+    (items 2+3 too); #234/#254 open (slices 5 kind-soak + 6 prod sign-off)
 ```
 
 ## Related
