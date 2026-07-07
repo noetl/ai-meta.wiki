@@ -369,6 +369,25 @@ Newest last. Append a line before you start and after you finish.
     segment store, ehdb#255) — this round avoided the durable
     segment-store files · repos/noetl + repos/server untouched ·
     #241 comment posted, #234 open
+2026-07-07 · Claude · EHDB (durable-backend track) · done: durable
+    event-log backend slice 3 — shared/object-store segment tier.
+    ehdb#258 cca0d0d (ehdb-reference::durable_eventlog_shared):
+    SharedSegmentBackend trait (FilesystemSharedBackend/PVC now, EHDB
+    object tier later) + SharedTierEventLog (owner publishes segments to
+    shared; non-owner cold-loads / new owner hydrates from shared);
+    fixed-width digest-integrity-checked segment keys (avoids the
+    object-tier subject-length trap). durable-eventlog-shared selfcheck
+    holds (shard-count 2+4). 213 ehdb tests green, clippy -D clean, fmt
+    clean · TWO concurrent siblings respected: object subject-length fix
+    (ehdb#256 bbc5047, owns object.rs — my slice branched OFF main after
+    it, cca0d0d has bbc5047 as parent, no revert) + worker
+    projection/vector runtime mirror (owns worker src/ehdb/{projection,
+    vector}.rs — untouched). ehdb-crate only; worker wiring is slice 4 ·
+    repos touched: ehdb, ehdb-wiki · ai-meta pointers: repos/ehdb cca0d0d
+    (53b9049) + repos/ehdb-wiki e5aa701 (96ea714) — separate commits,
+    each gitlink-only, other dirty repos/* NOT swept · LOCAL/KIND only —
+    NO GKE, NO worker image build (cargo test + clippy + selfcheck) ·
+    #254 checklist item 3 checked off; #234/#254 open
 ```
 
 ## Related
