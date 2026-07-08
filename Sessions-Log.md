@@ -6,6 +6,38 @@ commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
+## 2026-07-08 — Kind full-functionality: two platform bugs FIXED (pagination self-loop + large-result resolve)
+
+**LOCAL kind only — no GKE/prod touched.** Fixed the two platform
+regressions the kind full-functionality sweep surfaced
+([Kind-Full-Functionality-Validation](https://github.com/noetl/ehdb/wiki/Kind-Full-Functionality-Validation),
+umbrella [noetl/ai-meta#179](https://github.com/noetl/ai-meta/issues/179)).
+
+- **BUG-1 — pagination self-loop wedge** (`noetl/server#278`,
+  orchestrate-core → **v3.53.1**): a step whose own `next` arc re-enters
+  itself (`src == target`) was never classified as a loop back-edge — the
+  `#85` recency test needs `src.completed_at > target.completed_at`, which
+  for one step is `s > s` = false. The step wedged `Completed`, its exit arc
+  stayed Pending (the 14-event stall). Fix: treat a self-loop as a back-edge
+  directly; termination stays guard-driven. Regression test added.
+- **BUG-2 — large-result `artifact get` resolve 404** (`noetl/server#278` +
+  `noetl/worker#173` → **v3.53.1 / v5.70.2**): under dual-write retirement
+  (#104 OQ5, frozen) the `result_store` row is never written, but the worker
+  exposed the legacy ref as `_ref` and `/api/result/resolve` read only
+  `result_store`. Three coordinated fixes: worker exposes the canonical URI
+  as `_ref` when the tier is authoritative; server resolves a Canonical ref
+  from the JSON object tier; server lifts the object-store PUT body limit to
+  64 MB (the producer-stage silently 413'd a 15 MB result). Frozen OQ5
+  dual-write untouched.
+
+**Validation:** all five fixtures terminal `COMPLETED` in kind (server
+`v3.54.0-rc2` / worker `v5.71.0-rc1` local fix builds = released
+v3.53.1 / v5.70.2): max_iterations `333161728579735552`, retry
+`333161730580418560`, output_select `333161732509798400`, storage_tiers
+`333161735034769408` (15 MB tier), gcs_storage `333161736813154304`.
+Pointer bump: ai-meta `chore(sync): bump server f4a3616 + worker 7747d0b`.
+Kind left on the uniform fix baseline for the follow-up integration sweep.
+
 ## 2026-07-07 — EHDB durable event-log backend: prod-durability sign-off PACKAGE (ehdb#254 slice 6)
 
 **DOCS/PLANNING ONLY — no prod/GKE action, no flag flip, no cutover;
