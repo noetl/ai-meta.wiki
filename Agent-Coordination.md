@@ -427,7 +427,30 @@ Newest last. Append a line before you start and after you finish.
     repos/worker→0fb7ea5 + repos/ehdb-wiki→2c7165c; other dirty repos/* pointers NOT
     swept, no sibling revert · repos/noetl + repos/server untouched (Codex lane) ·
     review-gated PRs: none · prod/GKE: none
+
+2026-07-08 · Claude · Kind-first validation · done: **Phase 3 — #151
+    keychain-template gap FIXED (platform) + durable GSM bridge.** `{{ keychain.* }}`
+    in a tool config rendered empty → 401 because the drive
+    (orchestrate-core::build_tool_command, in the system/orchestrate wasm plug-in)
+    has no `keychain` in context. Fix DEFERS `keychain.*` through the drive
+    (render_value_deferring_keychain) + resolves TRANSIENTLY at user-worker
+    dispatch (secret never in noetl.event) + server resolves `kind: credential`
+    entries. PROVEN in kind: openai GET /v1/models 200 (deferred, no leak);
+    kind:credential probe deferred+resolved; amadeus token+search 200. NOT green =
+    external account limits (OpenAI chat 429 insufficient_quota billing; auth0
+    needs user creds) — like IBKR. Durable bridge: fixed-clusterIP 10.96.0.53 relay
+    + hostAliases + launchd shim; pod-restart proof PASSED. KNOWN FOLLOW-UP:
+    heavily-rerun execution_ai_analyze openai_triage resolves the key drive-side
+    (event-log exposure) while fresh probes defer — not root-caused. · repos/branches:
+    server#279, worker#174, e2e#85, ops#235 (kind images server:v3.54.0-rc4 /
+    worker:v5.71.0-rc3) · **PRs OPEN, NOT merged** (leak-flag surfaced) — no submodule
+    pointer bump · kind LOCAL only, NO GKE/prod · no secret values printed ·
+    review-gated PRs: server#279, worker#174, e2e#85, ops#235 · prod/GKE: none
 ```
+
+(Note: this mirror had drifted — missing the kind-first Phase 1/2 entries
+that landed on the repo copy `docs/AGENT-COORDINATION.md`; full back-fill is
+a follow-up.)
 
 ## Related
 
