@@ -465,6 +465,19 @@ Newest last. Append a line before you start and after you finish.
     (live gateway) SCOPED OUT. · ai-meta gitlink-only: server fe500df9, worker
     2031a8b4, e2e 252006f8, ops 541e6b0d, ehdb-wiki 96e31c0 · kind LOCAL only,
     NO GKE/prod · no secrets printed/committed · review-gated PRs: none (merged)
+
+2026-07-08 · Claude · EHDB integration · done: **EHDB perf/load-testing
+    Phase 1 — engine micro-benchmarks + design doc** (ehdb#261, project 4).
+    criterion benches over all 5 reference drivers + durable segment
+    event-log backend (`crates/ehdb-reference/benches/engine_micro.rs`);
+    bench-only, NO deploy. Baseline (M1 Max dev box): durable event-log
+    beats local_reference 2.7× at sustained append (255 vs 96 ev/s
+    @K=1000), flat ~3.9 ms/append fsync-bound, rotation ~2%, cold replay
+    ~185K ev/s; KV/object/vector reference = O(n)/op shadow-only. SLO
+    strawman for Alesha; Layer B in-cluster + EHDB-vs-incumbent head-to-head
+    = next phase. · shared surface: repos/ehdb (PR branch), repos/ehdb-wiki
+    (f887686). · repos/noetl + repos/server UNTOUCHED. · NO GKE/prod ·
+    review-gated PRs: ehdb#262 OPEN
 ```
 
 (Note: this mirror had drifted — missing the kind-first Phase 1/2 entries
