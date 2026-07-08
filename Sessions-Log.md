@@ -6,6 +6,28 @@ commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
+## 2026-07-07 — EHDB durable event-log backend: kind soak + crash recovery (ehdb#254 slice 5)
+
+**LOCAL kind only — no GKE/prod; `repos/noetl` + `repos/server` untouched.**
+Soaked the durable `durable_segment` event-log backend (durable slices 1–4,
+worker v5.70.0) under sustained real traffic in `kind-noetl` and proved crash
+recovery on a **real pod restart**. Built `localhost/noetl-worker:v5.70.0`
+(`podman save` + `kind load image-archive`), rolled onto the `noetl-worker-rust`
+user pool with `NOETL_EHDB_EVENTLOG_BACKEND=durable_segment` +
+`NOETL_EHDB_EVENTLOG_DURABLE_DIR=/ehdb-durable` on a 2 Gi RWO PVC.
+
+Proven: real drive events land in CRC-framed `seg-*.eslog` (slice-3 shared tier
+publishes byte-identical); **segment rotation fired in-cluster** (seg-0001
+sealed 8 387 133 B → seg-0002); `noetl_ehdb_eventlog_ops_total{outcome=mirrored}`
+past **11 731** with `last_degraded=0` and zero invalid/routed_away; **crash
+recovery** on `kubectl delete pod --force` → fresh pod on the same PVC kept the
+sealed segment byte-identical (`sha256 c2ba3d33…`), replayed + continued the
+gapless sequence, and `ehdb-selfcheck durable-eventlog` reopened read-only
+replaying **11 856 records**. Left in SHADOW on v5.70.0 durable_segment for
+observation. Slice 6 (prod §C sign-off) remains. Detail: ehdb-wiki
+[Design-Durable-EventLog-Backend](https://github.com/noetl/ehdb/wiki/Design-Durable-EventLog-Backend#kind-soak-slice-5-landed)
+(`8b20f73`), [ehdb#254](https://github.com/noetl/ehdb/issues/254).
+
 ## 2026-07-04 — Agent-Coordination surface added (Claude ⇄ Codex deconfliction board)
 
 Documentation / wiki / pointer only — **no code, no prod, no flag change.**
