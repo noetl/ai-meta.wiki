@@ -478,6 +478,25 @@ Newest last. Append a line before you start and after you finish.
     = next phase. · shared surface: repos/ehdb (PR branch), repos/ehdb-wiki
     (f887686). · repos/noetl + repos/server UNTOUCHED. · NO GKE/prod ·
     review-gated PRs: ehdb#262 OPEN
+
+2026-07-08 · Claude · EHDB integration · done: **EHDB perf/load-testing
+    Layer B — in-cluster load harness + EHDB-vs-incumbent head-to-head**
+    (ehdb PR #263, Refs #261; ran in kind, harness only, NO GKE/prod, no
+    platform source changed). Same-VM head-to-head (~400B envelope):
+    incumbent Postgres+NATS append ~2150 ev/s p50 12.6ms/p99 52.5ms
+    (0 fail); EHDB durable **local engine primitive** fresh-segment
+    ~3–10ms (corroborates Layer A 3.9ms); EHDB **as-deployed shared-tier**
+    shadow mirror ~0.55–1.7s/append (p99 ~1.17s), throttles worker to
+    ~1–2/s + backlog. Headline: `SharedTierEventLog::append` re-publishes
+    the whole active segment synchronously in `emit_event` (O(segment)) —
+    bottleneck is the shared-publish strategy, NOT engine/VM-fsync
+    (fresh seg ~3–10ms vs 20MB seg ~0.55–1.7s). SLO split-by-backend;
+    follow-up = incremental shared publish + off-hot-path (group-commit
+    secondary). · shared surface: repos/ehdb (PR branch, unmerged),
+    repos/ehdb-wiki (ae206a3). · ai-meta gitlink-only: repos/ehdb-wiki
+    only; repos/ehdb pointer stays at main until #263 merges. ·
+    repos/noetl + repos/server + worker-runtime UNTOUCHED. · NO GKE/prod ·
+    review-gated PRs: ehdb#263 OPEN
 ```
 
 (Note: this mirror had drifted — missing the kind-first Phase 1/2 entries
