@@ -446,6 +446,25 @@ Newest last. Append a line before you start and after you finish.
     worker:v5.71.0-rc3) · **PRs OPEN, NOT merged** (leak-flag surfaced) — no submodule
     pointer bump · kind LOCAL only, NO GKE/prod · no secret values printed ·
     review-gated PRs: server#279, worker#174, e2e#85, ops#235 · prod/GKE: none
+
+2026-07-08 · Claude · Kind-first validation · done: **Phase 3.5 — #151 PRs
+    MERGED, event-log leak FIXED before merge, Auth0 GREEN, OpenAI+IBKR scoped
+    out.** Re-verification caught a real leak: a fresh hop≥2 keychain-http step
+    (openai_triage shape) leaked `Bearer sk-<key>` into command.issued on rc3.
+    Root cause = the off-server `__orchestrate__` (wasm) drive command had
+    keychain injected into its context by the worker's generic dispatch (its
+    input embeds follow-up steps' `{{ keychain.* }}`), then persisted it into
+    the follow-up command.issued. Fix (worker#174): skip keychain inject/render
+    for the drive command; keychain resolves only at terminal user-pool
+    dispatch. Rebuilt worker:v5.71.0-rc4, rolled 4 pools; before/after `Bearer
+    sk-<LEAKED>` → `Bearer {{ keychain.* }}` (0 leaks), regression test added.
+    MERGED (squash): server#279→v3.53.2 (fe500df9), worker#174→v5.70.3
+    (2031a8b4), e2e#85 (252006f8), ops#235 (541e6b0d). Auth0 password-grant
+    GREEN via GSM-backed password (never plaintext): HTTP 200 + real
+    access_token, COMPLETED, eid 333298747507216384. OpenAI (429 quota) + IBKR
+    (live gateway) SCOPED OUT. · ai-meta gitlink-only: server fe500df9, worker
+    2031a8b4, e2e 252006f8, ops 541e6b0d, ehdb-wiki 96e31c0 · kind LOCAL only,
+    NO GKE/prod · no secrets printed/committed · review-gated PRs: none (merged)
 ```
 
 (Note: this mirror had drifted — missing the kind-first Phase 1/2 entries
