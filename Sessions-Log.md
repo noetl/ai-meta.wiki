@@ -6,6 +6,33 @@ commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
+## 2026-07-07 — EHDB durable event-log backend: prod-durability sign-off PACKAGE (ehdb#254 slice 6)
+
+**DOCS/PLANNING ONLY — no prod/GKE action, no flag flip, no cutover;
+`repos/noetl` + `repos/server` untouched; no Rust/infra code change.**
+Assembled the **slice-6 prod-durability sign-off package** — decision-ready
+evidence for clearing the tier-1 prod-cutover **§C durability gate**. New
+ehdb-wiki page
+[Runbook-Durable-EventLog-Prod-Signoff](https://github.com/noetl/ehdb/wiki/Runbook-Durable-EventLog-Prod-Signoff):
+a **go/no-go checklist** (D1–D11: D1/D2/D6/D8/D10 **MET**; D3/D4/D5/D7/D9
+mechanism-MET but **NEEDS-PROD-VERIFICATION** — only a real GKE PVC + traffic
+can close them, which the prod durable-shadow soak does; **D11 = GAP**, no
+segment GC); an **evidence bundle** (slices 1–5 PRs/tests + the slice-5 kind
+soak: rotation `seg-0001` 8 387 133 B, metrics past 11 731 zero invalid/
+degraded, crash recovery `sha256 c2ba3d33…` byte-identical + replay 11 856);
+a **residual-risk register** (R1 segment-GC = Stage-C blocker; R2 GKE storage
+class; R3 multi-replica affinity on the real event-writer pool; R4–R7); and the
+**extended durable rollout sequence** (A′ deploy **v5.70.1** flags-off → B′ prod
+durable-shadow on a PVC → C′ durable-primary, separately gated) with metrics/
+alerts + per-step rollback — extending, not duplicating, the tier-1 runbook.
+**Verdict: GO to prod durable-SHADOW; Stage C durable-PRIMARY gated on the soak
++ the segment-GC decision.** Cross-linked from the tier-1 runbook (§C update +
+Related), the design page, and `_Sidebar`. ehdb#254 slice-6 package comment
+posted; **slice-6 box left UNCHECKED** (for after the actual prod sign-off).
+**Gated action awaiting Alesha's go: Stage A′ + B′ (prod durable-shadow); Stage
+C′ NOT authorised by this sign-off.** ehdb-wiki `f009220`; ai-meta gitlink-only
+(`repos/ehdb-wiki`→`f009220`), no sibling `repos/*` pointers swept.
+
 ## 2026-07-07 — EHDB durable event-log backend: kind soak + crash recovery (ehdb#254 slice 5)
 
 **LOCAL kind only — no GKE/prod; `repos/noetl` + `repos/server` untouched.**
