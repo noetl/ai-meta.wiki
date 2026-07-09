@@ -497,6 +497,24 @@ Newest last. Append a line before you start and after you finish.
     only; repos/ehdb pointer stays at main until #263 merges. ·
     repos/noetl + repos/server + worker-runtime UNTOUCHED. · NO GKE/prod ·
     review-gated PRs: ehdb#263 OPEN
+2026-07-08 · Claude · EHDB perf · done: **shared-tier publish O(segment)
+    FIXED (ehdb#264 via #265+#266) + kind-validated — fix CORRECTED the
+    Layer-B headline.** #263 merged (d5ed46d). #265 = append-delta publish;
+    #266 = persist resumable XxHash on the segment sidecar (worker builds
+    the stack PER OP → in-memory cache useless). Shared publish now O(delta):
+    micro-bench `append_at_size` flat ~12–13ms @ 100/2000/10000; 227 tests
+    pass. Rebuilt worker `v5.72.0-ehdb266`, rolled user+system pools (2
+    pre-wedged subscription pools reverted rc4). **CORRECTED HEADLINE:** the
+    deployed per-op cost is dominated by a SEPARATE O(segment) —
+    `DurableSegmentStore::open` replays every segment on the per-op stack
+    build — NOT the shared publish. Proven: fresh ~4ms; cost scales with
+    LOCAL size (8MB~0.2s/20MB~0.6s) while shared O(delta); deployed
+    `ehdb-drive` ~1.3/s p99~1.65s UNCHANGED. Filed **ehdb#267** (local
+    replay-on-open). #264 CLOSED. · ai-meta gitlink-only: repos/ehdb →
+    a36484f + repos/ehdb-wiki → 763147d. · worker pin bump on branch
+    `chore/bump-ehdb-pin-264` (inert deployed until #267). · repos/noetl +
+    repos/server UNTOUCHED. · NO GKE/prod · no secret values · review-gated
+    PRs: ehdb#265+#266 MERGED
 ```
 
 (Note: this mirror had drifted — missing the kind-first Phase 1/2 entries
