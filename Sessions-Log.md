@@ -6,6 +6,37 @@ commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
+## 2026-07-09 — E2E fixture reconciliation: 6 drifted fixtures (2 green, 1 quarantined, 3 known-skip)
+
+**LOCAL kind only — no GKE/prod touched.** Reconciled 6 `noetl/e2e`
+fixtures carrying input-DSL drift on top of retired/unsupported
+capabilities.
+
+- **Rust tools fix** — [noetl/tools#83](https://github.com/noetl/tools/pull/83)
+  → **noetl-tools 3.19.2**: `transfer_http_to_postgres` now assembles the
+  target Postgres DSN from alias-resolved credential fields (host/port/user/
+  password/database in `target.extra`), mirroring the snowflake→postgres path,
+  instead of requiring a literal `target.connection`. +3 unit tests.
+- **e2e** — [noetl/e2e#86](https://github.com/noetl/e2e/pull/86): rewrote
+  `multi_playbook_batch` `store_results` (unsupported `kind: duckdb` PG-ATTACH →
+  direct `kind: postgres` INSERT); quarantined `spike_e2e_test` (retired AI-OS
+  `tool: agent framework=noetl`, never ported to Rust); DSL-modernized
+  `container_postgres_init` (flat snake_case + `env:` array) and
+  `tradedb_{create_db,bootstrap}` (`script:`+`with:` → inline `command:`) as
+  documented known-skips.
+- **Validation** — built worker image `v5.72.1-transfer3192` (noetl-tools
+  3.19.2), loaded into kind, rolled user + system pools uniformly.
+  `http_to_postgres_transfer` → **100 rows transferred** (green, added to the
+  `core` gate); `multi_playbook_batch` → `total_records=1` (green, run-on-demand
+  composition fixture). Before-fix repro captured the exact
+  `Target connection string required` error.
+- **Pointers** — ai-meta gitlink-only bump: `repos/tools` 90043bd + `repos/e2e`
+  5c69452.
+- **Follow-ups** — [#180](https://github.com/noetl/ai-meta/issues/180) container
+  image, [#181](https://github.com/noetl/ai-meta/issues/181)/[#182](https://github.com/noetl/ai-meta/issues/182)
+  IQT-submodule SQL, [#183](https://github.com/noetl/ai-meta/issues/183)
+  http→postgres int4/i64 param-coercion tool gap.
+
 ## 2026-07-08 — Kind full-functionality: two platform bugs FIXED (pagination self-loop + large-result resolve)
 
 **LOCAL kind only — no GKE/prod touched.** Fixed the two platform
