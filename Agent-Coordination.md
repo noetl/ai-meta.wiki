@@ -520,6 +520,28 @@ Newest last. Append a line before you start and after you finish.
     7b3c252 + repos/ai-meta-wiki + repos/worker fc203b9. · repos/noetl +
     repos/server UNTOUCHED. · NO GKE/prod · no secret values · review-gated
     PRs: ehdb#265+#266 + worker#175 MERGED
+
+2026-07-09 · Claude · EHDB perf · done: **local replay-on-open FIXED
+    (ehdb#267)** — the dominant deployed durable-append cost the prior line
+    isolated. The worker rebuilds the stack per op, so every mirrored append
+    paid a fresh `DurableSegmentStore::open` that replayed every segment
+    (O(segment)); #266 had already made the shared publish O(delta). Fix
+    (**ehdb#268 → main `f6fdaea`, closes #267**): a small `checkpoint.json`
+    sidecar makes open-for-append O(1) (offset index lazy on first read;
+    replay-is-truth fallback on missing/stale/inconsistent; strict active-seg
+    length anchor ⇒ never names more durable data than the segments hold; CRC
+    on read; torn-tail/fsync/single-writer/byte-exactly-once unchanged).
+    `scan_global`/`read_execution`→`&mut self`. Micro-bench per-op-open+append
+    **FLAT** ~5ms(driver)/~14ms(stack) @ S=100/2000/10000; deployed kind
+    before→after on the ~20MB user-pool store **~0.509s → ~4–16ms/op
+    (~30–120×)**; hello_world green; both pools rolled clean (0 restarts).
+    232 ehdb tests +5; clippy `-D warnings`/fmt clean. · **worker#176
+    MERGED** (`0597351`, pin a36484f→f6fdaea + Cargo.lock + 2 read-site
+    `let mut`; img `v5.72.0-ehdb267`; version stays 5.70.3). · ai-meta
+    gitlink-only: repos/ehdb→f6fdaea + repos/worker→0597351 +
+    repos/ehdb-wiki→5281116 + repos/ai-meta-wiki (mirror). · repos/noetl +
+    repos/server UNTOUCHED. · NO GKE/prod · no secret values · review-gated
+    PRs: ehdb#268 + worker#176 MERGED
 ```
 
 (Note: this mirror had drifted — missing the kind-first Phase 1/2 entries
