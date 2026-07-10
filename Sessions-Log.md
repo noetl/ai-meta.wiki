@@ -6,6 +6,38 @@ commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
+## 2026-07-10 — External EHDB driver MVP — Flight SQL projection reads, built + kind-validated
+
+**LOCAL kind only — no GKE/prod; `noetl.event` untouched; no secrets
+committed; PRs left for review (not merged); code pointer bumps held
+until merge.** Alesha accepted all 5 RFC decisions
+([noetl/ai-meta#184](https://github.com/noetl/ai-meta/issues/184)); built
+the MVP: a read-only **Arrow Flight SQL** surface over the projection
+read-model tier so applications *outside* the platform can open a
+connection and `SELECT ... FROM executions`.
+
+Three PRs (open for review): **[noetl/ehdb#272](https://github.com/noetl/ehdb/pull/272)**
+— `ehdb-service` Flight SQL surface (`ProjectionReadModel` seam over the
+#178 `ProjectionDriver` read contract — not forked; `FlightSqlProjectionService`
++ `serve()`; `ReadTokenVerifier` seam; 8 tests). **[noetl/worker#180](https://github.com/noetl/worker/pull/180)**
+— dedicated `flight_sql_endpoint` fronting the worker (off-by-default +
+**fail-closed**; `KeychainReadTokenVerifier` resolves the scoped token via
+the keychain → GSM, zeroized + constant-time; 5 tests). **[noetl/ops#236](https://github.com/noetl/ops/pull/236)**
+— dedicated `noetl-ehdb-flightsql` kind Deployment+Service + `pyarrow`
+external client. Merge order: ehdb#272 first (worker pins both ehdb crates
+to the same rev).
+
+**Kind validation PASSED** (image `localhost/noetl-worker:ehdb-flightsql-184`):
+an external `pyarrow` Flight SQL client read a **real projection row**
+(`execution 777001`, secret-free Arrow schema) from the dedicated endpoint
+(`:8092`, fronting the worker — not the server); SQL projection + `WHERE`
+filter work; **fail-closed** (refused to start without the token alias);
+**auth enforced** (missing token → `unauthenticated`); **read-only
+enforced** (`DELETE` → rejected). RFC updated to Status: Accepted +
+MVP-validated (ehdb-wiki `8547c83`). Wiki gitlink bumps `repos/ehdb-wiki`
++ `repos/ai-meta-wiki`; code pointers (`repos/ehdb`/`worker`/`ops`) held
+until the PRs merge.
+
 ## 2026-07-10 — RFC: external EHDB driver (design-first) — outward-facing read access for third-party apps
 
 **Design only — no implementation; no GKE/prod; no secrets.** Wrote a
