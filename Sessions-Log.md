@@ -6,6 +6,38 @@ commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
+## 2026-07-10 — EHDB segment-GC worker wiring + in-kind soak: D11 fully closed (mechanism + deployed exercise)
+
+**LOCAL kind only — no GKE/prod; `noetl.event` never purged; no secrets.**
+The operational step that turns D11 from "mechanism proven" (engine PRs
+ehdb#269 local + ehdb#270 shared-tier, merged) into "running + proven in kind".
+Tracks [ehdb#254](https://github.com/noetl/ehdb/issues/254).
+
+- **Merged [noetl/worker#177](https://github.com/noetl/worker/pull/177) → worker
+  main `b25263f`** (`bca3e25` + release-version commit). A periodic `eventlog_gc`
+  task reclaims each **owned** shard (local + shared via `reclaim_shard`) on a
+  `spawn_blocking` thread, gated off on every axis (`durable_segment` +
+  `NOETL_EHDB_EVENTLOG_GC=consumer_ack` + `NOETL_EHDB_EVENTLOG_GC_INTERVAL_SECS>0`
+  + data-plane contract). A **process-global per-shard advisory lock** serializes
+  GC against the per-op append path (resolves the two-writers-per-shard fork +
+  closes a latent append↔append race). `noetl_ehdb_eventlog_gc_*` metrics;
+  `ehdb-selfcheck durable-eventlog-gc [--drive 1]`. ehdb-reference pin → `adca378`.
+- **In-kind soak (worker `v5.72.3-ehdbgc254`, user pool, `/ehdb-durable` PVC,
+  GC + interval=30s):** periodic task spawned + healthy
+  (`eventlog_gc_ops_total{outcome="noop"}`, `last_ok=1` — correct noop, the
+  shadow store has no consumer); `--drive 1` on the real PVC reclaimed shared
+  **40 → 10** at watermark 30, `gc_holds=true` (replay + cold-load + new-owner
+  hydrate coherent); **0 restarts**. User + system pools rolled uniform.
+- **D11: FULLY CLOSED** — local + shared GC merged, periodic wiring merged +
+  soak-proven in kind. **Fork surfaced:** the deployed `shadow` event-log has no
+  durable consumer, so interest-based GC reclaims nothing organically (correct);
+  a **limits-based retention mode** (keep-last-N / max-age) for shadow, or a
+  primary-consumer, is the one remaining **optional** follow-up. Prod go/no-go
+  (Alesha) stays separate.
+- **Trails** — ehdb-wiki `d68b988`
+  ([Design § Worker periodic invocation](https://github.com/noetl/ehdb/wiki/Design-Durable-EventLog-Backend) +
+  Sessions-Log); ai-meta gitlink bump `repos/worker`→`b25263f`.
+
 ## 2026-07-09 — EHDB shared-tier segment GC: coherent reclamation across the shared medium (D11 done for both topologies)
 
 **LOCAL/engine only — no GKE/prod; `noetl.event` never purged; no secrets.**
