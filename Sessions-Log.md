@@ -6,6 +6,35 @@ commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
+## 2026-07-09 — EHDB shared-tier segment GC: coherent reclamation across the shared medium (D11 done for both topologies)
+
+**LOCAL/engine only — no GKE/prod; `noetl.event` never purged; no secrets.**
+Follow-up to the same-day local-GC merge: made segment GC coherent for the
+**shared-medium** topology (the deployed shape — single-writer system pool + a
+shared PVC), so a non-owner cold-load / new-owner hydrate never re-pull a
+reclaimed segment and diverge.
+
+- **Merged [noetl/ehdb#270](https://github.com/noetl/ehdb/pull/270) → ehdb main
+  `adca378`** (squash). A monotonic per-shard **cross-replica reclaim watermark**
+  on the shared medium (`put_reclaim_watermark` / `reclaim_watermark` /
+  `delete_segment`; defaults error so a non-capable backend refuses shared GC).
+  `SharedTierEventLog::reclaim_shard` reclaims local + shared **watermark-first**
+  (reconcile → plan → **commit watermark** → reclaim local → delete shared) —
+  committing before any delete removes the divergence; readers skip
+  `<= watermark`. `reconcile_owned_shard` realigns a crashed owner. Store
+  refactored into `plan_reclaim` (decision) + `apply_reclaim` / `reclaim_to_segment`.
+- **Validation** — 248 tests (+5 shared-GC incl. a **crash-window reconcile**
+  test); clippy `-D warnings` + fmt clean. CLI `durable-eventlog-shared-gc`:
+  shared pruned **40 → 10** objects at watermark 30, cold-load + new-owner both
+  coherent. `eventlog_shared_tier_gc` bench ~25 ms @ S=50 / ~38 ms @ S=150.
+- **D11: GAP → delivered + drive-tested for BOTH single-writer local (PVC) AND
+  shared-medium.** Remaining is **operational**: worker periodic-invocation
+  wiring + an in-cluster GC soak (started next).
+- **Trails** — ehdb-wiki `94afe29`
+  ([Design § Shared-tier reclamation](https://github.com/noetl/ehdb/wiki/Design-Durable-EventLog-Backend) +
+  Sessions-Log); [ehdb#254](https://github.com/noetl/ehdb/issues/254) comment;
+  ai-meta gitlink bump (`repos/ehdb`→`adca378`, `repos/ehdb-wiki`→`94afe29`).
+
 ## 2026-07-09 — EHDB durable event-log segment GC: the R1 / D11 gap (Stage-C blocker) closed for single-writer local
 
 **LOCAL/engine only — no GKE/prod; Postgres `noetl.event` never purged; no
