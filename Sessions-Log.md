@@ -6,6 +6,42 @@ commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
+## 2026-07-09 — EHDB durable event-log segment GC: the R1 / D11 gap (Stage-C blocker) closed for single-writer local
+
+**LOCAL/engine only — no GKE/prod; Postgres `noetl.event` never purged; no
+secrets.** Closed the segment-GC gap the EHDB prod-durability sign-off named as
+**residual-risk R1 / D11 — the Stage-C blocker**: durable-backend slices 1–5
+never reclaimed a sealed segment, so under `KeepAll`+`primary` the on-disk store
+grew unbounded (durable-primary cutover could not be authorised).
+
+- **Merged [noetl/ehdb#269](https://github.com/noetl/ehdb/pull/269) → ehdb main
+  `93f3060`** (squash). Interest-based segment GC (consumer-ack watermark) in
+  `ehdb-reference::durable_eventlog`, behind `NOETL_EHDB_EVENTLOG_GC=consumer_ack`
+  (**off by default**): a sealed segment is reclaimable once every durable
+  consumer has acked past its last global sequence, respecting a
+  `min_retained_segments` floor.
+- **Invariants preserved** — **base offset** (retained log
+  gapless-from-`reclaimed+1`; `reclaimed_through==0` default ⇒ byte-identical to
+  pre-GC); durable `fsync`'d `reclaim.json` manifest = the crash-atomic commit
+  point (crash mid-GC re-deletes below-watermark leftovers on the next open,
+  both the replay and O(1) checkpoint-trust paths); **write-forward** of consumer
+  `Ack` frames before unlink so replay-is-truth reconstructs consumer state.
+  Fixed `tail()` to compute pending off the absolute tip, not the retained count.
+- **Validation** — 242 tests pass (+10 GC tests incl. crash-mid-GC-via-manifest);
+  clippy `-D warnings` + fmt clean. CLI drive (`durable-eventlog-gc`, 40 events /
+  220 B segments): **41 → 11** segments reclaimed at watermark 30, all invariants
+  hold. `eventlog_segment_gc` criterion group added (~16.6 ms @ S=200, tracks the
+  retained set, not S).
+- **D11 verdict: GAP → mechanism delivered + proven for single-writer local (PVC).**
+  Unblocks the Stage-C durable-primary consideration for that topology.
+  **Shared-tier object reclamation + watermark coherence is the one remaining
+  follow-up** (else `hydrate`/`cold_load` re-pull reclaimed segments from shared
+  and diverge) — started this session.
+- **Trails** — ehdb-wiki `e830957`
+  ([Design: Durable Event-Log Backend § Segment GC](https://github.com/noetl/ehdb/wiki/Design-Durable-EventLog-Backend) +
+  Sessions-Log); [ehdb#254](https://github.com/noetl/ehdb/issues/254) comment;
+  ai-meta gitlink bump (`repos/ehdb`→`93f3060`, `repos/ehdb-wiki`→`e830957`).
+
 ## 2026-07-09 — E2E fixture reconciliation: 6 drifted fixtures (2 green, 1 quarantined, 3 known-skip)
 
 **LOCAL kind only — no GKE/prod touched.** Reconciled 6 `noetl/e2e`
