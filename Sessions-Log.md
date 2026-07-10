@@ -6,6 +6,39 @@ commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
+## 2026-07-10 — RFC: external EHDB driver (design-first) — outward-facing read access for third-party apps
+
+**Design only — no implementation; no GKE/prod; no secrets.** Wrote a
+design-first RFC for an **external driver** so applications *outside* the
+NoETL platform (third-party apps, BI tools, notebooks) can open a
+connection and read EHDB's engine tiers (event-log, projection, KV,
+object, vector). Distinct from the internal query interface
+([#178](https://github.com/noetl/ai-meta/issues/178) — operator-facing
+server API + `noetl ehdb query` CLI). Grounded in what exists: the #178
+read contract (read-only, secret-free, bounded) and the **`ehdb-service`
+Arrow Flight scaffold** already in-tree (`LocalArrowFlightServer`,
+`FlightAuthPolicy::ExternalRequired`, tenant/namespace/principal scope
+policies, scan/result codecs — but loopback-only, no TLS/external
+identity, not linked into any deployed binary).
+
+**Recommendation:** Arrow Flight + Flight SQL over a **dedicated
+data-plane endpoint fronting the worker** (loose coupling preserved —
+not the control-plane server); scoped **read-only** API tokens
+(keychain/GSM); committed/materialized-only reads; `pyarrow.flight`
+client for free + a Rust `ehdb-client` reference crate; phased MVP
+(projection tier over Flight SQL in kind) → non-relational tiers →
+ecosystem/scale → deferred read-write. **Platform data only — never
+business data; secrets never enter the driver surface.**
+
+**Five decision forks surfaced for Alesha:** wire protocol (Flight vs
+pgwire) · query surface (hybrid SQL+typed) · endpoint placement · auth
+model · read-only MVP.
+
+RFC: [RFC: External EHDB Driver](https://github.com/noetl/ehdb/wiki/RFC-External-EHDB-Driver)
+(ehdb-wiki `7935928`). Tracking issue
+[noetl/ai-meta#184](https://github.com/noetl/ai-meta/issues/184) (ai-task,
+on roadmap board 3). ai-meta gitlink bump `repos/ehdb-wiki`→`7935928`.
+
 ## 2026-07-10 — EHDB segment-GC limits-based retention: a shadow store can self-bound without a consumer
 
 **LOCAL kind only — no GKE/prod; `noetl.event` never purged; no secrets.**
