@@ -6,6 +6,39 @@ commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
+## 2026-07-10 — EHDB segment-GC limits-based retention: a shadow store can self-bound without a consumer
+
+**LOCAL kind only — no GKE/prod; `noetl.event` never purged; no secrets.**
+The optional follow-up after the GC arc closed: interest-based GC reclaims
+nothing without a durable consumer, so the deployed `shadow` event-log never
+self-bounds. Added a **limits-based retention** mode (keep-last-N segments) that
+reclaims independent of consumer interest. Tracks
+[ehdb#254](https://github.com/noetl/ehdb/issues/254).
+
+- **Merged [noetl/ehdb#271](https://github.com/noetl/ehdb/pull/271) → ehdb main
+  `49db503`** (engine) + **[noetl/worker#178](https://github.com/noetl/worker/pull/178)
+  → worker `ae6dca0`** (knob) + **[noetl/worker#179](https://github.com/noetl/worker/pull/179)
+  → worker main `521fd10`** (re-pin ehdb to the merged #271 SHA; #178 had pinned
+  the pre-merge branch commit).
+- **Composition** (the load-bearing part): `plan_reclaim` folds interest +
+  retention into one effective boundary —
+  `boundary = retention ? min(retention_target, interest_ceiling∞) : interest_ceiling0`.
+  Interest is a ceiling (never reclaim past a real consumer's ack cursor);
+  retention drives when there is no consumer; interest-only + no consumer stays
+  "reclaim nothing"; `min_retained_segments` is the hard floor. The **only engine
+  change is inside `plan_reclaim`** — watermark-first commit, shared-tier
+  cold-load/hydrate coherence, per-shard lock all inherit unchanged.
+- **Keep-last-N (count), not max-age** — mtime resets on hydrate/cold-load so
+  max-age would mis-fire across ownership transfer; count is intrinsic.
+- **Config:** `NOETL_EHDB_EVENTLOG_GC_MAX_RETAINED_SEGMENTS` (unset ⇒
+  interest-only) + worker `NOETL_EHDB_EVENTLOG_SEGMENT_MAX_BYTES` tunable.
+- **Validation:** 251 tests (+3 retention: self-bounds a consumer-less store,
+  never reclaims ahead of a lagging consumer, respects the min floor); clippy +
+  fmt clean; bench gains a retention variant. **Organic in-kind soak pending**
+  (retention image `v5.72.4-ehdbgcret254`).
+- **Trails** — ehdb-wiki (retention design); ai-meta gitlink bump
+  `repos/ehdb`→`49db503` + `repos/worker`→`521fd10`.
+
 ## 2026-07-10 — EHDB segment-GC worker wiring + in-kind soak: D11 fully closed (mechanism + deployed exercise)
 
 **LOCAL kind only — no GKE/prod; `noetl.event` never purged; no secrets.**
