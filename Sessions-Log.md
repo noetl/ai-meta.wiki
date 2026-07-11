@@ -6,7 +6,56 @@ commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
-## 2026-07-10 — External EHDB driver MVP — Flight SQL projection reads, built + kind-validated
+## 2026-07-10 — Merged both code-complete EHDB features (Query Interface #178 + external Flight SQL driver #184) — 7 PRs, cross-repo pin reconciled
+
+**LOCAL kind only — no GKE/prod; `noetl.event` never purged; no secrets
+committed.** Alesha authorized merging **all** pending PRs across the two
+code-complete EHDB features. Merged in dependency order with worker
+cross-repo pin reconciliation, then gitlink-only ai-meta pointer bumps.
+
+**Merge order + SHAs.** (1) **[noetl/ehdb#272](https://github.com/noetl/ehdb/pull/272)**
+first (squash) → ehdb main **`9b36d15`** — the `ehdb-service` Flight SQL
+projection surface both worker crates pin to. (2) **[noetl/worker#181](https://github.com/noetl/worker/pull/181)**
+(query handler, no pin change) → then **[noetl/worker#180](https://github.com/noetl/worker/pull/180)**
+re-pinned: **both** `ehdb-reference` **and** `ehdb-service` moved from the
+PR-branch SHA `bb2adf12` → the merged ehdb SHA **`9b36d15`** (Cargo.toml +
+Cargo.lock), main merged in first so `mod.rs` keeps both the
+`flight_sql_endpoint` and `query` modules, `cargo check` green → worker
+main **`1014fc8`** on a **single coherent ehdb pin** (release automation
+also cut **v5.73.0**). (3) **[noetl/server#280](https://github.com/noetl/server/pull/280)**
+→ server main **`1c062c2`**; **[noetl/cli#62](https://github.com/noetl/cli/pull/62)**
+→ cli main **`c168f42`**. (4) **[noetl/ops#237](https://github.com/noetl/ops/pull/237)**
+(server→worker query URL) + **[noetl/ops#236](https://github.com/noetl/ops/pull/236)**
+(Flight SQL kind Deployment + pyarrow client) — no file overlap → ops main
+**`98615ba`**.
+
+**Pin reconciliation (the load-bearing step).** worker#180's branch pinned
+the ehdb crates to the #272 *branch* head; squash-merging #272 minted a new
+merge SHA, so the branch was re-pinned to `9b36d15` before merge. worker main
+ends with `ehdb-reference` == `ehdb-service` == `9b36d15` — no split pin (a
+split would pull two incompatible copies of `ehdb-reference`).
+
+**Wiki (same change set).** ehdb-wiki `EHDB-Query-Interface.md` → direct
+HTTP relay to worker `:9090` (not the drive) — `2426b71`; server-wiki
+`deployment-specification.md` → `NOETL_EHDB_WORKER_QUERY_URL` — `ad54213`;
+worker-wiki `deployment-specification.md` → the `#178` tier-query route +
+the `#184` Flight SQL driver env vars (`NOETL_EHDB_FLIGHT_SQL*`, port 8092,
+fail-closed) — `f2f159a`.
+
+**ai-meta pointer bump** — gitlink-only via temp-index off HEAD for
+`repos/{ehdb,worker,server,cli,ops}` + the three wikis; verified the diff is
+exactly those gitlinks (no sibling sweep of the pre-existing dirty `repos/*`).
+
+**Caveat honored:** these merges land **before** the in-kind end-to-end
+proof. The two pending kind validations (a single worker build off the
+merged mains) run next on the pull model: **#178** — eventlog+kv shadow →
+drive a real playbook → `noetl ehdb query tier` → server → worker → real
+records + a durable multi-shard merged scan; **#184** — deploy the dedicated
+`:8092` Flight SQL endpoint + scoped keychain read token → pyarrow Flight SQL
+client reads real `executions` rows + the no-token-rejected negative. If kind
+surfaces a real problem the fix is forward (small follow-up PR), not a revert.
+
+
 
 **LOCAL kind only — no GKE/prod; `noetl.event` untouched; no secrets
 committed; PRs left for review (not merged); code pointer bumps held
