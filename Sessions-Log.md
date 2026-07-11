@@ -46,14 +46,32 @@ fail-closed) — `f2f159a`.
 `repos/{ehdb,worker,server,cli,ops}` + the three wikis; verified the diff is
 exactly those gitlinks (no sibling sweep of the pre-existing dirty `repos/*`).
 
-**Caveat honored:** these merges land **before** the in-kind end-to-end
-proof. The two pending kind validations (a single worker build off the
-merged mains) run next on the pull model: **#178** — eventlog+kv shadow →
-drive a real playbook → `noetl ehdb query tier` → server → worker → real
-records + a durable multi-shard merged scan; **#184** — deploy the dedicated
-`:8092` Flight SQL endpoint + scoped keychain read token → pyarrow Flight SQL
-client reads real `executions` rows + the no-token-rejected negative. If kind
-surfaces a real problem the fix is forward (small follow-up PR), not a revert.
+**Kind validation PASSED** (both features, off the merged mains — one worker
+build `localhost/noetl-worker:ehdb178184-merged` + one server build
+`localhost/noetl-server:ehdb178-merged`, loaded into kind, no GKE/prod):
+
+- **#178** — rolled the user pool (`noetl-worker-rust`, already `NOETL_EHDB_EVENTLOG=shadow`
+  + `NOETL_EHDB_KV=shadow` + `durable_segment` on a PVC, 1 replica) onto the
+  merged worker and the server onto the merged image with
+  `NOETL_EHDB_WORKER_QUERY_URL` → `noetl-worker-rust-metrics:9090`. Drove a real
+  playbook (`test/vars_simple`, COMPLETED). `GET /api/ehdb/tiers/eventlog`
+  (the exact endpoint `noetl ehdb query tier` wraps) → server relays a **direct
+  HTTP read** to the worker → `outcome=served`, `op=scan_merged` (the **durable
+  multi-shard merged scan**), real records (`execution_id`/`global_sequence`/
+  `payload`/`transaction_id`). `tier=kv` → `served` with a real entry. The
+  server never opened tier storage.
+- **#184** — rolled the dedicated `noetl-ehdb-flightsql` pool (`:8092`,
+  non-loopback, fail-closed, token alias `ehdb-flight-read`) onto the merged
+  worker; re-seeded the scoped read token in the keychain; seeded a projection
+  row. **pyarrow Flight SQL client** (outside-the-platform): valid token →
+  real `executions` projection row (schema + `status=completed`); **no token →
+  `FlightUnauthenticatedError: missing authorization header`**; wrong token →
+  `invalid or unauthorized token` (constant-time reject). Read-only, no secrets
+  on the wire.
+
+Closed [noetl/ai-meta#178](https://github.com/noetl/ai-meta/issues/178);
+[#184](https://github.com/noetl/ai-meta/issues/184) MVP landed + validated,
+umbrella stays open for the future read-write phases.
 
 
 
