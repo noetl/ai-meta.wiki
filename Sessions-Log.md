@@ -6,6 +6,20 @@ commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
+## 2026-07-12 — EHDB durable event-log: ✅ Alesha APPROVED GO to prod durable-SHADOW (sign-off recorded, no prod action)
+
+Recorded the durability sign-off decision — **DOCS ONLY, no prod/GKE flag flipped
+by any agent.** Alesha approved **GO to prod durable-SHADOW**; the §C durability
+gate is signed off for the shadow stage; **ehdb#254 slice-6 box CHECKED**. Scope
+= durable-SHADOW only; durable-primary (Stage C) stays separately gated (≥24 h
+clean shadow window + retention policy on the writer pool + R2/R3
+storage-class/topology). Refreshed the durable-shadow runbook for the prod team
+(Stage A′ image → current durable-capable release with GC+retention default-off;
+Stage B′ + recommended retention config to bound the shadow PVC; §C cutover gate
+marked RESOLVED). Enabling prod durable-shadow is the prod team's explicit next
+operational step. ehdb-wiki `79f22d2`; comment on ehdb#254. LOCAL/docs only —
+`noetl.event` never purged.
+
 ## 2026-07-11 — EHDB prod-durability DECISION PACKET: D11 GAP→MET + #261 perf re-run (prep for Alesha go/no-go)
 
 Assembled the slice-6 prod-durability sign-off packet — **no prod flag flipped,
