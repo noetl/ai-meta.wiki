@@ -6,6 +6,27 @@ commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
+## 2026-07-11 — EHDB prod-durability DECISION PACKET: D11 GAP→MET + #261 perf re-run (prep for Alesha go/no-go)
+
+Assembled the slice-6 prod-durability sign-off packet — **no prod flag flipped,
+decision stays with the owner**. **LOCAL kind only — no GKE/prod; `noetl.event`
+never purged.** Tracks [ehdb#254](https://github.com/noetl/ehdb/issues/254) +
+[ehdb#261](https://github.com/noetl/ehdb/issues/261).
+
+- **#261 head-to-head re-run** on the merged-main image `ehdb178184-merged`:
+  deployed durable append **~740 ms → ~6 ms** (O(segment) shared-publish gone);
+  Layer-A authoritative flat 5.11–5.35 ms driver / 13.9–14.5 ms stack across
+  S=100→10 000; Layer-B incumbent ~90 req/s p50 163 ms = podman-VM contention,
+  directional only (not a regression, path unchanged).
+- **Slice-6 sign-off: D11 GAP→MET** (segment GC + keep-last-N retention shipped +
+  organic soak 14→2 segments held flat); R1 High-blocker→Low-operational, R6
+  perf de-risked; **no GAP remains**. New §6 GO/NO-GO summary — **recommend GO to
+  prod durable-SHADOW**; Stage-C durable-primary stays gated on the ≥24 h shadow
+  window + setting the retention policy (operational) + R2/R3.
+- Comments on ehdb#254 + ehdb#261; ehdb-wiki `3a4a19f`. Open follow-ups (not
+  blockers): prod shared/object-tier medium, max-age deferred, read-write driver
+  phase.
+
 ## 2026-07-11 — EHDB retention soak re-confirmed on merged-main image
 
 Re-ran the organic retention soak on the **merged-main** worker image
