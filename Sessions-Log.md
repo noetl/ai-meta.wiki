@@ -6,6 +6,21 @@ commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
+## 2026-07-11 — EHDB retention soak re-confirmed on merged-main image
+
+Re-ran the organic retention soak on the **merged-main** worker image
+`localhost/noetl-worker:ehdb178184-merged` (contains ehdb#271 retention + the
+#177/#178 wiring; no new 4-5 h build needed) — confirms the *shipped* code, not a
+branch image. `durable_segment` user pool, `shadow`, **no consumer**, keep-3 +
+1 KiB segments + interval 20 s: a +180-event burst pushed the live shard-0 store
+to **14 segments**, then one GC tick later (no more appends) it self-bounded to
+**2 segments** and held flat; the store rotated through 60+ segments
+(`event_count` 25 476→25 656) while staying ≈2.
+`noetl_ehdb_eventlog_gc_ops_total{outcome="reclaimed"}` climbed (1→3),
+`{outcome="error"}` absent, `last_degraded=0`, no new restarts; reclaim manifest
+advanced durably + read-only reopen replayed the retained log gapless-from-base.
+LOCAL kind only — no GKE/prod; `noetl.event` never purged. ehdb-wiki `221e877`.
+
 ## 2026-07-10 — Merged both code-complete EHDB features (Query Interface #178 + external Flight SQL driver #184) — 7 PRs, cross-repo pin reconciled
 
 **LOCAL kind only — no GKE/prod; `noetl.event` never purged; no secrets
