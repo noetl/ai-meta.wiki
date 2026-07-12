@@ -6,6 +6,44 @@ commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
+## 2026-07-12 — Worker main command loop self-heals a HARD NATS disconnect in-process ([#163](https://github.com/noetl/ai-meta/issues/163) remaining gap CLOSED)
+
+Closed the last gap on the NATS-durability umbrella [#163](https://github.com/noetl/ai-meta/issues/163)
+(its own body flagged it under *"Follow-up found during kind validation"*):
+a **hard** `nats-0` pod delete used to make the worker **main process
+`exit(1)`** (~18 s) → k8s crash-restart + full-WAL-replay outage. The
+state-builder self-heal ([#161](https://github.com/noetl/ai-meta/issues/161))
+only covered the WAL drain; the **main command loop** did not reconnect.
+
+Fix (default-on): `process_commands` no longer propagates pull/ack/nack
+NATS errors. `classify_loop_error` → `is_nats_disconnect` (reuses the
+state-builder `is_consumer_dead` signatures + the subscriber's NATS-layer
+error wrappers) rebuilds the `NatsSubscriber` in-process with bounded
+exponential backoff (250 ms→10 s, shared `REBUILD_BACKOFF_MIN/MAX`) and
+re-binds the **same durable consumer** — server-side cursor preserved,
+`claim_command` DB claim is the exactly-once gate, so no cursor regression
+and no dup/lost across the reconnect. New metric
+`noetl_worker_command_loop_reconnect_total{reason}`; state-builder `/livez`
+untouched.
+
+**Kind-validated** (LOCAL only, no GKE/prod, `noetl.event` never purged):
+built the branch image, rolled **both** pools (`noetl-worker-rust` +
+`noetl-worker-system-pool`), hard-deleted `nats-0` (`--force --grace-period=0`).
+Result — reconnected in-process on both pools (`command-loop NATS reconnected
+in-process; resuming consume reason="pull"`), **worker pod restart count
+UNCHANGED (0 → 0, no exit1/crash-restart)**, backoff walked 250→…→10 000 ms
+during the ~55 s outage, cursors intact (durable consumer survived on the
+`nats-storage` PVC, `pending=0 ack_pending=0` post-recovery — no redelivery
+storm), a fresh post-reconnect execution COMPLETED end-to-end,
+`command_loop_reconnect_total{reason="pull"}=1 / {reason="connect_error"}=10`,
+`state_builder_healthy=1` throughout.
+
+Landed **[noetl/worker#182](https://github.com/noetl/worker/pull/182)** →
+worker main `a5fe22a` (squash, Alesha-approved). Gitlink-only ai-meta bump
+`repos/worker`→`a5fe22a` (temp-index off HEAD, only-own-gitlink verified, no
+sibling sweep). Worker-wiki deployment-spec updated (new metric + reconnect
+behavior). Closes [#163](https://github.com/noetl/ai-meta/issues/163).
+
 ## 2026-07-12 — EHDB durable event-log: ✅ Alesha APPROVED GO to prod durable-SHADOW (sign-off recorded, no prod action)
 
 Recorded the durability sign-off decision — **DOCS ONLY, no prod/GKE flag flipped
