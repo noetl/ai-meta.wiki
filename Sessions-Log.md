@@ -6,6 +6,45 @@ commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
+## 2026-07-12 — #166 Phase 5 rollout prep: kind validation harness merged + full kind dry-run of the gated prod rollout (Mode A + Leg-2 GC + rollback), all green
+
+Picked up [#166](https://github.com/noetl/ai-meta/issues/166) with everything
+through Phase 5 already built/merged (Phases 1–4 LIVE on prod; Phase 5 Legs 1+2
+merged into **server v3.51.0**, flags default OFF, **not rolled** — rollout is
+human-gated). Two deliverables toward the gated rollout, **LOCAL kind only, no
+GKE/prod, `noetl.event` never purged, no secrets**:
+
+1. **Merged [noetl/ops#238](https://github.com/noetl/ops/pull/238)** (squash
+   `49c0948`) — `automation/development/validate-shard-command-publish-166.sh`,
+   the committed kind validation harness for Leg-1 server-routed per-shard
+   command publish. Gitlink-only ai-meta bump `repos/ops`→`49c0948` (temp-index
+   off HEAD, only the ops gitlink, no sibling sweep).
+
+2. **Full kind dry-run of the actual rollout sequence** (context `kind-noetl`,
+   podman; server `ehdb178-merged` carries the Phase-5 code): **Mode A**
+   (`NOETL_SHARD_SUBJECT_ROUTE=true NOETL_COMMAND_SHARD_COUNT=2`) → the real
+   server published `noetl.commands.system.shard.<n>.<eid>` (3 drives routed
+   eid→shard 0/1/1; additive observers saw shard-0=3, shard-1=7, broad=10 by
+   subsumption), a drive **COMPLETED** under Mode A (existing broad-filter
+   worker drains sharded via subsumption → behaviour-neutral); **Leg-2 GC
+   dry-run** (`NOETL_RESULT_TIER_GC=1 NOETL_STATE_SHARD_GC=true`) → HTTP 200
+   `enabled=true dry_run=true scanned=1000 deleted=0 skipped_live=1000
+   state_shard_guard=true`; **rollback** unset all flags → post-rollback drive
+   back to **legacy** `noetl.commands.system.<eid>`. Baseline fully restored
+   (server 0 flags / 0 restarts, observers trap-deleted, in-flight EHDB work
+   undisturbed). **Correction verified:** Mode A shards *all* `pool==system`
+   commands (drive + `system/*` steps), so per-shard consumers must cover every
+   shard `[0,count)`; the broad consumer is retained only through the transition.
+
+Produced the copy-pasteable prod runbook
+[`playbooks/166-phase5-prod-rollout.md`](https://github.com/noetl/ai-meta/blob/main/playbooks/166-phase5-prod-rollout.md)
+(Stage 1 Mode A → Stage 2 per-shard consumers → Stage 3 GC dry-run, each with a
+validation gate + one-command rollback; ordered Stage-2 rollback restores the
+broad filter before unsetting the server flag). **Prod steps are for the
+user/prod-team to run — the agent does not execute GKE/prod mutations.**
+[#166](https://github.com/noetl/ai-meta/issues/166) stays OPEN (rollout + deferred
+Leg 3 remain).
+
 ## 2026-07-12 — Worker main command loop self-heals a HARD NATS disconnect in-process ([#163](https://github.com/noetl/ai-meta/issues/163) remaining gap CLOSED)
 
 Closed the last gap on the NATS-durability umbrella [#163](https://github.com/noetl/ai-meta/issues/163)
