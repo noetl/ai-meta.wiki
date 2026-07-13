@@ -6,6 +6,53 @@ commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
+## 2026-07-13 — 🚀 Provider tool round 2 — apply-mode converge + bounded LRO (noetl-tools v3.22.0) + local-mode CLI dispatch (noetl-cli v4.14.0)
+
+Round-2 of the [#189](https://github.com/noetl/ai-meta/issues/189) cloud provider
+tool. Goal (from the user): manage infrastructure with NoETL playbooks —
+**replace Terraform, especially in local mode** (`noetl exec --runtime local`).
+**No prod/GKE, no kind mutations, no live cloud calls** — mocks/wiremock only.
+
+1. **Local mode (top priority) — verified working.** `kind: provider` was
+   parsing as `Tool::Unsupported` in the CLI. Added a `Tool::Provider` enum
+   variant, a `tools_bridge` dispatch arm, and a `playbook_runner` render arm so
+   `noetl exec --runtime local` runs the **same** noetl-tools `ProviderTool` the
+   distributed worker runs (no CLI reimplementation). Re-pinned noetl-tools
+   3.5.0 → 3.22.0 (libduckdb-sys unchanged 1.2.2 → **no fresh C++ compile**);
+   built on cli#63's duckdb passthrough so it supersedes it. Added a
+   `duckdb-integration` passthrough feature to `noetl-executor`. **Proof**: a
+   `noetl exec --runtime local` run emitted the real `would_call` plans
+   (CRM `folders.list` GET, serviceusage `services.enable` POST) with the 3.22.0
+   `converge` field, and apply mode entered the converge dispatch gated by the
+   explicit-auth rule.
+
+2. **Apply-mode converge (tools#87).** The four multi-step
+   `ensure`/`ensure_binding` actions (+ `services.enable`, `projects.link`)
+   became real, idempotent **GET-first converge** — read actual, write only if
+   absent, re-run = no-op (`changed:false`). Stateless (no state store). IAM
+   binding is read-modify-write with `etag` preserved.
+
+3. **Bounded LRO polling (tools#87).** Folder/project create Operations poll
+   until `done` or a configurable bound; timeout returns a descriptive error
+   naming the operation + resume path; callback/hook overflow path documented,
+   not built.
+
+4. **Merged + released.** [tools#87](https://github.com/noetl/tools/pull/87) →
+   **noetl-tools v3.22.0** (`eb3d8c7`); [cli#64](https://github.com/noetl/cli/pull/64)
+   → **noetl-cli v4.14.0** (`2d46013`); [cli#63](https://github.com/noetl/cli/pull/63)
+   closed as superseded. ai-meta gitlink-only bumps `tools→eb3d8c7` (`6cd1ba38`)
+   + `cli→2d46013` (`32a8fb86`). `wiremock` tests (converge + no-op-on-rerun +
+   LRO timeout) all green; noetl-tools-wiki `Provider-Tool` page created.
+
+5. **Both design forks DECIDED by the user (for round 3, not yet built):**
+   **(1) EHDB-backed state** — ownership + last-known-desired-state + drift as an
+   EHDB projection over the event log, queried via the EHDB query interface;
+   stateless GET-first stays the read-actual path. **(2) Confirm-gated destroy** —
+   destroy verbs permitted but dry-run-by-default, apply bound to a reviewed
+   plan digest (stale confirmation refused), no wildcard/bulk deletes, explicit
+   `auth:` still required; **real destroys stay a human-run step**. Recorded on
+   [#189](https://github.com/noetl/ai-meta/issues/189), which stays OPEN.
+
 ## 2026-07-13 — 🆕 NoETL cloud provider tool (`kind: provider`) — Google REST MVP designed, implemented, merged + released noetl-tools v3.21.0
 
 Round-1 of the [#189](https://github.com/noetl/ai-meta/issues/189) cloud
