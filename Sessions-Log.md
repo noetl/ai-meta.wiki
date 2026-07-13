@@ -6,6 +6,50 @@ commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
+## 2026-07-13 — #166 Phase 5 ROLLED TO PROD + validated: server-routed per-shard command publish (Mode A) + both system-pool workers on per-shard durable consumers (redirect tax eliminated)
+
+Executed the human-gated [#166](https://github.com/noetl/ai-meta/issues/166)
+Phase 5 prod rollout (the sequence was dry-run green in kind 2026-07-12; runbook
+of record [`playbooks/166-phase5-prod-rollout.md`](https://github.com/noetl/ai-meta/blob/main/playbooks/166-phase5-prod-rollout.md)).
+This session was **documentation/tracking only** — no code changes, no worker
+rebuild (Stage 2 is a consumer/env repoint of the existing worker image), PROD
+GKE staged with gates, `noetl.event` never purged, no secrets.
+
+1. **Stage 1 (Mode A) — server publish routing.** Set `NOETL_SHARD_SUBJECT_ROUTE=true`
+   + `NOETL_COMMAND_SHARD_COUNT=2` on **noetl-server-rust (v3.52.0)** in prod.
+   Validated: `noetl_command_publish_total{pool="system",route="sharded"}`
+   climbing, real `noetl.commands.system.shard.0.>` / `shard.1.>` subjects
+   flowing, workers healthy.
+
+2. **Stage 2 — per-shard durable consumers, one replica at a time.**
+   `noetl-worker-system-pool` → consumer `noetl_worker_system_rust_shard0` /
+   filter `noetl.commands.system.shard.0.>`; `noetl-worker-system-pool-shard1`
+   → `noetl_worker_system_rust_shard1` / `noetl.commands.system.shard.1.>`.
+   **GATE-1 + GATE-2 both PASS:** bindings correct, both shard consumers bound
+   with zero backlog, both pods 0 restarts; the old broad consumer
+   `noetl_worker_system_rust` is now idle/drained (safe to retire). **Redirect
+   tax eliminated** — each worker pulls only its shard subtree (no more Phase-4
+   NAK-redirect at 2 shards).
+
+3. **Correctness confirmed in prod:** the server shard-routes **every**
+   `pool==system` command (drive AND `system/*` steps, incl.
+   `system/scheduled_cleanup`) under Mode A — nothing stays on the legacy
+   subject — so the earlier "keep the legacy subject in the shard filter" caveat
+   was WRONG and unnecessary (and not env-expressible: the worker binds a single
+   filter subject).
+
+4. **Non-blocking litter:** this server build exposes no
+   `state_equivalence_mismatch_total` metric; two leftover Stage-1 observer
+   consumers `obs_shard0/1` + the old broad consumer are harmless pending
+   optional cleanup.
+
+**Deferred by design:** Phase 5 **Leg 3 (P2P warm-handoff)** — least reversible,
+lowest value — NOT done; it is the sole #166 remainder. **#166 left OPEN**
+tracking only Leg 3 (delivery of the durable-fix goal is complete; closing is
+deferred to human judgment). Harness [ops#238](https://github.com/noetl/ops/pull/238)
+(`49c0948`, gitlink bumped 2026-07-12) + the runbook are the artefacts of record.
+No new release tag (rollout is a flag/consumer change on the existing images).
+
 ## 2026-07-12 — #166 Phase 5 rollout prep: kind validation harness merged + full kind dry-run of the gated prod rollout (Mode A + Leg-2 GC + rollback), all green
 
 Picked up [#166](https://github.com/noetl/ai-meta/issues/166) with everything
