@@ -6,6 +6,53 @@ commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
+## 2026-07-13 — 🧩 Provider tool round 4 — drift adoption (reconcile policy report/enforce/adopt + confirm-gated adopt/import); PRs OPEN, not merged
+
+Round-4 of the [#189](https://github.com/noetl/ai-meta/issues/189) cloud provider
+tool. **No prod/GKE, no kind mutations, no live cloud calls, no real
+mutations** — wiremock + a stdlib mock endpoint only.
+
+**New `reconcile:` policy** on the provider step (governs the mutating *ensure*
+actions; reads + destroy verbs unaffected):
+
+| Policy | Cloud effect | State effect | Gate |
+| :-- | :-- | :-- | :-- |
+| `report` (**new default**) | none | none | none — a plain run is always safe |
+| `enforce` | round-2 GET-first converge | records converge fact | explicit opt-in |
+| `adopt` | **none** (read/GET only) | accept actual as **new desired** → `provider_fact` (`verb:"adopt"`) | opt-in **+ confirm-gated** |
+
+- **`adopt` makes no cloud mutation** — enforced *structurally* (the handler only
+  reaches `resolve_actual`, which issues GET/getIamPolicy; no path to a
+  write). Covers **update-in-place** (refresh last-known-desired) AND **import**
+  (`Untracked → Owned`).
+- **Confirm-gated identically to the round-3 destroy gate:** dry-run emits the
+  field-by-field drift diff + `plan_digest`; apply requires `confirm:<digest>`;
+  a **blind apply and a stale digest (drifted again since review) are BOTH
+  REFUSED, no state written**.
+- **Behavior change (flagged):** `report` is the default → an unqualified
+  mutating run now changes nothing; converging needs an explicit
+  `reconcile: enforce`.
+- Also ships the pure halves of the deferred query I/O adapter: `normalize_live`
+  (GCP GET → desired key space) + `provider_state::extract_facts_from_eventlog`
+  / `fold_eventlog` (raw eventlog-tier records → ownership model) + a shared
+  `drift_between` primitive.
+
+**PRs (Claude-authored, awaiting review — nothing merged / pointer-bumped):**
+[tools#89](https://github.com/noetl/tools/pull/89) (`feat/provider-r4-adopt`,
+releases **noetl-tools 3.24.0** on merge; 52 provider + 477 lib tests green — 13
+new incl. `adopt_blind_apply_without_confirm_is_refused` +
+`adopt_stale_confirm_digest_is_refused`; clippy `--all-targets` clean; no
+libduckdb compile) · [cli#66](https://github.com/noetl/cli/pull/66)
+(`feat/provider-r4-cli`, local-mode `reconcile`/`known_desired` passthrough;
+additive; compiles vs published 3.23.0, activates on 3.24 re-pin).
+
+**Local-mode proof** (`noetl exec --runtime local` built against local round-4
+tools; mock endpoint; no live cloud, no mutation): report → drift diff + no
+ownership fact; adopt dry-run → diff + `plan_digest`; matching confirm @ etag E1
+→ **adopted** (mock access log GET-only, zero writes); stale E1 confirm after
+the mock drifts to E2 → **REFUSED "No state was written"**.
+
+Umbrella [#189](https://github.com/noetl/ai-meta/issues/189) OPEN.
 ## 2026-07-13 — 🚀 Provider tool round 3 — confirm-gated destroy + EHDB ownership projection + endpoint override (noetl-tools v3.23.0 / noetl-cli v4.15.0)
 
 Round-3 of the [#189](https://github.com/noetl/ai-meta/issues/189) cloud provider
