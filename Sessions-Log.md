@@ -6,6 +6,60 @@ commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
+## 2026-07-13 — 🆕 NoETL cloud provider tool (`kind: provider`) — Google REST MVP designed, implemented, merged + released noetl-tools v3.21.0
+
+Round-1 of the [#189](https://github.com/noetl/ai-meta/issues/189) cloud
+provider tool, driven end-to-end through the file-based handoff
+[`handoffs/active/2026-07-13-noetl-cloud-provider-tools/`](https://github.com/noetl/ai-meta/tree/main/handoffs/active/2026-07-13-noetl-cloud-provider-tools).
+The gcp-org-playbooks are moving off `gcloud` and now emit typed Google API
+operation specs; NoETL needed a tool to execute them. **No prod/GKE, no kind
+mutations, no worker rebuild, no real GCP calls, no secrets** — implementation +
+unit tests only.
+
+1. **Phase A (design).** Inspected the tool architecture and retargeted from the
+   prompt's guess (`repos/noetl`, Python — scaled to 0 in prod) to the live
+   **Rust** path (`noetl-tools` crate). Found the enablers: `ToolConfig`'s
+   `#[serde(flatten)]` carries the new fields with no framework change; existing
+   `GcpAuth` (ADC via `gcp_auth`) + `reqwest` cover the REST MVP with zero new
+   heavy deps; registry dispatch needs no worker change.
+
+2. **Three user decisions (round-01 review), each recorded before code:**
+   REST for round 1 (`rust-sdk` deferred behind the same YAML); **explicit
+   `auth:` for apply-mode mutations** (no ambient ADC; omission → `Configuration`
+   error, no network call; plan/dry-run stays credential-free); bounded
+   inline-poll for long-running Operations (callback/hook as the documented
+   overflow path).
+
+3. **Phase B (implement).** New `ProviderTool` (`kind: provider`) in
+   `repos/tools/src/tools/provider.rs`: Google backend over Cloud Resource
+   Manager v3 / Cloud Billing v1 / Service Usage v1; action grammar
+   `google.<service>.<resource>.<verb>` accepting both the fully-qualified and
+   the short (`<resource>.<verb>` + `service`) forms the playbooks emit; plan
+   mode echoes `would_call` with no network; single-request actions execute in
+   apply mode, multi-step `ensure`/`ensure_binding` plan-able + apply-stubbed;
+   secret redaction; `aws`/`azure` cross-cloud seam. Registered in
+   `create_default_registry` (no worker change); dispatch span
+   `tool.dispatch.provider`. 13 unit tests + clippy clean; sample
+   `examples/provider_gcp_org.yaml`.
+
+4. **Rebase + land.** Branch first based on the in-flight duckdb-opt-in gating to
+   keep the tool-crate build off the multi-hour `libduckdb-sys` compile; once the
+   gating merged to `main` (v3.20.0, #85) the branch was **rebased onto `main`**
+   (per user decision) and re-verified green, then **squash-merged** as
+   `5e427fb`. semantic-release cut **noetl-tools v3.21.0** (release `cd9d71c`,
+   tag `v3.21.0`). ai-meta `repos/tools` gitlink bumped `2e86886`→`cd9d71c`
+   (gitlink-only commit `e9b3e14e`).
+
+5. **Umbrella [#189](https://github.com/noetl/ai-meta/issues/189) kept OPEN** —
+   deferred follow-ups: apply-mode multi-step `ensure`/`ensure_binding` + bounded
+   LRO polling; genuine `runtime: rust-sdk` backend; runnable e2e fixture + kind
+   validation (needs a deliberately-scheduled worker image rebuild); `noetl-tools`
+   wiki `Provider-Tool` page.
+
+**Artefacts:** [tools#86](https://github.com/noetl/tools/pull/86) (merged
+`5e427fb`) · noetl-tools **v3.21.0** (`cd9d71c`) · ai-meta pointer bump
+`e9b3e14e` · umbrella [#189](https://github.com/noetl/ai-meta/issues/189) (OPEN).
+
 ## 2026-07-13 — #166 Phase 5 ROLLED TO PROD + validated: server-routed per-shard command publish (Mode A) + both system-pool workers on per-shard durable consumers (redirect tax eliminated)
 
 Executed the human-gated [#166](https://github.com/noetl/ai-meta/issues/166)
