@@ -6,6 +6,56 @@ commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
+## 2026-07-13 — 🛠️ release-cli crate-publish FIXED — `noetl-executor` 0.6.0 + `noetl` 4.15.1 restored to crates.io
+
+The `release-cli` workflow's **`publish-crate`** job (`cargo publish` to
+crates.io) had failed on the last two releases (v4.14.0, v4.15.0). The
+binary/apt jobs were green the whole time — the red run was the crate
+publish alone, and nobody had chased it. `cargo install noetl` /
+`noetl-executor` on crates.io were stuck at **noetl 4.13.0 / executor 0.5.0**.
+
+**Root cause (from the actual failing-run logs).** `Tool::Provider` was
+added to `noetl-executor` in v4.14.0 (commit `75edc68`, the `kind: provider`
+work) but the crate version stayed `0.5.0` — which crates.io already had
+*without* the variant. The publish job skips republishing an
+already-present version, so when it published the `noetl` bin,
+`cargo publish`'s verify build resolved `noetl-executor = "0.5"` to the
+stale 0.5.0 (path deps are stripped on publish) and failed:
+`error[E0599]: no variant named Provider found for enum
+noetl_executor::playbook::Tool → failed to verify package tarball`. `Tool`
+is a plain (non-`#[non_exhaustive]`) enum, so a new variant is a breaking
+API change → minor bump. **DuckDB was not involved** (already feature-gated
+via noetl-tools ≥3.20.0 / #185; it compiled fine).
+
+**Fix** ([cli#67](https://github.com/noetl/cli/pull/67), squash `287bbd1`):
+`executor/Cargo.toml` **0.5.0→0.6.0** + root dep `"0.5"→"0.6"`; also added
+`::warning::` annotations to the `update-apt-repo` / `update-homebrew-tap`
+skip steps so their silent-green skip (missing repo secrets) becomes
+visible. Pre-merge verification: `cargo publish -p noetl-executor
+--dry-run` packaged + verify-compiled 0.6.0 against the crates.io deps
+(exit 0).
+
+**Merged + released.** Semantic-release cut **v4.15.1** (`5bb1705`). Full
+release run [29290603328](https://github.com/noetl/cli/actions/runs/29290603328)
+**GREEN across every job** — `publish-crate` (10m18s, `Publish noetl-executor`
++ `Publish crate` both executed, not skipped), `build-deb`,
+`build-release-assets` ×3, `github-release`. **crates.io confirmed live:**
+`noetl-executor 0.6.0` (HTTP 200) and `noetl 4.15.1` (HTTP 200), max
+versions now 0.6.0 / 4.15.1 — the crate channel is restored. Binaries +
+`.deb` attached to the v4.15.1 GitHub release.
+
+**Still open — [#190](https://github.com/noetl/ai-meta/issues/190).** The
+`update-apt-repo` + `update-homebrew-tap` jobs SKIPPED (steps `skipped`,
+Skip step `success`) and now emit `##[warning]` naming the missing secrets.
+The `noetl/apt` repo `main` index is still frozen at **2.13.0** — no 4.x
+`.deb` has ever landed there. Resolving this needs a **maintainer** to
+set/authorize two repo secrets on `noetl/cli`: **`APT_REPO_PUSH_TOKEN`**
+(push to `noetl/apt`) and **`HOMEBREW_TAP_PUSH_TOKEN`** (push to
+`noetl/homebrew-tap`). #190 stays OPEN until apt actually publishes.
+
+ai-meta gitlink `cli→5bb1705` (gitlink-only bump `7d58e7d`, temp-index off
+HEAD, only `repos/cli` changed, no sibling sweep).
+
 ## 2026-07-13 — 🧩 Provider tool round 4 — drift adoption (reconcile policy report/enforce/adopt + confirm-gated adopt/import); PRs OPEN, not merged
 
 Round-4 of the [#189](https://github.com/noetl/ai-meta/issues/189) cloud provider
