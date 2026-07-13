@@ -6,6 +6,59 @@ commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
+## 2026-07-13 — 🚀 Provider tool round 3 — confirm-gated destroy + EHDB ownership projection + endpoint override (noetl-tools v3.23.0 / noetl-cli v4.15.0)
+
+Round-3 of the [#189](https://github.com/noetl/ai-meta/issues/189) cloud provider
+tool. Both decided design forks + the endpoint-override knob. **No prod/GKE, no
+kind mutations, no live cloud calls, no real destroys** — wiremock/mocks only.
+
+1. **Fork 2 — confirm-gated destroy.** New verbs `folders.delete`,
+   `projects.delete`, `services.disable`,
+   `{organizations,billing_accounts}.iam.remove_binding`. A destroy **dry-run
+   resolves the target against live state** (id, etag, lifecycle state, presence)
+   and emits an explicit `plan` + SHA-256 `plan_digest`; apply requires
+   `confirm:<digest>`. A **blind apply (no confirm) is refused**, and a **stale
+   confirm — live plan drifted since review — is refused with nothing deleted**
+   (the core safety property). No wildcard/glob/bulk; an ambiguous folder match
+   is refused. Destroy needs `auth:` even to plan. Executing real destroys stays
+   a human step.
+
+2. **Fork 1 — EHDB ownership / drift / orphan.** Every mutating converge (ensure
+   + destroy, plan + apply) embeds a secret-free `provider_fact` (urn, provider,
+   service, resource_type, verb, stack, desired, execution_id, outcome). Pure
+   fold in `noetl_tools::provider_state`: `fold_facts` → ownership model,
+   `compute_drift`, `detect_orphans`. **Collision flagged + resolved:** #178's
+   `/api/ehdb/events` projection read-model is secret-free by construction and
+   excludes result payload bodies — a fact rides inside a step result — so the
+   fold consumes the **raw eventlog tier** (`/api/ehdb/tiers/eventlog`, full
+   records), a #178 tier not a parallel store; the control-plane read-model stays
+   secret-free. Query I/O adapter + `noetl provider {plan,drift,orphans}` CLI are
+   the documented follow-up.
+
+3. **Endpoint override.** Config-level `endpoint:` (base URL or per-service)
+   reroutes the tool onto a mock/emulator for offline validation. Test-only.
+
+4. **CLI local-mode passthrough + re-pin.** Extended `Tool::Provider` + the
+   `tools_bridge` config assembly + `playbook_runner` arms with
+   `endpoint`/`stack`/`confirm`; re-pinned noetl-tools 3.22.0 → 3.23.0 (no fresh
+   libduckdb-sys compile). **Local-mode proof on 3.23.0** (`noetl exec --runtime
+   local`, mock, no live cloud): endpoint-override apply → `services.enable` →
+   ENABLED → `changed:false`; destroy dry-run → `projects.delete` resolved live →
+   plan + `plan_digest 6b5efdbb…` + confirm_hint, no DELETE issued.
+
+**Landed:** [tools#88](https://github.com/noetl/tools/pull/88) (squash `36b3742`
+→ **noetl-tools v3.23.0** `aa32938`, 39 provider tests + 464 lib green, clippy
+clean); [cli#65](https://github.com/noetl/cli/pull/65) (squash `8436790` →
+**noetl-cli v4.15.0** `94cc72a`). ai-meta gitlink bumps (one path each, temp-index
+off HEAD): `tools→aa32938` ([f6eeb479](https://github.com/noetl/ai-meta/commit/f6eeb479)),
+`cli→94cc72a` ([cbc7be99](https://github.com/noetl/ai-meta/commit/cbc7be99)). Wiki:
+noetl-tools-wiki `Provider-Tool` page (destroy gate + ownership projection +
+endpoint override). Umbrella [#189](https://github.com/noetl/ai-meta/issues/189)
+**OPEN** — round-4 = **drift adoption** (report/enforce/adopt reconciliation
+policy; confirm-gated adopt/import). ⚠️ prior `release-cli` binary/apt publish run
+showed a failure (multi-arch build job, separate from the version bump which
+succeeded) — worth a glance if the apt package matters.
+
 ## 2026-07-13 — 🚀 Provider tool round 2 — apply-mode converge + bounded LRO (noetl-tools v3.22.0) + local-mode CLI dispatch (noetl-cli v4.14.0)
 
 Round-2 of the [#189](https://github.com/noetl/ai-meta/issues/189) cloud provider
