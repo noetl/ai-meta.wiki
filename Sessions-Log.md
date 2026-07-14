@@ -6,6 +6,22 @@ commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
+## 2026-07-14 — 🧩 Provider tool round 5 LANDED — `noetl provider {plan,drift,orphans,adopt}` CLI verbs + query-tier fetch adapter + stack-scoped ownership (noetl-tools v3.25.0 / noetl-cli v4.17.0)
+
+Merged, released, crates.io-tarball-verified, **released-binary-proven**, and pointer-bumped round-5 of the [#189](https://github.com/noetl/ai-meta/issues/189) provider tool. Rounds 1–5 all landed. **No prod/GKE, no kind mutations, no live cloud, no real mutations** — mocks only. #189 stays **OPEN** (follow-up 3 deferred).
+
+**Merged + released:**
+- **noetl/tools#90** → squash `b4d4ebc` → **noetl-tools v3.25.0** (release `5a06c7e`). `extract_facts_from_tier_records`/`fold_tier_records` (wire-shape eventlog-tier fold: unwrap the `payload` string + recursive fact search) + `OwnershipModel::for_stack`/`stacks`, `detect_orphans_scoped`, `detect_stack_conflicts`. **crates.io tarball verified** — all 5 new `pub fn`s present at real signatures. 55 provider + 480 lib tests, clippy `--all-features` clean, no libduckdb compile.
+- **noetl/cli#68** → squash `ca7e19b` → **noetl-cli v4.17.0** (release `a2e5b4d`). New `noetl provider {plan,drift,orphans,adopt}` — the Terraform-style CLI over the `kind: provider` tool, local mode. Glue over `ProviderTool::execute` + `provider_state` fold + `to_tools_config`. **Published `noetl` 4.17.0 tarball pins `noetl-tools = "3.25"` / `noetl-executor = "0.7"`** — executor correctly unchanged (cli#68 touches zero `executor/` files), no dead surface.
+
+**Follow-up 1 (query I/O adapter + CLI verbs)** — built. **Follow-up 2 (ownership scoping)** — decided: keep `stack:` (Terraform-workspace analog, free-form → hierarchical later with no schema change), fix `detect_orphans` (it folded all stacks into one model), add cross-stack conflict warning. **Follow-up 3 (first-class `provider.resource.converged` event type)** — assessed, **deferred**: the event type alone is useless (fact body still not in the secret-free projection); the projection column is invasive (rewrites the two secret-free invariant tests, touches server+worker+EHDB). Raw-tier fold kept.
+
+**⚠ Bug found + fixed:** the round-3/4 `extract_facts_from_eventlog` fixed paths (`result.data.provider_fact`) never matched the **real** envelope nesting (`context.result.context.data.provider_fact`), so a fold over real event data on **noetl-tools 3.23.0 / 3.24.0 silently returned nothing** — only ever exercised against synthetic records. Exposure latent (the HTTP fetch adapter didn't exist until round 5, so no production fold ran). Fixed in 3.25.0 via the recursive search.
+
+**Released-binary proof** (downloaded `noetl-v4.17.0-darwin-arm64` from the release pipeline, ran against the mock — not a worktree build): plan → 2 would_calls; drift → st-prod MODIFIED {parent folders/1→folders/999}, youtube UNTRACKED; drift via `--server` (HTTP `/api/ehdb/tiers/eventlog`) identical; orphans → st-doomed orphaned + ⚠ st-prod contended by prod/staging; adopt dry-run → diff + `plan_digest e2127111…`; `--apply --confirm` → adopted; stale digest after re-drift → **REFUSED "No state was written"**. Mock log **GET-only, zero writes** across every verb.
+
+ai-meta gitlink-only bumps `tools→5a06c7e` + `cli→a2e5b4d` (+ wiki gitlinks), temp-index off HEAD, no sibling sweep. Wiki: noetl-tools-wiki `Provider-Tool` round-5 section; new noetl-cli-wiki `provider` page. Commits `Refs #189`.
+
 ## 2026-07-13 — 🧩 Provider tool round 4 LANDED — drift adoption merged + released + crates.io-verified (noetl-tools v3.24.0 / noetl-cli v4.16.0 + noetl-executor 0.7.0)
 
 Merged, released, and pointer-bumped round-4 of the [#189](https://github.com/noetl/ai-meta/issues/189) provider tool. User confirmed the `report`-as-default behavior change. **No prod/GKE, no kind mutations, no live cloud, no real mutations** — mocks only.
