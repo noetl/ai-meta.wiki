@@ -6,6 +6,21 @@ commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
+## 2026-07-13 — 🧩 Provider tool round 4 LANDED — drift adoption merged + released + crates.io-verified (noetl-tools v3.24.0 / noetl-cli v4.16.0 + noetl-executor 0.7.0)
+
+Merged, released, and pointer-bumped round-4 of the [#189](https://github.com/noetl/ai-meta/issues/189) provider tool. User confirmed the `report`-as-default behavior change. **No prod/GKE, no kind mutations, no live cloud, no real mutations** — mocks only.
+
+**Merged + released (all three crates crates.io-verified — sparse index + tarball 200):**
+- **noetl/tools#89** → squash `40ffb637` → **noetl-tools v3.24.0** (release `c172efb`). The `reconcile:` policy (`report` new-default / `enforce` / `adopt`) + confirm-gated drift adoption; `adopt` = accept live actual as new desired, **read/GET only, zero cloud mutation** (structural), covers update-in-place + import (`Untracked→Owned`); dry-run diff + `plan_digest`, apply needs `confirm:<digest>`, **blind + stale REFUSED, no state written**. 52 provider + 477 lib tests, clippy `--all-targets` clean, no libduckdb compile.
+- **noetl/cli#66** → squash `30fbd069` → **noetl-cli v4.16.0** + **noetl-executor 0.7.0** (release `7557dde`). Local-mode `reconcile`/`known_desired` passthrough; re-pin noetl-tools 3.23→3.24; **executor 0.6.0→0.7.0** (round-4 adds public fields to `Tool::Provider` — 0.6.0 already on crates.io without them and `publish-crate` skips existing versions, so the bump keeps the released bin from shipping the surface dead). Rebased onto cli `main` v4.15.1 (the #190 publish fix). libduckdb-sys unchanged (1.2.2, no fresh C++ compile). **release-cli `publish-crate` GREEN.**
+
+**Local-mode proof re-run on the published 3.24.0** (`noetl exec --runtime local`, mock endpoint, no live cloud, no mutation): report → `drift:modified` diff, no `provider_fact`; adopt dry-run → diff + `plan_digest 9bfc9023…`; matching confirm @ etag E1 → `adopted`, mock access log **GET-only, zero writes**; STALE E1 confirm after mock drifts to E2 → **REFUSED "No state was written"**.
+
+**ai-meta gitlink-only bumps** (temp-index off HEAD, one path each, verified only-own-gitlink changed, no sibling sweep): `tools→c172efb` (`c6790983`) + `cli→7557dde`. Commit uses `Refs` (not `Closes`) — #189 stays OPEN.
+
+**Wiki (this change set):** noetl-tools-wiki `Provider-Tool` page (round-4 section, prior session `c6f506f`); ai-meta-wiki Home (*Last refreshed* + tools/cli ecosystem cells + *Releases*/*Sessions* previews), Releases.md (noetl-tools 3.24.0 + noetl-cli 4.16.0 rows), this Sessions-Log entry.
+
+Umbrella [#189](https://github.com/noetl/ai-meta/issues/189) OPEN for follow-ups: query-tier HTTP fetch + `noetl provider {plan,drift,orphans,adopt}` CLI verbs; ownership-scoping confirmation; raw-tier fold vs first-class server event type.
 ## 2026-07-13 — 🛠️ release-cli crate-publish FIXED — `noetl-executor` 0.6.0 + `noetl` 4.15.1 restored to crates.io
 
 The `release-cli` workflow's **`publish-crate`** job (`cargo publish` to
