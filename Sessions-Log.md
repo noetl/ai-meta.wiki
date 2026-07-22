@@ -6,6 +6,19 @@ commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
+## 2026-07-22 — 🔀 EHDB L1 T4 command-bus findings RESOLVED via subject-based routing — kind re-validated, prod-go-ready (ai-meta#194)
+
+The two L1 T4 kind-validation findings are fixed and re-validated (kind-only, no GKE/prod, `noetl.event` never purged, no secrets). Per the upgrade directive, finding #1 was fixed as a **general subject-based routing/subscription primitive** — the honest NATS-subject equivalent (the RFC's G4 gap), of which pool isolation, #166 shard routing, and future #116 affinity are all subject dimensions — not a narrow pool filter.
+
+**Merged:**
+- **noetl/ehdb#299** → ehdb main `f5dd76b`: new `subject` module (`Subject` `commands.<pool>.shard.<n>` + `SubjectFilter` NATS `*`/`>` wildcards + matching + `SubjectFn`); `SubjectConsumerGroup` replaces the pool-keyed group (one feed cursor tags each record with its subject; `poll_assign(filter,…)` hands a member only matching records — a worker can never claim outside its filter; members sharing a filter compete exactly-once; per-subject ack/ack_wait redelivery; single global committed cursor); subject-filtered claim RPC; `d1_command_subject(shard_count)`. Full workspace gate green rustc 1.97.1; unit proofs = pool isolation, shard routing over subjects, competing-within-subject, wildcard/prefix.
+- **noetl/worker#186** → worker main `ab09ad2` (v5.77.0): `EhdbCommandSource` subscribes with `commands.<pool>.>` from its `NATS_FILTER_SUBJECT` segment; `spawn_writer_host` uses `d1_command_subject`.
+- **noetl/server#282** (round 1, released v3.56.0 `d9059d9`): finding #2 — `parse_writer_addrs` keeps `host:port` strings so a K8s service DNS name resolves at connect. No round-2 server change (subject derived worker-side from the `execution_pool` the server already stamps).
+
+**Kind re-validation** (worker img `cmdbus-subject`, server `cmdbus-pool`, `NOETL_COMMAND_BUS=ehdb`, DNS writer addrs): **pool isolation PASS** — a user-pool worker claimed **0** commands of a `system/` execution; a shared exec's `__orchestrate__` drive (a system command) went only to the system pool; under a 20-batch, 0 system commands ever reached a user-pool worker. Exactly-once 108/108 0-dup (4 competing consumers); crash-redelivery 12/12 0-loss; KEDA lag 0→20→31→0; **finding #2 DNS proven on deploy**; rollback-to-nats clean; latency at NATS parity. (1/20 batch exec stuck `RUNNING` = downstream `noetl_events` materializer race, bus delivered all its commands lag=0, re-run 5/5 — not a bus failure.)
+
+ai-meta gitlink bumps (temp-index, no sibling sweep): `repos/ehdb`→`f5dd76b`, `repos/worker`→`ab09ad2`, `repos/server`→`d9059d9`, `repos/ehdb-wiki`→`efc8ccf`. Wiki: ehdb-wiki `Runbook-L1-Command-Bus-Cutover` updated. **#194 OPEN** (prod cutover + T5 delete-NATS human-gated). No agent flips the live prod bus.
+
 ## 2026-07-14 — 🧩 Provider tool round 5 LANDED — `noetl provider {plan,drift,orphans,adopt}` CLI verbs + query-tier fetch adapter + stack-scoped ownership (noetl-tools v3.25.0 / noetl-cli v4.17.0)
 
 Merged, released, crates.io-tarball-verified, **released-binary-proven**, and pointer-bumped round-5 of the [#189](https://github.com/noetl/ai-meta/issues/189) provider tool. Rounds 1–5 all landed. **No prod/GKE, no kind mutations, no live cloud, no real mutations** — mocks only. #189 stays **OPEN** (follow-up 3 deferred).
