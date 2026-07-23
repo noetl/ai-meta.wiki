@@ -6,6 +6,20 @@ commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
+## 2026-07-23 — 🧱 EHDB write-behind-cache boundary — 4 slices landed (#195/#196/#197/#198) — permanent log lean + command-input tier + RAG guard + sink-eviction primitive (ai-meta#194)
+
+Built the refined write-behind-cache boundary (RFC `docs/rfc/ehdb-layered-platform.md` §0/§0.2): EHDB is **never the durable system of record** for business data — the permanent control-plane log (role a) stays lean/reference-based, and the transient processing cache (role b) may hold full business context but is bounded + sunk-then-evicted. **Kind/local only, no GKE/prod; `noetl.event` never purged; no secrets. All new behavior is flag-gated default-off → each merge is behavior-neutral.**
+
+**Drive-safety verified in code first** (two read-only recon passes): the live off-server drive `dispatch_offserver_stateless_drive` does **zero `noetl.event` reads** (builds the `__orchestrate__` command from in-memory descriptors + the worker WAL spine + `noetl.catalog`); `orchestrate-core` `apply_event` reads only `node_name`+`meta.cursor` for a `command.issued` event (never `context`). So slimming the permanent log never touches the drive decision.
+
+**Merged + released:**
+- **#195** — noetl/server#283 → **v3.57.0** (`7f7d4f9`). New `services::permanent_log_lean`: at the sole permanent writer under publish-only (`events_project`, downstream of the `noetl_events` publish fork), an over-floor inline step **result** is staged to the byte source and rewritten to the same `{reference{ref, extracted}}` shape a large result already carries (resolved by `hydrate_result_references`). Flag `NOETL_PERMANENT_LOG_LEAN` + floor `NOETL_PERMANENT_LOG_INLINE_MAX_BYTES`. `#195` OPEN (prod deferred).
+- **#196** — noetl/server#284 → **v3.58.0** (`692ee1f`). Symmetric strip of a `command.issued` event's business **input** `context` → the `{__context_ref__}` marker `maybe_offload_command_context` (#114) already produces, hydrated by the existing `resolve_command_context_ref` at claim/get. `#196` OPEN (prod deferred).
+- **#197** — noetl/worker#187 → worker main (`1693a3b`, folded into v5.78.0). Guard test scanning the worker src tree — fails if `rag::ingest` is referenced outside the sanctioned `ehdb-selfcheck` binary + defining module + boundary comment. Additive, no behavior change. **`#197` CLOSED.**
+- **#198** — noetl/worker#188 → **v5.78.0** (`5dd6b22`). Sink-confirmation-gated eviction primitive on the WAL index: `SinkGate` (flag `NOETL_SINK_GATE_EVICTION`), `mark_pending_sink`/`confirm_sunk`, every eviction path refuses un-sunk context and the byte/max sweeps skip blocked chains without spinning. Metrics `noetl_worker_sink_gate_events_total{marked,confirmed,retained}`. `#198` OPEN (round-1 primitive; wiring follow-up **#199**).
+
+**Proof:** each merged on green full CI gate rustc 1.97.1 — `cargo clippy --workspace --all-targets -D warnings` clean + `cargo test --workspace` (server 847, worker 560, 0 failures). Filed **noetl/ai-meta#199** (sink-signal wiring: connector steps → `confirm_sunk`; extend the gate to the Feather #104 + durable-segment #254 GCs; platform-automatic sink). ai-meta gitlink bumps (temp-index, no sibling sweep): `repos/server`→`692ee1f` (v3.58.0), `repos/worker`→`5dd6b22` (v5.78.0). **#194 OPEN.**
+
 ## 2026-07-22 — 🔀 EHDB L1 T4 command-bus findings RESOLVED via subject-based routing — kind re-validated, prod-go-ready (ai-meta#194)
 
 The two L1 T4 kind-validation findings are fixed and re-validated (kind-only, no GKE/prod, `noetl.event` never purged, no secrets). Per the upgrade directive, finding #1 was fixed as a **general subject-based routing/subscription primitive** — the honest NATS-subject equivalent (the RFC's G4 gap), of which pool isolation, #166 shard routing, and future #116 affinity are all subject dimensions — not a narrow pool filter.
