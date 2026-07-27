@@ -6,6 +6,80 @@ commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
+## 2026-07-26 — 🚚 Prod migrated to the shastaratech org + cut over · 🐍 noetl 5.0.0 on PyPI · 🔀 EHDB L1 T4 executed on prod (held at canary)
+
+Three landed threads this session, plus a docs/issue/wiki reconciliation pass
+(this entry). No prod code change beyond the deliberate image roll-forward.
+
+**🚚 Prod migrated onto the shastaratech org + traffic cut over (2026-07-26).**
+The NoETL prod stack now runs on GKE **Autopilot** `noetl-prod-autopilot`
+(us-central1, project `shastaratech-noetl-prod`), off the old
+`noetl-demo-19700101`. Billing was unblocked first — a **Free-Trial→paid
+upgrade** + the **`noetl-dev`→`noetl-prod` billing slot swap** (a cluster can't
+be created on an unlinked project). Migrated: 3 private images copied
+cross-project (workers pull public ghcr) + node-SA `artifactregistry.reader`;
+GSAs + Workload-Identity bindings + results bucket; 10 provider secrets
+value-blind; `NOETL_ENCRYPTION_KEY` intact (**19/19 credentials decrypt**); the
+`noetl` DB (snowflake high-water `MAX(event_id)` preserved) + `demo_noetl` incl.
+the `auth` schema; namespace live-dumps sanitized + reparameterized with the
+prod drift env preserved (`NOETL_COMMAND_SHARD_COUNT=2`, offserver state-builder,
+publish-only, system pool split shard0/1). **Cutover** = bring up the new
+cloudflared connector + scale the old to 0 → **25/25 external `/health` = 200,
+zero blip** (latency ~0.21s→~0.10s); old prod left **warm + Running** for
+one-command rollback, DB intact, no DNS/tunnel-ingress change. Records:
+`playbooks/shastaratech-prod-migration.md`,
+`playbooks/shastaratech-prod-migration-stage2-finish.md`,
+`playbooks/shastaratech-prod-migration-stage1-provision.sh`; audit issue
+[shastaratech/gcp-org-playbooks#13](https://github.com/shastaratech/gcp-org-playbooks/issues/13),
+billing [#9](https://github.com/shastaratech/gcp-org-playbooks/issues/9).
+
+**🐍 noetl 5.0.0 LIVE on PyPI** (<https://pypi.org/project/noetl/5.0.0/>) — the
+Rust CLI bound via **PyO3** (abi3-py39): `noetl` console script + `import noetl`
+over the real `PlaybookRunner`. **4 artifacts** — macOS arm64 + Linux
+x86_64/aarch64 wheels + sdist (Windows dropped: CLI depends on `nix`/POSIX;
+Intel-Mac covered by the sdist). [noetl#692](https://github.com/noetl/noetl/pull/692)
+→ merge `b4651038`, tag `pypi-v5.0.0` triggered the publish (`twine` via
+`PYPI_TOKEN`). Crate side: **noetl-cli v4.20.0** (Stage-1 `src/lib.rs` /
+`cli_main` extraction) + **v4.21.0** (Stage-2 DuckDB behind the
+`duckdb-integration` feature). `noetl --version` → `4.21.0` (crate),
+`pip show noetl` → `5.0.0` (package). **Stage 4 (Python retirement) stays
+evidence-only** pending the human go. [ai-meta#201](https://github.com/noetl/ai-meta/issues/201).
+
+**🔀 EHDB L1 T4 command-bus cutover EXECUTED on shastaratech prod — Step 0 +
+Shadow PASS, HELD at canary.** Rolled server **v3.58.0** / worker **v5.81.0**
+forward + deployed both **per-shard command-bus writers** (inert in `nats`
+mode). Shadow parity **0 divergence** — 20 controlled execs: server published
+**`121 → NATS == 121 → EHDB`**; the EHDB feed grew by exactly **121** (shard0
++61 / shard1 +60); 0 shadow errors; DNS writer connect proven; latency inside
+the NATS envelope; writer RSS/CPU flat. **Held at canary** on the **2-shard
+per-shard-user-pool blocker** — on the EHDB bus every command is partitioned by
+`execution_id` across both shards *including the `shared` pool*, but the user
+pool is a single deployment claiming a single writer (NATS shards only the
+`system` pool); kind + the runbook were single-shard so this was never
+integration-tested. Bus rolled back to **NATS**, **prod clean**. Two forward
+paths — split the user pool per shard, or collapse the command-bus axis to 1
+shard — tracked in [ai-meta#202](https://github.com/noetl/ai-meta/issues/202);
+T5 (delete NATS) not done. IaC + executed-run record:
+`playbooks/194-l1-t4-prod-iac/`. [ai-meta#194](https://github.com/noetl/ai-meta/issues/194) OPEN.
+
+**🪝 Write-behind sink wiring ([ai-meta#199](https://github.com/noetl/ai-meta/issues/199)).**
+Slice A sink-confirmation signal ([worker#190](https://github.com/noetl/worker/pull/190)
+→ v5.80.0) + Slice C auto-sink observe-only ([worker#192](https://github.com/noetl/worker/pull/192)
+→ v5.81.0) + Slice B durable-segment GC gate ([worker#191](https://github.com/noetl/worker/pull/191)
+→ v5.79.0) merged, all flag-gated **default-off**; the Feather-GC feed
+([server#286](https://github.com/noetl/server/pull/286)) + the auto-sink write
+slice are **held for review**. Nothing in prod. **release-red
+[ai-meta#200](https://github.com/noetl/ai-meta/issues/200) CLOSED** — dropped the
+binary-crate publish ([server#285](https://github.com/noetl/server/pull/285) +
+[worker#189](https://github.com/noetl/worker/pull/189)).
+
+**Shared-tree note.** The ai-meta working tree was busy this session (concurrent
+sessions, ~15 dirty `repos/*`, RFCs mid-rewrite). Issues (gh API) and all three
+wikis (their own `*.wiki` repos) were updated directly — no ai-meta tree impact.
+The ai-meta gitlink pointer bumps (worker→v5.81.0, the wiki submodule pointers)
+and the RFC §0.3 write-up are left **PENDING** for a clean change set; no
+concurrent uncommitted work was touched.
+
 ## 2026-07-23 — 🧱 EHDB write-behind-cache boundary — 4 slices landed (#195/#196/#197/#198) — permanent log lean + command-input tier + RAG guard + sink-eviction primitive (ai-meta#194)
 
 Built the refined write-behind-cache boundary (RFC `docs/rfc/ehdb-layered-platform.md` §0/§0.2): EHDB is **never the durable system of record** for business data — the permanent control-plane log (role a) stays lean/reference-based, and the transient processing cache (role b) may hold full business context but is bounded + sunk-then-evicted. **Kind/local only, no GKE/prod; `noetl.event` never purged; no secrets. All new behavior is flag-gated default-off → each merge is behavior-neutral.**
