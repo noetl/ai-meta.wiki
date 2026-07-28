@@ -6,6 +6,162 @@ commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
+## 2026-07-28 — 🚀 EHDB is the production command bus (L1 T4 full flip SUCCEEDED) · 🐛 #203 silent feed-delivery loss fixed · 🐍 Python cleanup
+
+The headline is short: **NoETL's production command bus is no longer NATS.**
+Since 2026-07-27 commands flow **server → per-shard writer → worker over the
+EHDB feed** on the shastaratech prod cluster, and the server publishes zero
+commands to NATS. NATS is still installed, but only as the rollback path.
+
+This entry also records the docs/issue/wiki reconciliation pass that produced
+it.
+
+### 🚀 L1 T4 — the full flip, on the third round
+
+| Round | Date | Outcome |
+| :-- | :-- | :-- |
+| 1 | 2026-07-26 | Step 0 + shadow PASS on the 2-shard cluster. **Held at canary** — the EHDB bus partitions *every* command by `execution_id` including the `shared` pool, but the user pool is a single deployment claiming from a single writer, so flipping it would strand ~half the shared commands. Rolled back; prod clean. → [#202](https://github.com/noetl/ai-meta/issues/202) |
+| 2 | 2026-07-27 | **Option 2** chosen (collapse the command bus to 1 shard), kind-validated, prod reconfigured, shadow + canary PASS — then the **full flip FAILED**: ~10% of commands ingested into the writer feed and never claimed, with feed `lag=0`. Rolled back; prod clean. → [#203](https://github.com/noetl/ai-meta/issues/203) |
+| 3 | 2026-07-27 | With the fix (server **v3.58.1** / worker **v5.81.1**): **FULL FLIP SUCCEEDED.** |
+
+Round 3 in full:
+
+- **Step 0** (bus still NATS, roll forward): 20/20.
+- **Shadow**: **0 divergence** — 123 published == 123 in the feed; writer flat.
+- **Canary** (user pool → `ehdb`): **30/30**; **pool isolation — 0 system
+  claims** by the user pool (the hard requirement); graceful pod-kill
+  redelivery **12/12, 0 loss**.
+- **Full flip** (both system pools + server → `ehdb`): **30/30 + 50/50 soak =
+  80/80, 0 dup, 0 loss**; server `NATS_pub=0`; feed lag → 0; writer **0
+  restarts**; **#166 state sharding intact throughout**.
+
+Images were copied ghcr → project Artifact Registry with `crane` and deployed
+**by digest** (server `@sha256:5a73f4a5…`, worker `@sha256:db156fa6…`).
+
+**Rollback is still one command** while NATS is installed:
+`NOETL_COMMAND_BUS=nats` on the server + all worker pools. **T5 (delete NATS)
+is held on the human** — it is irreversible and couples
+[#188](https://github.com/noetl/ai-meta/issues/188) (the plaintext NATS
+credential retires with NATS).
+
+**⚠️ The one number that got worse.** EHDB command dispatch
+(`issued → claimed`) is **p50 285–557 ms** (p99 ~1040, min ~145) against the
+~200 ms NATS baseline — roughly **1.5–2.8×**. Sub-second, and neither
+correctness nor completion was affected, but it is a real regression on the
+hot dispatch path, and it is the **open go/no-go item for T5**: once NATS is
+deleted there is no cheap comparison left. Two suspects, not yet isolated —
+the 250 ms poll-claim interval versus NATS's push delivery (a push variant is
+already available via the existing `FeedWriter::tip_receiver()` seam), and the
+writer-side ordering-key append the #203 fix introduced. Filed as
+**[#205](https://github.com/noetl/ai-meta/issues/205)**.
+
+### 🐛 #203 — the bug that had to be fixed first, and why it was invisible
+
+The command feed's **producer** (noetl-server) assigned each record's sort key
+— the command's snowflake `event_id` — and the single writer trusted it. But
+the `Dataset` contract the feed cursor and range pruning depend on is
+*"records are appended in ascending `sort_key` order within a partition"*.
+Snowflake ids are **sparse**, and under concurrent publish (racing
+`execute.rs` handlers between id assignment and the publish call) a **lower id
+can reach the writer after a higher one**. When that happened:
+
+1. the follower cursor had already advanced past it — `ChangeFeed::poll` sets
+   `cursor = max sort_key read`;
+2. `refill` reads `read_partition_after(shard, cursor)`, strictly `> cursor`,
+   so the late record never entered `pending` and was never delivered;
+3. `lag()` is cursor-relative too, so a record **below** the cursor was never
+   counted — hence `lag = 0` while ~10% of commands quietly vanished.
+
+`PartWriter::append` had never enforced the ascending contract.
+
+**The fix moves key assignment to the writer** (`append_writer_assigned`) —
+the only component that can actually guarantee the ordering the contract
+promises. [ehdb#300](https://github.com/noetl/ehdb/pull/300) → ehdb `d4b6235`
+→ **noetl-worker v5.81.1** (the writer host lives in the worker, so this is
+the image carrying the runtime fix, [worker#193](https://github.com/noetl/worker/pull/193))
++ **noetl-server v3.58.1** ([server#287](https://github.com/noetl/server/pull/287)).
+
+Kind before/after, identical 40-concurrent burst, Option-2 topology:
+
+| | delivered | stuck (`command.issued`, no `command.claimed`) | feed lag |
+|---|---|---|---|
+| pre-fix | **17/40** | **23 permanent** | **0** (silent) |
+| post-fix | **41/41** | **0** | 0 |
+
+Plus exactly-once 335=335 (0 dup) and pod-kill redelivery 25/25. Then
+prod-validated in the flip. A new `out_of_order_appends` counter records the
+condition but is **not yet exposed on the writer `:9102 /metrics`** — filed as
+**[#206](https://github.com/noetl/ai-meta/issues/206)**, so the next cutover
+does not have to validate the shadow gate indirectly again.
+
+### ✅ #202 — the shard decision, settled
+
+**Option 2** (collapse the command-bus axis to a single shard) was chosen,
+kind-validated on a prod-mirroring rig, and prod-validated. The two sharding
+axes were proven independent in code first (`sharding.rs:172` — "correctness
+never depends on affinity"; the command bus reads only
+`NOETL_COMMAND_SHARD_COUNT`, the state materializer only
+`NOETL_RESULT_SHARD_COUNT` plus its own event stream), so **#166 state
+sharding was never touched**. The kind rig also caught three config bugs
+before they reached prod: the two system pools need a *shared* NATS consumer
+or NATS double-delivers; the writer needs its `NATS_STREAM`; and a writer in
+`ehdb` mode also needs `NOETL_COMMAND_BUS_CLAIM_ADDR` (it is a consumer of its
+own shard). The per-shard user-pool split — the alternative — was **not needed
+and not built**.
+
+### 🐍 Python cleanup
+
+- **noetl 5.0.0 is live on PyPI** (Rust CLI via PyO3), with **noetl-cli
+  v4.20.0** (library extraction) + **v4.21.0** (DuckDB behind a feature gate)
+  underneath.
+- **Shims removed** — [noetl#693](https://github.com/noetl/noetl/pull/693)
+  (`cli_wrapper.py` / `install.py` / `main.py`, 167 LOC, all zero-reference).
+- **Legacy PyPI landmine retired** —
+  [noetl#694](https://github.com/noetl/noetl/pull/694): `build_on_release.yml`'s
+  `build_push_pip` job and `tools/pypi/` are gone, so the setuptools root
+  package can no longer reach PyPI `noetl` from any repo path. **`pypi.yml` /
+  `pypi-v*` is the sole PyPI publisher.** `build_push_image` (GHCR) and the
+  semantic-release/changelog automation were deliberately kept.
+- **The big retirement stays BLOCKED, and for a real reason.** Removing the
+  Python `server` / `worker` / `outbox` / `projector` / `tools` trees breaks
+  `noetl/core` — the DSL engine, which has **no Rust twin** and is under
+  active EHDB development, and which imports `noetl.outbox`
+  (`core/dsl/engine/executor/{lifecycle,events,transitions}.py`, `core/outbox.py`)
+  and `noetl.server` (`core/projector/service.py`,
+  `core/workflow/result/aggregation.py`). Untangling those import edges is the
+  **R1–R3 gate**, now filed as
+  **[#207](https://github.com/noetl/ai-meta/issues/207)** rather than left
+  implicit in a comment thread.
+
+### 🏗️ Infra — Cloud Build → Artifact Registry
+
+[#204](https://github.com/noetl/ai-meta/issues/204): `cloudbuild.yaml` in both
+image repos builds amd64 natively in `us-central1`, co-located with the GKE
+cluster that pulls the images.
+[worker#194](https://github.com/noetl/worker/pull/194) +
+[server#288](https://github.com/noetl/server/pull/288) are **open**.
+**amd64-only by design** — Cloud Build offers no arm64 machine type, so GHCR
+stays the release artifact of record and the only arm64 source for local kind.
+The `publish-ar` job stays skipped until a human creates the WIF pool +
+`gh-actions-cloudbuild` service account. Motivation is now concrete: this
+session's prod deploy was exactly the manual `crane` ghcr→AR copy that this
+issue removes.
+
+### Issues + board
+
+Touched: **#194** (T5 open items), **#199** (state check), **#201** (Stage-4
+recap), **#204** (cross-reference). Closed: **#202**, **#203** (the latter had
+already been closed by the fix session). Filed: **#205**, **#206**, **#207**.
+All nine added to roadmap board 3 with status set.
+
+### Left PENDING
+
+The **ai-meta gitlink pointer bumps** (worker → v5.81.1, server → v3.58.1,
+ehdb → `d4b6235`, noetl → `3badb77a`, and the wiki submodules) plus the RFC
+write-ups under `docs/rfc/` are **not** committed — the shared ai-meta tree is
+still dirty from concurrent sessions, and this pass deliberately touched only
+the GitHub API and the standalone `*.wiki` repos so nothing collides.
+
 ## 2026-07-26 — 🚚 Prod migrated to the shastaratech org + cut over · 🐍 noetl 5.0.0 on PyPI · 🔀 EHDB L1 T4 executed on prod (held at canary)
 
 Three landed threads this session, plus a docs/issue/wiki reconciliation pass
