@@ -6,6 +6,44 @@ commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
+## 2026-07-31 (evening) — T3 shadow is LIVE on prod and publish parity is PROVEN ([#212](https://github.com/noetl/ai-meta/issues/212))
+
+**2026-07-31** — *🟢 The events fan-out now dual-publishes to NATS and EHDB on shastaratech prod, with 1:1 parity measured end to end. **All four consumers stayed NATS-sourced. NATS untouched and authoritative. HOLD before any cutover.***
+
+### Deployed (shadow only)
+
+| Workload | Version | Setting |
+| :-- | :-- | :-- |
+| `noetl-server-rust` | **v3.60.0** | `NOETL_EVENT_BUS=shadow` |
+| `noetl-cmdbus-writer-0` | **v5.86.0** | `NOETL_EVENT_BUS_HOST=true` — 9103/9104/9105/9106, own 50Gi PVC |
+| system pool ×2, gateway | — | sources **unset → nats** |
+
+`publish-ar` failed on every release ([#211](https://github.com/noetl/ai-meta/issues/211), expected); `publish-image` succeeded, so all three images went GHCR→AR by `crane copy`.
+
+### The two gates
+
+**Publish parity — PASS.** 60 executions, 0 errors. **1140 = 1140 = 1140** across the NATS stream delta and both server publish counters, identical per-`event_type` distribution over all 8 types, 0 publish errors.
+
+**Projection parity — PASS.** Read the feed back through the **SSE broadcast face** (its own per-subscriber cursor, so the read disturbed no materializer group) and compared against the rows the NATS-fed materializer actually wrote: `event_id` sets identical, **5460 field comparisons with 0 semantic mismatches**, ordering strictly ascending and contiguous `1..1140` with **no gaps**.
+
+One apparent `created_at` mismatch was the comparator truncating where Postgres rounds — max real delta **1.0 µs** of `timestamptz` narrowing, identical on both transports. Recorded so it is not re-litigated.
+
+### Consumer half merged, default-off
+
+[worker#200](https://github.com/noetl/worker/pull/200) materializer EHDB source, [worker#201](https://github.com/noetl/worker/pull/201) SSE face, [gateway#33](https://github.com/noetl/gateway/pull/33) gateway EHDB SSE client. The gateway reader is a **hand-rolled SSE client** rather than an `ehdb-feed` dependency — the edge should not carry the L0 engine to read a socket — and its cursor makes reconnect exact, which is a real upgrade over core NATS, where a gateway restart silently loses the gap.
+
+### Caught in prod
+
+The writer Service exposed `events-sse` targeting a container port the deployment never declared — a silently dead Service port. Found by checking rather than assuming.
+
+### Honest limits
+
+The read API surfaces 7 of `noetl.event`'s columns, so 8 were not compared row-by-row; the window was 1140 events on an idle cluster; and the **consume path is unproven in prod** (groups sat at lag 1140 by design).
+
+### The complete T5 path is now written down
+
+`playbooks/211-t3-events-migration/T5-REMAINING-SCOPE.md` + [#213](https://github.com/noetl/ai-meta/issues/213) (`noetl.callbacks.>`), [#214](https://github.com/noetl/ai-meta/issues/214) (KV `requests`), [#215](https://github.com/noetl/ai-meta/issues/215) (KV `sessions`). #213 carries four independent signals that the callbacks subject is **already dead**, so its plan leads with a counter and a one-week observation window rather than a port.
+
 ## 2026-07-31 (later) — T3: the events fan-out gets an EHDB home; the publish half is merged, default-off ([#212](https://github.com/noetl/ai-meta/issues/212), [#194](https://github.com/noetl/ai-meta/issues/194))
 
 **2026-07-31** — *The blocker the morning's T5-readiness audit surfaced, taken on directly. `noetl.events.>` now has a designed and half-built EHDB path. **Nothing deployed; prod unchanged.***
