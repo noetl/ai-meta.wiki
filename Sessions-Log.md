@@ -6,6 +6,20 @@ commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
+## 2026-07-30 (docs sweep) — Issue + wiki reconciliation after the prod deploy
+
+**2026-07-30 (docs sweep)** — *🧭 Bring the issue tracker, the roadmap board and five wikis current with what the #301+#302 prod deploy actually landed. Docs only — no code, no prod action.*
+
+**Issues.** [#205](https://github.com/noetl/ai-meta/issues/205) **CLOSED** — prod-validated at p50 138.5 ms vs the 338 ms NATS baseline, T5 latency gate **GO**; its previous comment claiming the adoption PRs were still "held" was corrected, they had merged hours earlier. [#208](https://github.com/noetl/ai-meta/issues/208) **CLOSED** — prod-validated (38/38, 114 = 38×3, 0 dup / 0 loss, ~2.7 s redial), with the residual re-homed explicitly onto [#209](https://github.com/noetl/ai-meta/issues/209), [ehdb#304](https://github.com/noetl/ehdb/pull/304) and [server#291](https://github.com/noetl/server/pull/291) so nothing orphaned. [#209](https://github.com/noetl/ai-meta/issues/209) annotated with what the seal race cost in prod — one command per restart briefly delayed then auto-recovered, i.e. a **latency artefact, not a loss class**; the real exposure is the *crash* path, which should still land before T5 removes the NATS fallback. [#194](https://github.com/noetl/ai-meta/issues/194) given a single consolidated T5 status board. [#204](https://github.com/noetl/ai-meta/issues/204) verified complete — 4 IAM grants applied, `publish-ar` LIVE, only the console-only quota bump left, and the recorded correction that the earlier "permission gate" was a wrong-gcloud-account issue.
+
+**New issue.** [#210](https://github.com/noetl/ai-meta/issues/210) — *the user pool has had no KEDA autoscaling since 2026-07-26*. A paused ScaledObject does not merely withhold scaling: KEDA 2.15 **deletes the HPA and stops the scaler loop**, so the object looks configured while nothing watches — and the trigger it would run points at `nats-jetstream` lag, permanently 0 since the T4 cutover. Filed separately from #194 because **unpausing is a strict improvement over today's posture whether or not NATS is ever deleted**.
+
+**Roadmap board.** #204–#210 were entirely absent from [board 3](https://github.com/orgs/noetl/projects/3/views/1); all added, statuses reconciled (#205/#208 Done, #194/#204/#210 In progress, #206/#207/#209 Todo).
+
+**Wikis.** ai-meta (Home dashboard + ecosystem map to server **v3.58.3** / worker **v5.81.3**, Releases, this log), ehdb (L1 cutover runbook: prod results, the KEDA T5 prerequisite, #209, and the GMP correction), ops (a new `manifests-keda` section for the EHDB-lag scaler + the PodMonitoring), server and worker (deployment specs + version state).
+
+**Correction applied across pages:** prod monitoring is **Google Managed Prometheus, not VictoriaMetrics** — the `vmservicescrape` CRD is not installed and there is no `vmstack` namespace.
+
 ## 2026-07-30 (later) — The user pool gets an EHDB-lag autoscaler: the last T5 prerequisite (#194)
 
 **2026-07-30 (later)** — *📈 The last T5 prerequisite — an **EHDB-lag KEDA autoscaler for the user pool**, so deleting NATS cannot strand it; plus the two #205/#208 prod-rollout cleanups. 4 PRs, all held for review. **NATS untouched; T5 remains the human's call.***
@@ -33,6 +47,44 @@ pick up where the last one ended.
 **Prod posture.** ScaledObject + PodMonitoring applied; `noetl-worker-rust` stayed at 2/2 across the apply. **Unpause is staged, not done** — `kubectl -n noetl annotate scaledobject noetl-worker-rust autoscaling.keda.sh/paused-`. Recommended order: land ehdb#303 + its worker adoption → deploy → swap `valueLocation` to the per-subject metric → unpause → soak → **then** T5.
 
 **Rollback:** re-pause (instant), or `kubectl apply` the pre-change manifest at ops `f921fba` (valid only while NATS exists), or delete the ScaledObject and `kubectl scale deploy noetl-worker-rust --replicas=2`.
+
+## 2026-07-30 (prod deploy) — EHDB overtakes NATS on latency, and survives a writer restart (#205 + #208)
+
+**2026-07-30 (prod deploy)** — *🏁 The combined [ehdb#301](https://github.com/noetl/ehdb/pull/301) + [ehdb#302](https://github.com/noetl/ehdb/pull/302) bundle lands on shastaratech prod. The command bus is now **~2.4× faster than NATS** — and it turns out it had not been surviving writer restarts for 2.4 days.*
+
+**Deployed in one rollout** (both gates measured in the same window, so prod deploys once): ehdb `86a24f9`; server [#289](https://github.com/noetl/server/pull/289) + [#290](https://github.com/noetl/server/pull/290) → **v3.58.3**; worker [#195](https://github.com/noetl/worker/pull/195) + [#196](https://github.com/noetl/worker/pull/196) → **v5.81.3**. `NOETL_COMMAND_BUS=ehdb` before and after — a rolling image update on the live bus, not a bus change.
+
+### Gate 1 — dispatch latency (#205): **PASS**
+
+`command.issued → command.claimed` off `noetl.event`:
+
+| Regime | n | p50 | p95 | p99 |
+| :- | -: | -: | -: | -: |
+| NATS baseline (T4, 07-27) | 90 | 338 ms | 511 ms | 520 ms |
+| EHDB at T4 (07-27, pre-fix) | — | 285–557 ms | — | ~1040 ms |
+| **EHDB now, unsaturated** | **60** | **138.5 ms** | **156.4 ms** | **181.0 ms** |
+| EHDB now, post writer-restart | 45 | 140.5 ms | 191.6 ms | 208.0 ms |
+
+**p50 138.5 ms against a 338 ms NATS baseline — ~2.4× faster than the envelope it replaced**, and 2–4× faster than EHDB itself was at T4. The group-commit + off-lock-fsync + pipelined-publish attribution from the loopback harness (281 → 6.7 ms p50) holds on real infrastructure. **[#205](https://github.com/noetl/ai-meta/issues/205) CLOSED; T5 latency gate GO.**
+
+⚠️ **A saturating burst measures the pool, not the bus.** 90 commands in 1.2 s gave p50 2123 / p99 3735 ms — queueing behind 2 replicas × `WORKER_MAX_CONCURRENT=4` = 8 slots. Any re-measure must keep offered load under pool capacity.
+
+### Gate 2 — writer-restart survival (#208): **PASS**
+
+Writer pod deleted mid-stream under continuous load: **38 executions → 38 COMPLETED, 0 stuck**; **114 commands = 38 × 3 exactly, 0 duplicates, 0 loss**; redial in **~2.7 s** (`early eof` at 18:18:22.056, retry every ~250 ms, coordinator up 18:18:24.765). Cursor-**resume**, not replay — proven by the exact accounting. Steady-state latency unchanged across the restart. 6/6 pods Ready, 0 restarts; #166 state sharding intact. **[#208](https://github.com/noetl/ai-meta/issues/208) CLOSED.**
+
+### ⚠️ Found on arrival: the T4 "complete" state was already broken
+
+Before any deploy, **user-playbook dispatch had been dead for ~2.4 days**. `noetl-cmdbus-writer` restarted `2026-07-28T07:49Z`; both `noetl-worker-rust` pods' *last* log line was from that instant — `EHDB claim connect failed; retrying … Connection refused` — followed by silence. Synthetic executions issued and were never claimed. `noetl-worker-system-pool-shard1` happened to restart later (07-29 16:17) so system commands kept completing, which **masked the outage entirely**.
+
+Two durable lessons: a cutover sign-off is only as strong as its restart story (now tested rather than assumed), and **silent single-pool dispatch death is not observable today** — system-pool traffic keeps every cluster-level signal green. Per-pool lag ([ehdb#303](https://github.com/noetl/ehdb/pull/303)) is the series that would have caught it, which makes #303 an observability fix as much as a scaler input.
+
+### Two rough edges left open
+
+1. **`from_cursor=0 origin="persisted"`** — the resume took the durable path, but the logged cursor reads 0 and `ehdb_feed_shard_committed` reset 408 → 165 because the counter is segment-relative, not a global offset. No replay happened, but the log line alone cannot distinguish "resumed" from "replayed from 0" — exactly the signal a runbook leans on. → [ehdb#304](https://github.com/noetl/ehdb/pull/304), held.
+2. **2 × HTTP 500 on `POST /api/execute`** during the writer's absence — the #290 retry (3 × 250 ms) does not span a ~2.7 s pod restart. Fail-closed, but not transparent. → [server#291](https://github.com/noetl/server/pull/291), held.
+
+**NATS untouched** (ns `nats` + ns `nats-supercluster`). **T5 NOT performed.** Playbook + rollback: `playbooks/205-208-prod-rollout/README.md` (ai-meta@0fb4e97d).
 
 ## 2026-07-30 — EHDB command bus survives a writer restart (#208)
 
