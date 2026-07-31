@@ -6,6 +6,71 @@ commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
+## 2026-07-31 (later) — T3: the events fan-out gets an EHDB home; the publish half is merged, default-off ([#212](https://github.com/noetl/ai-meta/issues/212), [#194](https://github.com/noetl/ai-meta/issues/194))
+
+**2026-07-31** — *The blocker the morning's T5-readiness audit surfaced, taken on directly. `noetl.events.>` now has a designed and half-built EHDB path. **Nothing deployed; prod unchanged.***
+
+### The finding that resized the work
+
+The audit framed the events path as "the SPA loses live updates". It is
+larger than that. `noetl-server-rust` runs
+`NOETL_EVENT_INGEST_PUBLISH_ONLY=true`, so the server writes **zero**
+`noetl.event` rows — every event publishes to `noetl_events`, and the
+worker-side `noetl_materializer` draining it is the **sole writer** of the
+durable event log. `noetl.events.>` is the write path of the platform's
+append-only source of truth. Every cutover gate is sized to that.
+
+### What merged (all default-off; prod untouched)
+
+| Repo | PR | Result |
+| :-- | :-- | :-- |
+| noetl/ehdb | [#306](https://github.com/noetl/ehdb/pull/306) named durable groups | main `25def72` |
+| noetl/worker | [#199](https://github.com/noetl/worker/pull/199) events writer host | main `8aa2fab` |
+| noetl/server | [#293](https://github.com/noetl/server/pull/293) `NOETL_EVENT_BUS` dual-publish | main `6894886` |
+| noetl/server | [#294](https://github.com/noetl/server/pull/294) `noetl_events_projected_total` | main `f4f821a` |
+
+### Two things the build surfaced that the design did not predict
+
+**`events/project` had no metric at all.** The sole writer of the durable
+event log emitted only an `info!` line, so the cutover's central gate —
+"do `noetl.event` rows still match the baseline" — was unmeasurable.
+`noetl_events_materialized_total` looks like it covers this but counts the
+*other* sink (`events/materialize`), which this deployment does not use;
+it is absent from prod's `/metrics` entirely because it has never been
+incremented. *A metric that reads 0 forever is worse than no metric.*
+
+**`ehdb-feed` already had genuine fan-out.** `serve` / `serve_sse` hold a
+per-subscriber cursor and `sse.rs` was written for exactly this T3 gateway
+use, so the open design question ("does the abstraction support broadcast,
+or only single-claim?") resolved to *yes* — no new transport needed. The
+real gap was narrower: N independently-cursored **groups** over one log,
+which is the one primitive built. Per-group cursors reuse the [#208](https://github.com/noetl/ai-meta/issues/208)
+`CursorStore` machinery (crash-safe write, monotonic guard,
+clamp-to-reopened-tip, `ResumeReport`) rather than growing a second store.
+
+### A bug caught before merge
+
+The server's publish chokepoint required the NATS publisher to exist before
+publishing anything. In `ehdb` mode there is no NATS publisher to build, so
+the batch would have fallen through to `insert_rows` — silently resuming
+server-side event writes and **double-writing against the materializer**.
+Gating now resolves each transport independently.
+
+### Not done
+
+The **consume half** — the materializer `ehdb` source and the gateway SSE
+client — is not built. Release tags, images and the prod shadow deploy are
+not done. Until the consume half exists, `shadow` would mirror events onto
+a feed nothing reads: a valid first prod step that proves publish parity,
+but it cannot progress to consumer cutover.
+
+**T5 remains blocked**, and T3 alone will not unblock it —
+`noetl.callbacks.>` and the two NATS KV buckets (`sessions`, `requests`)
+are separate surfaces that each independently block teardown.
+
+Artefacts: `playbooks/211-t3-events-migration/` (design, runbook, rollback,
+flag-neutral writer IaC, `parity-check.sh` smoke-tested against prod).
+
 ## 2026-07-31 — The EHDB-lag autoscaler goes LIVE on prod; T5 is ready to decide, not to run (#210, #194)
 
 **2026-07-31** — *🟢 The T5-readiness sequence, executed end to end on shastaratech prod. The user pool now autoscales on **its own** EHDB backlog. **NATS untouched — T5 remains the human's call**, and this session found a reason it should stay that way for now.*
