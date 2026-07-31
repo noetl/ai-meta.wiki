@@ -6,6 +6,119 @@ commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
+## 2026-07-31 — The EHDB-lag autoscaler goes LIVE on prod; T5 is ready to decide, not to run (#210, #194)
+
+**2026-07-31** — *🟢 The T5-readiness sequence, executed end to end on shastaratech prod. The user pool now autoscales on **its own** EHDB backlog. **NATS untouched — T5 remains the human's call**, and this session found a reason it should stay that way for now.*
+
+### What merged
+
+| Repo | PRs | Result |
+| :-- | :-- | :-- |
+| noetl/ehdb | [#303](https://github.com/noetl/ehdb/pull/303) per-subject lag, [#304](https://github.com/noetl/ehdb/pull/304) resume signal | main `e457249` |
+| noetl/server | [#291](https://github.com/noetl/server/pull/291) publish retry 0.5 s → 10 s, [#292](https://github.com/noetl/server/pull/292) ehdb re-pin | **v3.58.4** |
+| noetl/worker | [#197](https://github.com/noetl/worker/pull/197) writer serves per-pool lag + resume, [#198](https://github.com/noetl/worker/pull/198) append-integrity counters | **v5.82.0** → **v5.83.0** |
+| noetl/ops | [#242](https://github.com/noetl/ops/pull/242), [#243](https://github.com/noetl/ops/pull/243) activation, [#244](https://github.com/noetl/ops/pull/244) drop NATS trigger | — |
+
+Merging #303 and #304 surfaced a silent-failure seam worth recording: both touch
+`scaler.rs`, and the pre-existing `serve_metrics_with_resume` renders lag through
+`render_prometheus`, which predates #303 and omits the per-subject family. A
+writer binding it would have served the resume gauges while **dropping the
+autoscaler's trigger series**, with nothing erroring. Added
+`serve_snapshot_metrics_with_resume` and pinned the contract with a test on each
+side — ehdb's renderer, and noetl/worker's real `spawn_writer_host` wiring.
+
+[#206](https://github.com/noetl/ai-meta/issues/206) closed along the way: the
+[#203](https://github.com/noetl/ai-meta/issues/203) loss detector
+`out_of_order_appends` had been asserted in ehdb's tests since the fix but never
+exposed on the writer, so **in production the invariant was unobservable**. T5
+removes the fallback bus, so it had to become a gauge a soak can watch rather
+than a postmortem query.
+
+### Autoscaling proven on prod, on the per-pool metric
+
+The user pool had **no autoscaling of any kind since 2026-07-26** — KEDA 2.15
+*deletes the HPA and stops the scaler loop* while `paused` is set, so the object
+looked configured while nothing watched it. Unpaused, it now reads
+`ehdb_feed_subject_lag{subject="commands.shared.shard.0"}`:
+
+```
+SuccessfulRescale  New size: 2   … s0-metric-api-ehdb_feed_subject_lag{…} below target
+SuccessfulRescale  New size: 4   … above target
+SuccessfulRescale  New size: 8   … above target
+SuccessfulRescale  New size: 16  … above target
+SuccessfulRescale  New size: 20  … above target
+```
+
+200 real executions: **200/200 COMPLETED, 0 duplicate ids, 0 publish errors**.
+The per-pool split earned its keep on the very first scrape — the shard's whole
+backlog belonged to the *other* pool (`shard_lag 4`, `shared=0`, `system=2`).
+
+### #208 re-verified live, under load
+
+Writer restarted **mid-burst**, 60 executions in flight, workers untouched:
+**60/60 COMPLETED, 0 publish errors** (the #291 10 s window covered the ~2.7 s pod
+swap; pre-fix this dropped one command per restart with an HTTP 500), claimers
+redialing unaided. The restart was legible from a single scrape, which is exactly
+what #304 was built for:
+
+```
+ehdb_feed_shard_resume_from{shard="0",origin="persisted"} 9658
+ehdb_feed_shard_resume_tip{shard="0"} 9725
+ehdb_feed_shard_resume_stored{shard="0",clamped="false"} 9658
+ehdb_feed_shard_resume_replay_records{shard="0"} 67
+```
+
+67 replayed records is the **unacked tail** being re-served — at-least-once
+working as designed — not the from-zero whole-log replay that was #208's defect.
+Before #304 the two produced indistinguishable log lines.
+
+### ⚠️ Correction 1 — the NATS trigger was not a no-op; it mis-scaled prod
+
+ops#242 and #210 both stated the second `nats-jetstream` trigger was harmless
+until the T5 teardown because "this consumer's backlog is permanently 0 now that
+the bus is EHDB." **Prod disproved that 40 seconds after unpausing.**
+`noetl_worker_rust_shared` still holds the **149 messages undelivered when the T4
+cutover happened** (last delivery 2026-07-28); nothing subscribes, so the backlog
+is *frozen*, not draining. KEDA takes MAX across triggers:
+
+```
+TARGETS  0/2 (avg), 74500m/10 (avg)   REPLICAS  2   <- 21s after unpause
+TARGETS  0/2 (avg), 37250m/10 (avg)   REPLICAS  4   <- 37s
+                                      REPLICAS 15   <- 60s
+```
+
+The EHDB trigger read `0/2` correctly throughout. Removed in ops#244, applied
+live first because the pool was actively mis-scaling. **At the scaler interface a
+stale queue is indistinguishable from a busy one** — the same failure mode the
+per-subject split exists to prevent.
+
+### ⚠️ Correction 2 — T5 would break the SPA today
+
+The pre-T5 audit (`playbooks/210-t5-readiness/pre-t5-checklist.md`) found the
+command bus genuinely clean but NATS still carrying a **second, live workload**:
+
+```
+NOETL_COMMANDS_RUST   2,283 msgs   last message 2d23h ago
+noetl_events          2,259 msgs   last message 3m ago     <-- still live
+```
+
+`noetl_events` has four consumers delivering within 3 minutes — three worker
+materializers plus the gateway's ephemeral SSE subscriptions. That is **T3 of the
+program, still unchecked**. The gateway fails *soft* on NATS
+(`main.rs:99/:120/:131` each warn and continue) so it will not crash, but it
+loses the session cache, **async callbacks**, and **live SPA updates**. T5 is a
+decision that can now be made on evidence; it is not yet safe to execute.
+
+### Also
+
+Images reached Artifact Registry by **`crane` copy from GHCR** — Cloud Build's
+`publish-ar` job fails on every release because the build SA cannot stage source
+in the `_cloudbuild` bucket → [#211](https://github.com/noetl/ai-meta/issues/211)
+(needs a human IAM grant). Soak: 6 × 40 executions with
+`out_of_order_appends = 0` throughout. Rollback recipe + pre-change digests in
+`playbooks/210-t5-readiness/ROLLBACK.md`. ai-meta gitlinks `ehdb→e457249`,
+`server→91a4a66`, `worker→4c83117`, `ops→6469482`.
+
 ## 2026-07-30 (docs sweep) — Issue + wiki reconciliation after the prod deploy
 
 **2026-07-30 (docs sweep)** — *🧭 Bring the issue tracker, the roadmap board and five wikis current with what the #301+#302 prod deploy actually landed. Docs only — no code, no prod action.*
