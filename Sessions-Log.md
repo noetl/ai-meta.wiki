@@ -6,6 +6,41 @@ commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
+## 2026-08-01 (later) — **Fully native on EHDB.** The three residuals are closed, no workarounds left ([#216](https://github.com/noetl/ai-meta/issues/216), [#217](https://github.com/noetl/ai-meta/issues/217), [#218](https://github.com/noetl/ai-meta/issues/218))
+
+**2026-08-01** — *🟢 server v3.60.1 · worker **v5.91.1** · gateway v3.7.0 · ehdb `ddb7ac9`. Zero NATS-named env vars cluster-wide; `NOETL_STATE_BUILDER=server` gone.*
+
+| Check | Result |
+| :-- | --: |
+| Executions | **50/50 COMPLETED** |
+| Durable log materialized | **950** |
+| **All three** feed cursors | 2048 → **2998**, lag 0 |
+| `ehdb_events_cursor_errors` | **0** (was 26) |
+| `WAL chain incomplete` | **0** |
+| State-builder rehydration | `indexed=121, wal_events=2048` |
+| SSE frames | **3093** |
+| NATS-named env vars | **0** |
+
+*All three* cursors advancing is the load-bearing line — the state-materializer cursor previously sat flat while everything else looked healthy, and a completed-execution count would have signed that off either way.
+
+### #217 — state builder natively on EHDB
+
+The WAL drain reads the writer's new raw fan-out face (9108), replaying from cursor 0 per boot with **no acks**. A *subscription, not a consumer group*: a persisted cursor that outruns a restarted worker's empty index **is** the [#119](https://github.com/noetl/ai-meta/issues/119) stall, so replay-from-0 makes the index self-rehydrating by construction.
+
+Two more defects fell out. The state materializer called `ensure_consumer()` unconditionally, so with NATS gone its loop **exited at startup and it never ran — silently**, group cursor flat. And `TERMINAL_EVENT_TYPES` lacked the **dotted** spellings the orchestrator actually emits, so per-batch terminal eviction never fired on the common case ([#166](https://github.com/noetl/ai-meta/issues/166)) — surfaced by a new test.
+
+### #218 — the misnamed routing variable
+
+`NOETL_FEED_FILTER_SUBJECT` is primary; the manifests use it alone. An unresolvable pool is now a **hard error** rather than a silent default to `shared` — a crashloop an operator sees in seconds beats a cluster that looks healthy while nothing progresses.
+
+### #216 — root-caused
+
+`CursorStore::store` writes a **fixed** temp path, and `GroupCoordinator::ack` persists *outside* the group lock — so the two system-pool replicas' acks raced, and the loser's `rename` hit `ENOENT`. Fixed with a write lock. **The test is verified meaningful**: removing the lock reproduces 80 failures, every one the prod signature. And the failure is no longer silent — the last error is surfaced to the host, which logs it when the count moves.
+
+### Gateway OIDC test
+
+`oidc_bad_signature_rejected` was red on main — a **test bug, not a security hole**. An RS256 signature's final base64url char encodes only 2 bits, so an end-flip usually produces an *undecodable* segment: the token failed at decode (`oidc_invalid`) rather than at verify. It was rejected either way. Tamper moved to the middle; a companion test pins that the undecodable case is still rejected.
+
 ## 2026-08-01 — **NATS IS DELETED.** The platform runs on EHDB alone ([#212](https://github.com/noetl/ai-meta/issues/212))
 
 **2026-08-01** — *🟢 Strategy change: with no real traffic on shastaratech prod, NATS stopped being a fallback. Flipped EHDB-authoritative, deleted NATS, and fix-forwarded until end-to-end green.*
