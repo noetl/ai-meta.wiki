@@ -6,6 +6,44 @@ commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
+## 2026-08-01 — **NATS IS DELETED.** The platform runs on EHDB alone ([#212](https://github.com/noetl/ai-meta/issues/212))
+
+**2026-08-01** — *🟢 Strategy change: with no real traffic on shastaratech prod, NATS stopped being a fallback. Flipped EHDB-authoritative, deleted NATS, and fix-forwarded until end-to-end green.*
+
+### Final state
+
+server **v3.60.1** · worker **v5.88.0** · gateway **v3.7.0**.
+`GET /api/health` → `"nats":"not_configured"`. Namespaces `nats` and `nats-supercluster` (6 pods) **deleted**. [#188](https://github.com/noetl/ai-meta/issues/188)'s plaintext `noetl:noetl` credential retired with them.
+
+| Check (NATS absent) | Result |
+| :-- | :-- |
+| Executions | **50/50 COMPLETED** |
+| Published to the EHDB bus | **950** across 8 event types |
+| Durable log materialized | **950** — exact match |
+| Feed cursors | 2048 → **2998** |
+| SSE frames to a live subscriber | **2559** |
+| Publish / gateway errors | **0 / 0** |
+
+### What shipped
+
+[ehdb#307](https://github.com/noetl/ehdb/pull/307) networked KV face (TTL at the boundary — the D4 fold is clock-free; expiry filtered on *read*, so a lapsed session is invisible before any sweep) · [worker#202](https://github.com/noetl/worker/pull/202) KV host on :9107 with its own D4 engine · [worker#203](https://github.com/noetl/worker/pull/203) `MaterializerFeed` adapter · [gateway#34](https://github.com/noetl/gateway/pull/34) session + request stores on EHDB KV · [gateway#35](https://github.com/noetl/gateway/pull/35) NATS callback listener removed · [server#295](https://github.com/noetl/server/pull/295) publish gate fixed. #213/#214/#215 closed.
+
+### Five defects, found by testing — two of which failed *silently*
+
+1. `set image '*'` swapped the `curl` init container for the worker image.
+2. The result + state materializers were still NATS-sourced, draining a stream nobody writes.
+3. **The off-server state builder was a 4th, uninventoried `noetl_events` consumer.** With NATS gone every orchestrate returned `WAL chain incomplete` and every execution stalled at RUNNING **with no error anywhere**.
+4. The gateway hard-failed at boot on missing NATS (`?` on `start_nats_listener`).
+5. **`should_publish` required a NATS connection.** Removing `NOETL_NATS_URL` made it false for every event, so the server quietly fell back to synchronous inserts while the EHDB feed sat at a flat cursor — the whole CQRS path inert, nothing erroring, executions still completing.
+
+Defects 3 and 5 share a shape worth remembering: **both looked healthy.** A green execution count alone would have signed off on a platform whose event bus was doing nothing — which is why the acceptance evidence pairs *published* with *projected* with the *feed cursor*, and never trusts "executions completed" on its own.
+
+### Residuals
+
+[#216](https://github.com/noetl/ai-meta/issues/216) cursor-persist errors (26, and **not diagnosable from logs** — an observability gap this work introduced) · [#217](https://github.com/noetl/ai-meta/issues/217) off-server state builder still NATS-coupled, so that drive path is off · [#218](https://github.com/noetl/ai-meta/issues/218) `NATS_FILTER_SUBJECT` survives as a *misnamed* var that still drives EHDB pool routing — unsetting it silently collapsed the system pool onto `commands.shared.>`.
+
+DR snapshot (definitions + IaC, no message data) at `playbooks/211-t3-events-migration/nats-dr/`.
+
 ## 2026-07-31 (evening) — T3 shadow is LIVE on prod and publish parity is PROVEN ([#212](https://github.com/noetl/ai-meta/issues/212))
 
 **2026-07-31** — *🟢 The events fan-out now dual-publishes to NATS and EHDB on shastaratech prod, with 1:1 parity measured end to end. **All four consumers stayed NATS-sourced. NATS untouched and authoritative. HOLD before any cutover.***
