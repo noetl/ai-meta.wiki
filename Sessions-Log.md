@@ -6,6 +6,40 @@ commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
+## 2026-08-01 (later still) — NATS dead-code removed; platform still e2e green ([#212](https://github.com/noetl/ai-meta/issues/212))
+
+**2026-08-01** — *server **v3.60.2** / worker **v5.91.2** / gateway **v3.7.1**; `health` → `"nats":"removed"`.*
+
+| Check | Result |
+| :-- | --: |
+| Executions | **50/50 COMPLETED** |
+| Durable log materialized | **950** |
+| All three feed cursors | 3072 → **4022**, lag 0 |
+| `ehdb_events_cursor_errors` | **0** |
+| `WAL chain incomplete` | **0** |
+| SSE frames | **4022** |
+
+### The liveness survey earned its keep
+
+Done **before** deleting anything, because `NATS_FILTER_SUBJECT` had already proved a NATS *name* is not evidence of a NATS *dependency*. Four NATS-named things turned out to be on the live EHDB path and would have gone with a grep-driven pass:
+
+- `CommandNotification` / `segment_from_filter` / `claim_outcome` → extracted to `worker/src/dispatch.rs`
+- the gateway's `NatsConfig` **bucket names and TTLs** → renamed `KvConfig` (they configure EHDB KV; only the connection fields were dead)
+- the server's `coherence` `KvRead` API → reduced to a shell, API kept, because `state.rs` branches on Hit/Miss/**Unavailable** and that distinction is real
+- `build_state_message` → the EHDB feed reader calls it
+
+### Two defects the removal itself surfaced
+
+**`record_command_publish` lived only in the NATS arm** — deleting that arm dropped the command-dispatch metric entirely, with nothing erroring. **`lag_poller` had already been dead in prod**, early-returning because `nats_subscriber()` is `None` on the EHDB bus: alive in the code and the process list, no number reported since the T4 flip.
+
+### Silent defaults → loud failures
+
+A worker whose pool doesn't resolve refuses to start; a bus mode naming a removed transport logs "not delivered"; an empty gateway feed/KV address is a startup error. The same lesson this migration kept teaching, applied on the way out.
+
+### Deliberately not finished — [#219](https://github.com/noetl/ai-meta/issues/219)
+
+`async-nats` still ships in the worker (`state_builder`'s legacy drain, the materializers' NATS arms, `spool_runtime`'s `nats_object`), and the `nats` tool kind stays while **five catalog playbooks still declare it**. Both dead, both interleaved with live code or live catalog rows.
+
 ## 2026-08-01 (later) — **Fully native on EHDB.** The three residuals are closed, no workarounds left ([#216](https://github.com/noetl/ai-meta/issues/216), [#217](https://github.com/noetl/ai-meta/issues/217), [#218](https://github.com/noetl/ai-meta/issues/218))
 
 **2026-08-01** — *🟢 server v3.60.1 · worker **v5.91.1** · gateway v3.7.0 · ehdb `ddb7ac9`. Zero NATS-named env vars cluster-wide; `NOETL_STATE_BUILDER=server` gone.*
