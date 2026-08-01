@@ -36,6 +36,14 @@ Done **before** deleting anything, because `NATS_FILTER_SUBJECT` had already pro
 
 A worker whose pool doesn't resolve refuses to start; a bus mode naming a removed transport logs "not delivered"; an empty gateway feed/KV address is a startup error. The same lesson this migration kept teaching, applied on the way out.
 
+### Tracking (issues + wikis)
+
+Cleanup enumerated and closed as [#220](https://github.com/noetl/ai-meta/issues/220) — per-repo removal inventory, final versions, and the e2e evidence. Repo wikis updated to state NATS is fully removed, `NOETL_FEED_FILTER_SUBJECT` is primary, and `nats-dr/` is the only recovery path:
+
+- **noetl/server.wiki** — `deployment-specification` (prereqs, readiness gate, dependency table, env catalogue, `NOETL_REPLICA_COHERENCE`), `runtime-shape`, `Home`
+- **noetl/worker.wiki** — `deployment-specification` (role, runtime contract, KEDA trigger now EHDB per-subject lag, env catalogue), `nats-mcp-tool-kinds`, `Home`
+- **noetl/gateway.wiki** — `configuration` (NATS section replaced by EHDB KV + feed vars), `architecture`, `deployment`, `sse-events`, `Home`
+
 ### Deliberately not finished — [#219](https://github.com/noetl/ai-meta/issues/219)
 
 `async-nats` still ships in the worker (`state_builder`'s legacy drain, the materializers' NATS arms, `spool_runtime`'s `nats_object`), and the `nats` tool kind stays while **five catalog playbooks still declare it**. Both dead, both interleaved with live code or live catalog rows.
