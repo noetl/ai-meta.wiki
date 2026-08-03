@@ -390,6 +390,47 @@ version bump (system-pool ADR Phase 4).
    to the same keys. This is the property the carried opaque ref could not
    guarantee across migration/failover.
 
+### 2026-08-02 — crash recovery on EHDB: the graceful path is closed, the crash path is not
+
+Now that the durable log lives on the EHDB events feed rather than NATS, "crash
+recovery" has a concrete failure mode that this section's assumptions did not
+cover: **the L0 engine reopens from its durable manifest**, so records sitting
+in an *unsealed active part* are invisible to a restarted process even though
+every append was `fsync`ed and acked.
+
+- **Graceful (SIGTERM) — fixed and kind-proven.**
+  [worker#211](https://github.com/noetl/worker/pull/211) sequences and *awaits*
+  the shutdown (stop ingest → quiesce → cursor → seal-and-hold). Mid-burst
+  restart under 120 concurrent executions: tip **7781** with **lag 570** in the
+  unsealed region → reopened tip **7781**, `clamped=false`, all 570 survived.
+  Note that before this the events writer **never sealed at all** — its handler
+  only checkpointed group cursors — so every restart silently dropped the tail
+  of the source of truth.
+
+- **Crash (SIGKILL / OOM / node loss) — still open**
+  ([#209](https://github.com/noetl/ai-meta/issues/209)). The whole unsealed
+  tail is lost, bounded by `seal_max_records` (1024/shard). Measured
+  deterministically as **0/300** surviving with no seal.
+
+  The kind soak could **not** measure this in-cluster, for a reason worth
+  recording here: the loss is *masked* whenever the consumer's committed cursor
+  trails the tip by more than the unsealed window, because the lost records had
+  not been consumed and are simply redelivered from the resumed cursor. **A
+  healthy, low-backlog system is therefore MORE exposed than a backlogged one**
+  — the exposure surfaces exactly when consumption lag is small, which is
+  prod's normal state.
+
+  Point 1 above ("restart reads the WAL up to the last durably-acked offset")
+  holds only if that offset is inside a *sealed* part. Closing this needs
+  L0-level replay of the local active part on open, reconciled into the
+  manifest.
+
+- **Not yet covered at all:** the KV face is unsealed even on the graceful path
+  — `ehdb_feed::KvCoordinator` keeps its `KvStore` private with no public
+  flush, so the worker cannot seal it.
+
+Soak rig + evidence: `playbooks/220-ehdb-only-kind-soak/`.
+
 ---
 
 ## 7. Open questions & risks (red-team)

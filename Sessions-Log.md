@@ -6,6 +6,62 @@ commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
+## 2026-08-02 — First sustained-concurrency soak of the EHDB-only platform (kind): PASS, three defects, and a hard-kill number that could NOT be measured here (#209, #221, ehdb#311, ehdb#261)
+
+**2026-08-02** — *The EHDB-only platform had only ever been validated with ~50 executions on an idle cluster, and there is no NATS fallback any more. This is the first time the events path has seen real concurrency. It passed — and produced three defects plus an honest "cannot measure this in kind".*
+
+### What landed
+
+| Repo | PR | Result |
+| :-- | :-- | :-- |
+| noetl/worker | [#211](https://github.com/noetl/worker/pull/211) | H5 fail-loud internal bus source + #209 graceful seal + face supervision. **Open, not merged; no release cut.** |
+| noetl/ai-meta | `257380ba` | `playbooks/220-ehdb-only-kind-soak/` — the rig + results |
+
+### Three fixes, all closing *silent* failure modes
+
+1. **H5 ([#221](https://github.com/noetl/ai-meta/issues/221), newly filed).** `EventSourceMode` still fell back to `nats` on unset / `default()` / a typo — pointing a materializer at a transport deleted on 2026-08-01. Now a hard error, resolved on the **startup path** for all four internal consumers; two of them had been resolving it *inside their spawned task*, where an error was a `tracing::error!` and a dead materializer. Proven in-cluster: `NOETL_MATERIALIZER_SOURCE=ehbd` → crashloop in ~30 s naming the var and the fix.
+2. **[#209](https://github.com/noetl/ai-meta/issues/209) graceful half.** The survey found it worse than the issue said: the seal also raced *process exit*, and the **events writer never sealed at all** (its handler only checkpointed cursors) — that feed is the sole writer of the durable `noetl.event` log. Now a sequenced, **awaited** shutdown: stop ingest → quiesce → cursor → seal-and-hold.
+3. **Face supervision.** Every face was `tokio::spawn(serve_x(..))` with the `io::Result` discarded, so a dead face said nothing. Now logs at ERROR when an accept loop ends.
+
+### Soak: PASS on every paired-evidence gate
+
+360 executions, 6 rounds × 60 @ concurrency 30.
+
+```
+published_delta=6840   projected_delta=6840
+all three group cursors committed_delta=6840, final_lag=0
+cursor_errors=0  out_of_order_appends=0  dup_ids=0  publish_errors=0
+sse: 7864 / 7864 / 7864 frames (3 subscribers, identical → broadcast, not a queue)
+kv:  880 ops, 0 mismatch, 0 err, 2627 ops/s, p50 13.40 ms / p99 40.60 ms
+```
+
+Deliberately broader than prod, which runs only **two** materializer groups
+(`NOETL_STATE_BUILDER=server` disabled the off-server subsystem, [#217](https://github.com/noetl/ai-meta/issues/217)). This rig ran all three plus the state-builder WAL drain in shadow, so :9108 was under real load.
+
+### Writer restart
+
+**Graceful is a clean proof of #209:** tip at SIGTERM **7781** with **lag 570** → reopened tip **7781**, `clamped=false`. All 570 records sitting in the unsealed region survived.
+
+**The hard-kill number could NOT be measured in kind**, and is reported as such rather than as the 0 it produced. The sample goes stale before the kill lands (`reopened_tip` came back *higher* than `tip_at_kill`), and the exposure is masked because consumption lag (~1100) exceeds `seal_max_records` (1024). **The corollary matters: a healthy low-backlog system is MORE exposed than this rig, not less** — the loss becomes observable exactly when consumption lag is *smaller* than the unsealed window, i.e. prod's normal state. The precise bound stays the deterministic unit test: **0/300** survive with no seal.
+
+### Kind's ceiling, stated plainly
+
+**The bus was never the bottleneck** — shard lag sat at 0 through every round while the 8-slot worker pool saturated. A saturating burst in kind measures the pool, not EHDB; the same reason [#205](https://github.com/noetl/ai-meta/issues/205) could not be reproduced here. Correctness-under-concurrency and shutdown behaviour: proven. Throughput, dispatch latency, and the hard-kill loss: **prod soak only**.
+
+### Defects found
+
+- **[ehdb#311](https://github.com/noetl/ehdb/issues/311)** — `ehdb_feed::serve` handshakes *inside* its accept loop, so **one** malformed connection permanently kills the WAL fan-out face, silently. Deterministic repro; found by a throwaway HTTP probe in the harness itself.
+- **`NOETL_STATE_BUILDER=shadow` silently means Off** — shadow is a *separate* flag, so a sensible-looking value disables the drain and :9108 never gets a client. Same class as H5.
+- **There is no EHDB-only IaC at all** — `repos/ops` main carries **zero** occurrences of `NOETL_COMMAND_BUS`. The prod topology was applied imperatively during the 07-31/08-01 cutover and never written back, so the kind rig had to reconstruct it from source. Bigger than [ops#241](https://github.com/noetl/ops/pull/241).
+
+### ops#241 — reviewed, NOT merged
+
+Textually clean, semantically overtaken. The writer already exists in prod as `noetl-cmdbus-writer-0`; merging would add a second, differently-named writer that nothing routes to but the merged GMP PodMonitoring would still scrape, doubling the `ehdb_feed_*` series the autoscaler dashboards read. Its "inert as shipped" premise (`NOETL_COMMAND_BUS=nats`) is dead and three `NATS_*` vars it sets were removed. Full review + the seven salvage changes posted on the PR; recommendation is close-as-superseded.
+
+### Still needs the human
+
+- gcloud re-auth → prod soak (throughput, latency, hard-kill loss, gateway-driven KV/SSE).
+- noetl/worker#211 review + merge; no release cut.
 ## 2026-08-01 (later still) — NATS dead-code removed; platform still e2e green ([#212](https://github.com/noetl/ai-meta/issues/212))
 
 **2026-08-01** — *server **v3.60.2** / worker **v5.91.2** / gateway **v3.7.1**; `health` → `"nats":"removed"`.*
