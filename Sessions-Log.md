@@ -6,6 +6,79 @@ commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
+## 2026-08-02 (late) — Three gcloud-blocked EHDB workstreams, sequenced into one prod runbook ([#223](https://github.com/noetl/ai-meta/issues/223))
+
+**2026-08-02** — *Planning only. Prod was not touched and gcloud was not invoked. Three finished, kind-validated pieces of work were all waiting on the same re-auth, with dependencies between them that were not visible from any one of them.*
+
+### What landed
+
+| Artefact | Result |
+| :-- | :-- |
+| [`playbooks/223-ehdb-prod-runbook/README.md`](https://github.com/noetl/ai-meta/tree/main/playbooks/223-ehdb-prod-runbook) | The sequenced runbook: six phases, each with preconditions, exact commands, a read-only pass/fail gate and a rollback. One-screen executive checklist at the top. |
+| [#223](https://github.com/noetl/ai-meta/issues/223) | Tracking issue, on roadmap board 3 (Todo). |
+| [ops#245](https://github.com/noetl/ops/pull/245) | Commented — two un-threaded parameters found. |
+| [worker#211](https://github.com/noetl/worker/pull/211) | Commented — release blocker + the env precondition matrix. |
+| [ehdb#261](https://github.com/noetl/ehdb/issues/261) | Commented — the prod-soak half is now a gated procedure; the head-to-head should be retired. |
+
+### The ordering, and the dependency that decided it
+
+`P0 re-auth + read-only discovery → P1 release/roll worker#211 → P2 prod soak → P3 IaC plan → P4 IaC converge → P5 watch`
+
+**P1 must precede P4.** The IaC's Deployment→StatefulSet handover deliberately
+drops the writer pod once, and what makes that survivable is exactly
+worker#211's sequenced seal — before it, the seal raced process exit and the
+**events** writer never sealed at all, and that feed is the sole writer of the
+durable `noetl.event` log under `NOETL_EVENT_INGEST_PUBLISH_ONLY=true`.
+**P2 must precede P4** because P4c unpauses the autoscaler, which changes the
+consumption-lag regime the soak's headline number depends on — and because a
+soak on the old topology isolates "the new image" from "the new topology" on a
+platform with **no bus fallback** (NATS deleted 2026-08-01).
+
+The one thing that could have forced a different order — whether worker#211's
+fail-loud env has to arrive via the IaC — does not: the strict resolver only
+demands a `_SOURCE` var when its consumer is already enabled, so it is a
+read-only precondition check, not a re-order.
+
+### Findings that change the plan
+
+- **ops#245 does not thread `state_shard_write` or the three `claim_*` PVC
+  names** from `ehdb_platform.yaml` to its children, so `--set` on the entry
+  point silently has no effect on either. The PVC one risks mounting the wrong
+  claims under `storage_mode=claim`; `state_shard_write` defaults to `"true"`
+  and would start a third materializer group prod deliberately does not run
+  ([#217](https://github.com/noetl/ai-meta/issues/217)) — a silent topology
+  change smuggled in by the IaC, which is the exact failure class this
+  workstream exists to remove. Knock-on: `verify_groups` defaults to all three
+  groups, so the IaC's own verify would fail on prod by its own
+  "unreadable is a failure" rule.
+- **worker#211's `Cargo.toml` still reads `5.91.2`**, an already-published tag;
+  `verify-version` hard-fails on a tag/Cargo mismatch. Bump to 5.92.0 first.
+- **The hard-kill measurement is more dangerous on prod than the kind write-up
+  implies.** A lost events tail is a permanent hole in the append-only
+  `noetl.event` log. The runbook makes the **non-destructive** exposure bound
+  (`min(1024, lag)` sampled through load) the default and gates the SIGKILL
+  behind explicit human go-ahead, recommending against it — the deterministic
+  bound already exists as a unit test (300/300 with the seal, 0/300 without).
+- **The kind rig's port-forward problem is solved by moving the sampler
+  in-cluster** — a Job scraping the writer's ClusterIP at 5 Hz writing to
+  stdout, so the record survives the writer dying. Never touches
+  :9104/:9107/:9108 ([ehdb#311](https://github.com/noetl/ehdb/issues/311)).
+- **`playbooks/194-l1-t4-prod-iac/rollback.sh` is dead** — it rolls the bus back
+  to NATS, which exists neither in the code nor in the cluster. Every rollback
+  in the new runbook is image or topology only.
+
+### Irreversible steps, flagged
+
+`P1d` / `P4b` writer-pod drops (no bus fallback) · `P4b` `drain_legacy` deletes
+the writer Deployment (rollback depends entirely on a saved YAML) · `P4c`
+unpauses live autoscaling · **`P2d` hard SIGKILL destroys the unsealed tail by
+design and can permanently lose `noetl.event` records**. Plus the three
+standing traps: `storage_mode=template` would strand the live logs, any
+`tcpSocket` probe against an events face kills it forever, and
+`kubectl patch --type merge` on the writer wipes its container spec.
+
+---
+
 ## 2026-08-02 (evening) — The EHDB-only topology is IaC now: declared as noetl playbooks, kind-validated clean-state + idempotent ([#222](https://github.com/noetl/ai-meta/issues/222), [ops#245](https://github.com/noetl/ops/pull/245))
 
 **2026-08-02** — *The soak earlier today recorded "there is no EHDB-only IaC at all" as its third defect. This session closed that gap the way this project does infrastructure: as noetl playbooks run through the `noetl` CLI in local mode, not as loose manifests.*
