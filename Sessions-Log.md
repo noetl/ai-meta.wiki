@@ -6,6 +6,53 @@ commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
+## 2026-08-03 (evening) — P1: worker v5.92.0 in prod, and the writer's seal finally covers the events log ([#223](https://github.com/noetl/ai-meta/issues/223), [#209](https://github.com/noetl/ai-meta/issues/209), [#221](https://github.com/noetl/ai-meta/issues/221))
+
+**2026-08-03** — *P1 of the EHDB prod runbook: released, rolled and verified on `shastaratech-noetl-prod`. **P2 (soak) and P4 (IaC converge) are held for an explicit go.***
+
+### What landed
+
+- **worker v5.92.0** ([worker#211](https://github.com/noetl/worker/pull/211), merged as `ddb4de8`) — deployed by digest `noetl-worker-rust@sha256:ad1e96063bf5…81725`. ai-meta pointer `4f35c5d`. Server (v3.60.2) and gateway (v3.7.1) **not** rolled — no new rev.
+- **[#221](https://github.com/noetl/ai-meta/issues/221) CLOSED** — an unset/blank/typo'd `*_SOURCE` on an enabled consumer is now a startup error instead of a silent fall-through to the deleted NATS transport.
+- **[#209](https://github.com/noetl/ai-meta/issues/209) graceful half CLOSED**, crash half still open.
+- **[#224](https://github.com/noetl/ai-meta/issues/224) opened** — semantic-release vs the manual release bump.
+
+### The bug the release gate caught, and why the gate is worth running
+
+The runbook's P1a gate went red on `shutdown_closes_the_ingest_listener_before_sealing`, and it was investigated as a suspected flaky harness. **It was a real race, and it meant defect #2 of #209 was not actually fixed.** `WriterShutdown::run` signalled with `Notify::notify_waiters()`, which wakes only *already-registered* waiters and stores no permit, while the acceptor runs under `tokio::spawn(until_stopped(..))` and registers on its **first poll** — a shutdown firing before that first poll lost the signal permanently, so `serve_ingest` accepted straight through the seal.
+
+What decided it was asking *who holds the port*: `lsof` at the moment of failure showed the writer host's own acceptor still in `LISTEN`, **in the test's own process**, after `shutdown.run()` had returned. The old assertion (`connect` must be refused) could not have told — a connect only reports that *someone* is listening, and `free_addr` hands out an ephemeral port sibling test binaries can take. Replaced with "we can re-bind the address", which only succeeds if this writer dropped its listener. Rate was load-dependent — **24/30 full-suite runs failed under contention, 0/15 idle** — which is exactly why it read as flake. `c44ebf2` replaces the signal with a watch plus an explicit ack after the listener's fd is dropped, so "stop accepting" is *confirmed*, not assumed.
+
+### The drain, and why it mattered
+
+The writer being replaced still ran the **old** image, so on the way out it carried both the unsealed-tail bug and the lost-wakeup bug. Six identical samples (`cmd_committed=39148`, every lag 0, `cursor_errors 0`) put the exposure `min(1024, lag)` at **0** before the pod was replaced. Order: writer (`kubectl set image`, strategic — **never `--type merge`**), then the pools, container targeted **by name**. Nothing connected to `:9104`/`:9107`/`:9108` ([ehdb#311](https://github.com/noetl/ehdb/issues/311)); face liveness read from the pod's own `netstat`.
+
+### Evidence
+
+Paired, not a green count: a synthetic execution moved the command bus **+19** and every one of the three group cursors **+31**, ending lag 0, with exactly **31** durable events recorded for that execution. `cursor_errors 0`, `out_of_order_appends 0`, all ten faces listening, 5/5 pods on the new digest with 0 restarts.
+
+The payoff — a controlled SIGTERM on the new writer sealed **both** hosts in **568 ms**:
+
+```
+sealing EHDB writer hosts before exit          hosts=2
+command-bus ingest face stopped — listener closed
+command-bus cursor persisted / log sealed on shutdown
+events ingest face stopped — listener closed
+events-feed cursor persisted / log sealed on shutdown
+```
+
+**`hosts=2` is the new part.** The events writer previously never sealed under any circumstance, and under `NOETL_EVENT_INGEST_PUBLISH_ONLY=true` it is the **sole writer** of the durable `noetl.event` log. Every cursor resumed at its pre-SIGTERM value with **`clamped=false`** and `replay_records=0` — no clamping needed, because the log was actually sealed.
+
+### ⚠ semantic-release fought the manual bump
+
+24 s after the merge, semantic-release pushed `b11e6d5 chore(release): version 5.91.3`, rewriting `Cargo.toml` from 5.92.0 **back down** to 5.91.3 and tagging `v5.91.3`. worker `main` now claims a *lower* version than the newest published tag, and two images exist with identical code. **Prod is unaffected** — built from the `v5.92.0` tag at `ddb4de8`, deployed by verified digest — and the ai-meta pointer is `ddb4de8` for that reason. The runbook's P1a manual bump is in direct conflict with this repo's semantic-release ownership of versioning; [#224](https://github.com/noetl/ai-meta/issues/224) tracks the decision.
+
+### Artefacts
+
+[`playbooks/223-ehdb-prod-runbook/P1-result.md`](https://github.com/noetl/ai-meta/blob/main/playbooks/223-ehdb-prod-runbook/P1-result.md) · ai-meta `4f35c5d` (pointer) + `25a77ff` (result doc).
+
+---
+
 ## 2026-08-03 — P0 prod discovery, and the EHDB-only IaC hardened against what it found ([#223](https://github.com/noetl/ai-meta/issues/223), [#222](https://github.com/noetl/ai-meta/issues/222))
 
 **2026-08-03** — *P0 was read-only. Prod was **not** converged, nothing was applied to it, and the IaC work was validated against local kind. P1–P5 remain unrun.*
