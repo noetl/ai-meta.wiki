@@ -6,6 +6,69 @@ commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
+## 2026-08-03 — P0 prod discovery, and the EHDB-only IaC hardened against what it found ([#223](https://github.com/noetl/ai-meta/issues/223), [#222](https://github.com/noetl/ai-meta/issues/222))
+
+**2026-08-03** — *P0 was read-only. Prod was **not** converged, nothing was applied to it, and the IaC work was validated against local kind. P1–P5 remain unrun.*
+
+### What landed
+
+- **[ops#245](https://github.com/noetl/ops/pull/245) @ `5e28543`** (branch `feat/ehdb-only-iac`, **not merged**) — the EHDB-only IaC's defaults now describe prod rather than the kind-soak reconstruction.
+- **ai-meta@`f76c408b`** — runbook P3/P4 rewritten to be copy-run-safe; P0 discovery record extended with the kind validation and the seventh defect.
+
+### The six defaults that would have broken or misconfigured prod
+
+Read-only discovery against `shastaratech-noetl-prod` compared ops#245's defaults against the live cluster. As written, `action=converge --set profile=prod` would have:
+
+| Default | Was | Consequence on prod |
+| :-- | :-- | :-- |
+| `state_builder` | `server` | Prod runs `offserver` on the server **and both** system pools, with `NOETL_STATE_BUILDER_SOURCE=ehdb` and a live `:9108` WAL client. A converge would have **turned a running subsystem off**. The variable was also never written to the system pools at all — their builder mode sat entirely outside the IaC. |
+| `writer_claim_*` | un-indexed names | Prod's PVCs are shard-indexed (`noetl-cmdbus-writer-0-data`, …). The un-indexed names came from the kind soak and **match no PVC in prod** — the converge would have stranded the live command and event logs. |
+| `user_pool_container` | `worker` | Prod names every worker container `noetl-worker`. A wrong name is **rejected, not ignored**: a strategic merge on `containers` keys by name, so it appends a second, imageless container and the API server refuses the patch (`containers[0].image: Required value`) — aborting the converge with the earlier workloads already patched. |
+| `gateway_namespace` / `gateway_deployment` | `noetl` / `noetl-gateway` | Prod's gateway is Deployment `gateway` in namespace `gateway`. `gateway_reconcile=true` failed outright; `auto` silently skipped the workload carrying the SPA's only live-update path. |
+| `writer_memory_limit` | `2Gi` | Prod runs 4Gi. A converge would have **halved a live workload's** memory limit and cut its requests, on the process holding both buses' L0 index. |
+| `system_pool_deployment` | one pool | Prod runs two on `commands.system.>` (`-shard1` is a second replica, not a shard-1 pool), so half the materializer tier stayed undeclared. |
+
+All six are now **defaults carrying prod's measured value** rather than another `--set` on a P4 command line that gets copied by hand under time pressure. The trade is that they become invisible at the call site, so the P3 plan diff is now the only place they are checked — the runbook carries a table with a `kubectl` command per row to re-confirm each against prod at apply time.
+
+### Two premises that were inverted
+
+Prod runs **all three** materializer groups — `:9106` shows `noetl_state_materializer` live at cursor 4022, lag 0, alongside the other two, and both system pools carry `NOETL_STATE_SHARD_WRITE=true`. So `state_shard_write=true` and the three-group `verify_groups` default are both **correct**, and the earlier instruction to narrow them would have made the rig's own verify read a **live** group as absent — which by its own "unreadable is a failure, never a zero" rule is a hard fail.
+
+P4c also drops from a live change to an idempotence check: the ScaledObject is **not** paused, has a 3d-old HPA and a single EHDB `metrics-api` trigger with no NATS trigger. The [#210](https://github.com/noetl/ai-meta/issues/210) signature (absent HPA) is not present.
+
+### The seventh defect — invisible from reading
+
+The kind rig was first **rebuilt into prod's shape** (writer as a legacy Deployment over shard-indexed PVCs, ns `gateway` / Deployment `gateway`, both system pools, 4Gi writer) because kind's own topology could not have caught any of the above. Running the adoption path then produced something no amount of reading would have:
+
+```
+$ kubectl -n noetl get endpoints noetl-cmdbus-writer-0
+NAME                    ENDPOINTS   AGE
+noetl-cmdbus-writer-0   <none>      12h
+```
+
+`kubectl apply` is a **three-way merge**: a key on the live object present in neither the applied config nor its `last-applied-configuration` annotation is preserved by design. Prod's per-shard writer Services were created imperatively during the cutover and carry no such annotation, so their existing `app: noetl-cmdbus-writer-0` selector **survives** the converge and is ANDed with the pod-name selector the StatefulSet renders. The StatefulSet's pod is labelled `app: noetl-cmdbus-writer` (no ordinal) and satisfies neither conjunct.
+
+The writer pod stays 1/1 Running with all nine faces listening, and nothing can reach it — the server's ingest, both pools' claim, the gateway's KV and SSE and the KEDA scaler all address it through that Service. **A total silent outage behind a green rollout.** `ehdb_writer.yaml` now forces `/spec/selector` with a JSON patch (the only shape that can drop a map key), prints the before/after, reports the impending replacement in `plan`, and **fails the writer's status step when a per-shard Service has no endpoints**.
+
+### Kind validation
+
+`plan` → `converge` → `converge`, with `profile=kind`, `writer_storage_mode=claim`, `gateway_reconcile=true`, `autoscaler_enabled=false`:
+
+- **plan** — the three claim names, `offserver` on the server and both system pools, the gateway patch in ns `gateway`, `4Gi`, probes on `:9101` only, and the selector-replacement warning.
+- **converge** — the StatefulSet adopts the three pre-existing PVCs verbatim (`volumes:`, **no** `volumeClaimTemplates`, same PVs, no new volume); selector replaced; `Service → 10.244.0.57`; all nine faces up; **`VERDICT: PASS`** with `published == projected == 380`, all three group cursors +380 at lag 0, `cursor_errors 0`, `out_of_order 0`, 3 SSE subscribers at 380 frames each.
+- **second converge** — clean no-op: no `.metadata.generation` moved on any of the five workloads or the gateway, writer pod UID unchanged, 0 restarts.
+- **negative check** — the old gateway targeting with `gateway_reconcile=true` still fails loudly, which is what it should have done on prod.
+
+Also fixed: a backtick pair inside the render's *unquoted* heredoc was being command-substituted, printing `ehdb_feed::serve: command not found` on every render.
+
+### Pointers
+
+- [`playbooks/223-ehdb-prod-runbook/P0-discovery.md`](https://github.com/noetl/ai-meta/blob/main/playbooks/223-ehdb-prod-runbook/P0-discovery.md) — the discovery table, the corrections, the kind record
+- [`playbooks/223-ehdb-prod-runbook/README.md`](https://github.com/noetl/ai-meta/blob/main/playbooks/223-ehdb-prod-runbook/README.md) — P3/P4 with the corrected command line and the confirm-at-apply-time table
+- [ops#245 comment](https://github.com/noetl/ops/pull/245#issuecomment-5169092552) · [#222](https://github.com/noetl/ai-meta/issues/222) · [#223](https://github.com/noetl/ai-meta/issues/223)
+
+---
+
 ## 2026-08-02 (late) — Three gcloud-blocked EHDB workstreams, sequenced into one prod runbook ([#223](https://github.com/noetl/ai-meta/issues/223))
 
 **2026-08-02** — *Planning only. Prod was not touched and gcloud was not invoked. Three finished, kind-validated pieces of work were all waiting on the same re-auth, with dependencies between them that were not visible from any one of them.*
