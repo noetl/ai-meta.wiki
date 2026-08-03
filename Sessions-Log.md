@@ -6,6 +6,91 @@ commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
+## 2026-08-02 (evening) — The EHDB-only topology is IaC now: declared as noetl playbooks, kind-validated clean-state + idempotent ([#222](https://github.com/noetl/ai-meta/issues/222), [ops#245](https://github.com/noetl/ops/pull/245))
+
+**2026-08-02** — *The soak earlier today recorded "there is no EHDB-only IaC at all" as its third defect. This session closed that gap the way this project does infrastructure: as noetl playbooks run through the `noetl` CLI in local mode, not as loose manifests.*
+
+### What landed
+
+| Repo | PR / commit | Result |
+| :-- | :-- | :-- |
+| noetl/ops | [#245](https://github.com/noetl/ops/pull/245) | `automation/ehdb/` — five playbooks + README. **Open.** |
+| noetl/ops | [#241](https://github.com/noetl/ops/pull/241) | **Closed as superseded**, with the reasoning recorded on the PR. |
+| noetl/ops.wiki | `9909111` | [EHDB-only topology](https://github.com/noetl/ops/wiki/automation-ehdb-topology) + Home + sidebar |
+| noetl/ehdb | [#311](https://github.com/noetl/ehdb/issues/311) | Commented: the defect is **broader than recorded**. |
+| noetl/cli | [#76](https://github.com/noetl/cli/issues/76) | New: `when:` on a `next.arcs` entry does not reliably take its arc. |
+
+### The playbook set
+
+`ehdb_platform.yaml` (entry + cluster guard) drives `ehdb_writer.yaml` (writer
+StatefulSet, per-shard PVCs, per-shard ClusterIP + headless Service, all nine
+faces), `ehdb_runtime.yaml` (server / user pool / system pool / gateway env,
+NATS-era vars stripped), `ehdb_autoscaler.yaml` (KEDA on EHDB per-subject lag +
+the writer scrape) and `ehdb_verify.yaml` (the functional proof).
+`action` is `plan` / `converge` / `status` / `verify` / `teardown`; `profile` is
+`kind` or `prod` and refuses a mismatched context in either direction.
+
+**The writer became a StatefulSet.** It is a singleton per command shard over an
+RWO volume; prod expressed that as one hand-copied Deployment per shard, which
+is how a two-shard cluster ended up with two files differing only in an index. A
+StatefulSet says it once, and the pod names come out `noetl-cmdbus-writer-0`,
+`-1` — **the names prod already resolves** — so it is a drop-in rather than a
+re-address. `storage_mode=claim` adopts pre-existing named PVCs, converting a
+running Deployment without moving a byte of the durable log.
+
+### Kind evidence
+
+Clean state (no StatefulSet, no Services, no ScaledObject, PVCs deleted) → a
+working platform in **1m42s**:
+
+```
+all nine faces bound (9100-9108)
+accepted=20 errors=0 duplicate_ids=0
+published +386   projected +386        -> published == projected == 386
+noetl_materializer        cursor +386, lag 0
+noetl_result_materializer cursor +386, lag 0
+noetl_state_materializer  cursor +386, lag 0
+cursor_errors 0 · out_of_order 0 · publish_errors 0
+3 SSE subscribers, every one receiving frames
+VERDICT: PASS
+```
+
+**Idempotent:** a second converge reports `unchanged` / `patched (no change)` /
+`clean` throughout and bumps **no `.metadata.generation` on any workload**; no
+pod restarts. Also validated: `storage_mode=claim`, and a prod-shaped
+Deployment→StatefulSet migration where the legacy per-shard
+`noetl-cmdbus-writer-0` Deployment holding the RWO volumes is drained first and
+the logs survive.
+
+### Two findings
+
+**[ehdb#311](https://github.com/noetl/ehdb/issues/311) is worse than recorded.**
+It is not only a *malformed frame* that kills an events face — **a connect that
+sends nothing and closes is enough**; `read_frame` returns `early eof` and
+escapes the accept loop. The verify playbook's preflight was `nc -z` and it
+killed :9108 on its first run against a freshly converged writer, with one ERROR
+line as the only trace. **A kubernetes `tcpSocket` probe on any events face
+would do the same every period, forever**, on a pod that still looks healthy.
+Liveness is now read from the pod's listening sockets and nothing is ever
+connected to; the writer's probes point at :9101 deliberately.
+
+**[cli#76](https://github.com/noetl/cli/issues/76) — conditional arcs do not
+work in the local runtime.** A true `when:` takes its arc roughly half the time
+on 2.17.0 (measured over repeated identical runs, nothing varying) and never on
+4.19.0. For IaC that means reporting success while reconciling nothing — the
+same silent-no-op class this topology keeps producing. So there is no `when:` in
+`automation/ehdb/`: linear chain, per-step `case` guards in shell. (4.19.0 also
+does not print shell stdout, so the plan renderings and the verdict are
+invisible there.)
+
+### Still open
+
+**Prod has not been converged from these playbooks**, and was not touched in any
+way — no gcloud, left exactly as found. The remaining scope, the settings that
+are not optional on prod (`writer_storage_mode=claim` above all), and the cost
+of the Deployment→StatefulSet handover are all written down on
+[#222](https://github.com/noetl/ai-meta/issues/222).
+
 ## 2026-08-02 — First sustained-concurrency soak of the EHDB-only platform (kind): PASS, three defects, and a hard-kill number that could NOT be measured here (#209, #221, ehdb#311, ehdb#261)
 
 **2026-08-02** — *The EHDB-only platform had only ever been validated with ~50 executions on an idle cluster, and there is no NATS fallback any more. This is the first time the events path has seen real concurrency. It passed — and produced three defects plus an honest "cannot measure this in kind".*
