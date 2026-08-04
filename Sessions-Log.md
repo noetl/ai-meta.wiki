@@ -6,6 +6,51 @@ commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
+## 2026-08-04 — both P2 defects root-caused and fixed: the seal was starving the runtime, and the events faces had no liveness ([#225](https://github.com/noetl/ai-meta/issues/225), [#226](https://github.com/noetl/ai-meta/issues/226))
+
+**2026-08-04** — *Two prod defects, one root cause each, both on paths the idle tests exercise and pass.* [worker#212](https://github.com/noetl/worker/pull/212) + [ehdb#312](https://github.com/noetl/ehdb/pull/312) open. **Not deployed, not rolled** — held for the prod-deploy gate.
+
+### #226 — the seal ate the clock that was supposed to catch it
+
+The graceful SIGTERM sealed the command bus and never reached the events feed. The absence in the log turned out to be the evidence: `main` wraps the whole sequence in `tokio::time::timeout(15s, worker.shutdown())` and **its expiry line never appeared either**. A slow seal cannot do that. A starved runtime can.
+
+`EngineSeal::seal_and_hold` enforced "nothing is acked after the seal" with `std::mem::forget` on the engine's `MutexGuard`. That does stop post-seal appends — by parking every appender on a mutex that is never released. And every append path in `ehdb-feed` takes that **`std::sync::Mutex` blocking, from inside an async task** (`serve_ingest`'s committer, the claim and WAL readers), so each parked appender burns a whole **tokio worker thread**. The prod worker's CPU limit is 2, so two are enough. With a backlog in flight the runtime had no threads left, `Worker::shutdown`'s per-host loop was never polled again, and the events log went out unsealed — 390 records below its persisted cursor, three groups resuming `clamped=true`. Worker threads also drive tokio's timer, which is why the budget could not fire.
+
+Idle, nothing appends during the seal, nothing parks, both hosts complete in 568 ms. That is precisely why every existing test passed.
+
+Two changes. `FeedWriter::seal_and_close` keeps the guarantee with a flag set **before** the lock is taken and re-checked **under** it, then releases the lock — so a post-seal publisher gets an error it retries against the replacement writer instead of hanging. And `graceful::seal_all` phases *across* hosts — stop **all** ingest → quiesce **once** → persist **all** cursors → seal **all** engines on one blocking thread — because host-at-a-time was wrong independently of the starvation: host 2 kept accepting and appending for the whole of host 1's sequence, then spent its own deadline from a standing start against the same shared budget. A partial seal is no longer invisible until the next boot's `clamped=true`: ERROR log plus `noetl_worker_shutdown_hosts_{sealed,total}`.
+
+### #225 — the redial arms were unreachable, not missing
+
+Reading the three faces settled it. The command claim face (`:9101`) got keepalive + a negotiated heartbeat in [#208](https://github.com/noetl/ai-meta/issues/208); the events group-claim face (`:9104`) had **`set_nodelay` and nothing else — no liveness at all**, and the WAL fan-out (`:9108`) had keepalive but no application-level heartbeat, so it could not tell "writer alive but stuck" from "feed idle" — the one case keepalive structurally cannot catch, because keepalive is answered by the peer's *kernel*.
+
+The sharp part: `claim_loop` and `run_drain_loop_ehdb` **already had correct redial logic**. Those arms were simply unreachable, because a half-open read never produces the `Err` that triggers them. No retry logic downstream could have helped. Both faces now carry keepalive on accept *and* connect plus the same negotiated heartbeat, with the primitives lifted to the ehdb-feed crate root so all three share one definition. Backward compatible both ways (`#[serde(default)]` on both request frames; a client whose peer never heartbeats disarms and falls back to keepalive). `noetl_worker_events_consumer_redials_total{face}` makes the reattach visible — a counter that *could not have moved* while the consumers were wedged.
+
+### The regressions, each with a negative control
+
+Idle tests already passed and missed both, so every new test holds a backlog in flight or kills a peer, and each is measured against the defect still reproducing with the fix disabled.
+
+| | |
+| :-- | :-- |
+| `both_hosts_seal_with_a_backlog_in_flight` | 8 concurrent appenders loading **both** logs at SIGTERM; **2 of 2** sealed; both logs reopen at exactly what they acked — **`clamped=false`, 0 records below cursor** |
+| `negative_control_the_leaked_guard_starves_the_runtime` (ehdb) | the old shape still starves a two-worker runtime; observed over a `std` channel, because a starved runtime cannot time its own starvation |
+| `negative_control_host_at_a_time_...` | the v5.92.0 order observably lets the second log keep growing through the first host's whole sequence |
+| `negative_control_{group_claim,wal_subscription}_wedges_without_heartbeats` | with heartbeats off, a half-open consumer **still parks silently** |
+| `group_consumer_reattaches_after_a_writer_restart_and_drains` | detects, redials, drains the whole backlog — including the record stranded on the orphaned coordinator-side claim |
+
+Measured on the real wiring: **with the old seal restored, the under-load test hangs and its own `tokio::time::timeout` never fires** — the prod failure, reproduced. So completion is watched from outside the runtime, turning a regression into a 30 s failure with a diagnosis rather than a wedged CI job.
+
+**Gate.** worker 552 lib tests + all integration binaries, 0 failures; the 6 existing idle seal tests and 7 `graceful` unit tests unchanged and green; shutdown suites 5/5 under repeat contention; clippy clean. ehdb 58 test binaries, 0 failures, clippy clean. No manual version bump — semantic-release owns it ([#224](https://github.com/noetl/ai-meta/issues/224)).
+
+### Not done, and why
+
+**No kind end-to-end.** Building a worker image needs a full release Rust build on the same 6-CPU podman VM hosting a live 12-day-old kind control plane, and that combination has corrupted etcd here before; no pre-built image carries these fixes. The bar met is the load-holding repros against the real host wiring plus the green gate.
+
+**The 9 stuck prod executions left in place.** Re-checked read-only: all `vars_test/test_vars_block` from the 04:28:10 burst, chains truncated to 6–24 events against 37 for a healthy run — that truncation *is* the #226 tail loss. There is no server API to cancel or terminate an execution; the only write path is `POST /api/events`, so "clearing" them means synthesizing terminal events into an append-only source of truth whose chains already have holes, trading a truthful record for a fabricated completion on the very rows that evidence the incident. Test playbook, no user impact. Prod left as found.
+
+⚠️ **P4 still needs one under-load graceful restart on a real cluster** before the [#222](https://github.com/noetl/ai-meta/issues/222) converge — the seal claim now rests on in-process tests.
+
+
 ## 2026-08-04 — P2 aborted: prod's events consumers had been wedged for 3h24m, green the whole time ([#223](https://github.com/noetl/ai-meta/issues/223), [#225](https://github.com/noetl/ai-meta/issues/225))
 
 **2026-08-04** — *The soak did not fail a latency or durability gate. It never got far enough to measure one.* **P4 is NOT clear.**
