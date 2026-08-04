@@ -30,7 +30,7 @@ Predicate dry-run against the **real prod table**, read-only: 3258 eligible at 2
 
 ### #209 — the crash didn't fail to recover the tail, it deleted it
 
-`PartWriter::open_active` opened the active part with `.truncate(true)`, so a hard kill destroyed up to 1024 `fsync`ed, acked records per shard with no manual recovery. Now replayed using the frame codec's existing torn-tail contract, truncated to the last intact frame, reopened in append mode — and the engine lifts `global_sequence` above the recovered tip, or the next writer-assigned key would land behind every follower cursor (the silent drop of #203). Dataset-generic, so it covers the KV face too; `KvCoordinator::flush_and_wait` closes the graceful half.
+`PartWriter::open_active` opened the active part with `.truncate(true)`, so a hard kill destroyed the unsealed tail with no manual recovery — up to `seal_max_records` (1024) per shard as a **ceiling**, though the writer was later measured sealing at 20-140 records, making typical exposure tens rather than ~1000 (see the 2026-08-04 attribution below). Now replayed using the frame codec's existing torn-tail contract, truncated to the last intact frame, reopened in append mode — and the engine lifts `global_sequence` above the recovered tip, or the next writer-assigned key would land behind every follower cursor (the silent drop of #203). Dataset-generic, so it covers the KV face too; `KvCoordinator::flush_and_wait` closes the graceful half.
 
 ### #229 was mine and it was wrong — the publish path works
 
