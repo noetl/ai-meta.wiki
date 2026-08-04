@@ -6,6 +6,36 @@ commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
+## 2026-08-04 (cont.) — muno provenance answered from the log; #227 part B built, and its negative control caught a grace that ate healthy work
+
+**2026-08-04** — *Nothing deployed to prod. [server#298](https://github.com/noetl/server/pull/298), [worker#214](https://github.com/noetl/worker/pull/214), [ehdb#313](https://github.com/noetl/ehdb/pull/313) open. [#224](https://github.com/noetl/ai-meta/issues/224) closed.*
+
+### The muno executions: 20 of 29 never ran on this cluster
+
+Asked where they came from. The API cannot answer — `GET /api/executions?status=RUNNING` is a paginated-recent semantic capped at ~1000 candidates, so the previous session's "70 stuck executions" was a **window artifact**. The real count is **3359**.
+
+`ingest_time` defaults to `now()`, which in Postgres is transaction-start time, so rows sharing it to the microsecond are one transaction. **570,623 events share `2026-05-18 04:31:47.130085`** — the `noetl-demo-19700101` → `shastaratech-noetl-prod` migration. **1699 of the 3359 carry that stamp**, including 20 of the 29 muno runs. They were already non-terminal in the *source* cluster, and importing an event log cannot resurrect an in-flight execution.
+
+The other 9 are all `user_uid=guest` with `chat-<nanoid>` SPA thread ids and hand-typed QA text (`trip to Lndon`, `what hitel I need to stay in paris`); the 2026-06-25 one is `thread_id=_smoke-rust-fix-20260625`. **muno is test-only, from the data** — the earlier reading of it as "a real user-facing business execution" was an over-read of the path name. It ran 18 s, every step succeeded, all five branches evaluated false, and no terminal was ever emitted.
+
+⚠️ **Unrelated finding, higher priority than #227:** **6247 events across 2665 executions (2026-02-26 → 2026-05-29) carry plaintext OpenAI + Anthropic API keys** in `workload.keychain`. The leak stopped (muno moved to GSM secret paths) but `noetl.event` is append-only and never purged, so the keys are permanent — in two projects' backups after the migration. Response-boundary scrub hides them from the API; a Postgres read shows them in full. **The only remediation is rotating both keys — a human action, flagged, not performed.**
+
+### #227 part B — the predicate is progress, not shape
+
+#171 sees one shape (a command **claimed** by a dead worker) and is blind to the other three: never claimed, no successor issued, imported history. So eligibility keys on the one thing they share — the watermark stopped and nothing can move it — as six conjunctive conditions. Terminal via `emit_event` → `playbook.failed` through the #103 chokepoint. Default off.
+
+**The negative control failed on run 1, and that is the useful part.** At `grace=120s` under load: 6/6 positive controls terminated, 5/5 pre-existing terminals untouched, and **30 of 344 healthy executions terminated** — chains complete through `command.completed end success`, failed 126 s later. They were inside the orchestrator's **finalization tail**: measured with the sweep off and no restarts, last `command.completed` → `playbook.completed` is **p50 206 s, p90 210 s, max 393 s, 40/40 finalize**. The predicate was right; the grace was wrong. `MIN_NONCONVERGENCE_GRACE_SECS = 3600` now raises any lower value at startup, loudly — verified live (`configured=120 effective=3600`). 9× the observed max; the 86400 s default is 220×.
+
+Predicate dry-run against the **real prod table**, read-only: 3258 eligible at 24 h grace, youngest **3.57 days** stale (a 3.6× margin), **408 ms warm**, no seq scan. Also fixed: `execution.cancelled` was not recognised as a cancellation terminal, so **234 deliberately-cancelled prod executions report RUNNING for ever**.
+
+### #209 — the crash didn't fail to recover the tail, it deleted it
+
+`PartWriter::open_active` opened the active part with `.truncate(true)`, so a hard kill destroyed up to 1024 `fsync`ed, acked records per shard with no manual recovery. Now replayed using the frame codec's existing torn-tail contract, truncated to the last intact frame, reopened in append mode — and the engine lifts `global_sequence` above the recovered tip, or the next writer-assigned key would land behind every follower cursor (the silent drop of #203). Dataset-generic, so it covers the KV face too; `KvCoordinator::flush_and_wait` closes the graceful half.
+
+### #224 closed
+
+The version line had self-repaired (main and newest tag both 5.92.2). What remained was the runbook step that caused it — P1a still said "hand-bump `Cargo.toml`, then tag". Corrected, plus `--squash` → `--merge`, and codified in `agents/rules/release-versioning.md` so it survives the next session.
+
 ## 2026-08-04 (overnight, cont.) — #227 part 1 built and proven; parts 2+4 turn out to be server-side and cross a safety guard
 
 **2026-08-04** — *Nothing deployed. [worker#213](https://github.com/noetl/worker/pull/213) open; [ops#245](https://github.com/noetl/ops/pull/245) merged (`bb291c5`).*
