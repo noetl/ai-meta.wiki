@@ -6,6 +6,42 @@ commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
+## 2026-08-04 (overnight, cont.) — #227 part 1 built and proven; parts 2+4 turn out to be server-side and cross a safety guard
+
+**2026-08-04** — *Nothing deployed. [worker#213](https://github.com/noetl/worker/pull/213) open; [ops#245](https://github.com/noetl/ops/pull/245) merged (`bb291c5`).*
+
+### The root cause was narrower than first written
+
+`rehydrate_execution_from_wal` opened a **NATS JetStream** pull on `noetl_events`. NATS was deleted 2026-08-01, so every cold-rebuild died in `connect` — prod logs: `DNS error: failed to lookup address information: Name does not resolve`. That is the whole of `rehydrate{outcome="empty"}` being 100% (491/486, `served` never once). With `event_scans_total` 0 by design, `chain_walk` is the only reader and rehydrate its only recovery, so a chain gap from a writer restart was **unrepairable**. Same class as [#221](https://github.com/noetl/ai-meta/issues/221) — a NATS-era path surviving the cutover — but hard-coded, so #221's fail-loud work could not catch it.
+
+**A proposal of mine was withdrawn:** "don't TTL-evict actively re-driven executions" is **already implemented** (`build_offserver_input` calls `idx.touch`). The `evictions{ttl}` counts were genuinely idle chains. Single root cause, single fix.
+
+### Part 1 — shipped to a PR, and the tests earned their keep
+
+The EHDB arm replays the same retained feed the live drain consumes, through the same `apply`, filtered to one execution. The new unreachable-writer test caught a defect **in the fix itself**: the first draft bounded only the replay loop, and a TCP connect to an unreachable writer blocked **75 s** against a 500 ms deadline — on the drive's miss path, the #130/#156 latency class. `deadline_ms` now bounds connect *and* each read; the test returns in **0.50 s**.
+
+Four negative-controlled tests; gate **588 passed / 0 failed**, clippy clean. Validation is load-holding unit/integration + green gate — **no kind e2e** (a multi-hour Rust build beside a live kind control-plane is the documented way to corrupt etcd on this host).
+
+### Parts 2 and 4 — stopped deliberately
+
+`playbook.failed` is emitted by the **server's** orphaned-command sweep ([#171](https://github.com/noetl/ai-meta/issues/171)), not the worker. It is **already enabled in prod** and worked exactly right:
+
+```
+NOETL_ORPHAN_SWEEP_ENABLED=true
+noetl_orphan_sweep_total{outcome="candidate"}  2
+noetl_orphan_sweep_total{outcome="terminated"} 2
+```
+
+Two candidates, two terminated — the two that self-terminated at 08:22:11. The other **22 are not orphaned**: their commands are held by live, heartbeating workers, and the sweep's guard says *"Never fails live work."* Draining them needs a **new server-side eligibility condition** keyed on provable non-convergence, which deliberately crosses that guard. Land the predicate slightly wrong and it kills healthy in-flight work on a platform with no bus fallback — a human trade-off, not an unattended 4am change. Design written up on [#227](https://github.com/noetl/ai-meta/issues/227); part 4 is server-side too (the duplicate `command.issued` comes from the server's re-drive).
+
+**Unambiguous:** deploying worker#213 fixes the *cause* but will **not** drain the 22. Whether any are still inside feed retention cannot be determined from outside — the retention floor is not on `:9106` and `:9104`/`:9108` must not be probed (ehdb#311) — so recover-vs-fail is not quantifiable.
+
+### Also
+
+⚠️ The P4a rollback capture put the [#188](https://github.com/noetl/ai-meta/issues/188) plaintext `NATS_URL` and the gateway Auth0 client id into **public git history at `f87e468`**; removed forward in `6dbc9aa`/`3f3c74d`, not rewritten (`safety.md`). NATS is gone so it authenticates nothing, but treat it as disclosed and fold rotation into #188 — flagged there.
+
+---
+
 ## 2026-08-04 (later) — P4 converged, post-P4 re-validation clean, and [#227](https://github.com/noetl/ai-meta/issues/227) root-caused
 
 **2026-08-04** — *Autonomous overnight run, continued. Prod is on the IaC; the StatefulSet behaves identically to the Deployment it replaced; #227 is diagnosed and the obvious remedy is ruled out.*
