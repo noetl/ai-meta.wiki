@@ -6,6 +6,40 @@ commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
+## 2026-08-04 (later) — P4 converged, post-P4 re-validation clean, and [#227](https://github.com/noetl/ai-meta/issues/227) root-caused
+
+**2026-08-04** — *Autonomous overnight run, continued. Prod is on the IaC; the StatefulSet behaves identically to the Deployment it replaced; #227 is diagnosed and the obvious remedy is ruled out.*
+
+### P4 — the Deployment→StatefulSet handover
+
+Converged from [ops#245](https://github.com/noetl/ops/pull/245)@`5e28543`. The plan was read before applying and the three gates held: `storage=claim` with **zero `volumeClaimTemplates`** (the three live PVCs adopted by exact name, same PV UIDs), no PVC deletion, and the 8th-defect selector reported explicitly — *"apply alone would keep the extra key and the Service would select nothing"*. Post-converge the Service selects an endpoint, not `<none>`.
+
+**The log came through intact:** all three event groups resumed `stored=4083 tip=4083 from=4083 clamped=false replay_records=0`; the command bus `clamped=false`. A deliberate writer-pod drop cost nothing — the reason P4 was gated on #226.
+
+### Post-P4 re-validation — no regression
+
+Mid-burst restart on the StatefulSet pod: both hosts sealed in **308 ms** (316 ms on the Deployment), groups resumed at 4675 `clamped=false`, same PVCs mounted, consumers reattached **6==6**, backlog drained in 40 s. 22 COMPLETED / 0 FAILED, 0 dup, `out_of_order` 0, `cursor_errors` 0 across 899 s, exposure peak **223 commands / 293 events**. One synthetic execution COMPLETED with `+31` cursor against 31 durable events.
+
+Worth noting: the writer Service's `statefulset.kubernetes.io/pod-name` selector **survives a pod restart** — the replacement pod takes the same name and the Service re-resolves. The 8th-defect fix is durable, not one-time.
+
+### #227 root cause — a rehydrate that never succeeds
+
+The worker says it outright: *"off-server drive (stateless): WAL chain incomplete; returning no-op, server reconcile will re-drive"*. The decisive evidence is the rehydrate metric's own HELP text, which defines **four** outcomes — `served / incomplete / empty / throttled` — of which **only `empty` is ever observed** (491/486, and 72 on a freshly-restarted pod within minutes; `served` never once). With `event_scans_total` **0 by design** (RFC #115 tenet 3), `chain_walk` is the only reader and rehydrate its only recovery — so once an execution's chain is missing from the pool-side WAL index it is unrecoverable, and `fallback_incomplete` exactly equals `stateless_retry` (462/462, 455/455): the loop never converges.
+
+All three stall shapes trace to it — a step executed twice then stalled (the guardrail re-issued while the bus also redelivered: a *secondary* non-idempotency defect), one limping a single step per re-drive 16 minutes apart, and one that finished its last step but never emitted `playbook.completed` because that needs one more state build.
+
+**Not a regression:** ~25–30% stall rate across all three bursts (v5.92.0/Deployment 19/2/9, v5.92.1/Deployment 23/0/7, v5.92.1/StatefulSet 22/0/8), flat through the #225/#226 fix and the handover.
+
+**Negative finding:** restarting both system pools — the remedy that cleared #225 — recovered **zero** stalled executions; fresh pods re-accumulate `incomplete`/`empty` within minutes. A cold rebuild does not help.
+
+**But a clean path exists:** two stalled executions emitted a real `playbook.failed` on their own, so the orchestrator already has a legitimate terminal transition. The proposed fix is a bounded retry that ends there — explicitly **not** hand-writing terminal events into the append-only log. Fix proposed, not implemented (gated).
+
+[`P4-result.md`](https://github.com/noetl/ai-meta/blob/main/playbooks/223-ehdb-prod-runbook/P4-result.md) · [`P5-postconverge-and-227.md`](https://github.com/noetl/ai-meta/blob/main/playbooks/223-ehdb-prod-runbook/P5-postconverge-and-227.md) · ai-meta `f87e468` + `5029500`.
+
+⚠️ Two process notes: the P4a rollback capture briefly committed whole-namespace manifests containing a plaintext `NATS_URL` credential ([#188](https://github.com/noetl/ai-meta/issues/188)) and the gateway's Auth0 client id — removed in `6dbc9aa`/`3f3c74d`, though the blobs remain in history since `main` is never rewritten. And prod now matches an **unmerged** ops#245 branch, which should be merged promptly.
+
+---
+
 ## 2026-08-04 — the seal now reaches every writer host under load: worker v5.92.1 deployed and prod-proven ([#226](https://github.com/noetl/ai-meta/issues/226), [#225](https://github.com/noetl/ai-meta/issues/225) both CLOSED)
 
 **2026-08-04** — *Autonomous overnight run: merge → release → roll → prove. Both defects found during P2 are fixed and validated on the real cluster under load.*
