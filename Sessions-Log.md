@@ -7,6 +7,58 @@ pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
 
+## 2026-08-04 (part 2) — thirteen PRs, three systemic drifts, and a class of bug that passes its own tests
+
+**Headline.** Continuation of the same day's run. Nothing merged, nothing
+deployed, **prod never mutated** — verified at close: server **v3.61.0** /
+worker **v5.93.0** / gateway **v3.7.1**, both command lags 0,
+`out_of_order_appends` 0, 6/6 pods Running, and every session flag
+(`NONCONVERGENCE_*`, `PERMANENT_LOG_LEAN`, `*_SINK_GATE`, `AUTOSINK*`, all five
+EHDB tier flags) **unset on every workload**. kind restored to default-off.
+
+**The recurring finding: a fix reachable only from tests is not a fix.**
+noetl/ai-meta#191 had *three stacked layers* of it — an extractor written
+against an assumed envelope, a `fold_eventlog_with_coverage` whose every caller
+was a test, and then a `tracing::warn!` on a code path whose binary installs no
+subscriber. Each layer passed its own tests. Fixed in tools#93 + cli#77.
+
+**cli#76 root-caused after months of "flaky".** Two defects, one per half of its
+title. The randomness was `HashMap` iteration order over a naive substring
+`replace`: with `status` and `status_code` in scope, `status_code == "200"`
+becomes `200 == "200"` or `ok_code == "200"` depending on which key came first —
+**measured 858 true / 1142 false over 2000 runs**. The "never fires" half was a
+case-sensitive falsy check against a Python-style `"False"`. cli#78 fixes both;
+ops#249 records it while **keeping** the IaC's no-`when:` rule, because neither
+defect explains the 4.19.0 symptom.
+
+**Three systemic drifts, none guessed at.** An orphan `noetl-cmdbus-writer-1`
+Deployment on an 8-day-old image that `drain_legacy` could never have removed
+(ops#247); the plaintext NATS credential still in 14 public-repo files
+(ops#248, closes #188); and **8 manifests still pinning the pre-migration
+project** `noetl-demo-19700101` (#234 — filed, deliberately not fixed, because
+the correct pin is a promotion decision).
+
+**#186 all three bugs, plus #231, plus ehdb#311.** ehdb#311 retires the standing
+"never bare-connect :9104/:9107/:9108" rule — that rule was a *workaround* for a
+bug where one malformed connection silently killed a face for the life of the
+process, and a bare connect-and-close (any `tcpSocket` probe) reproduced it.
+
+**Two self-caught errors, both reported rather than buried.** `gh api
+.../comments` paginates at 30, so `.[-1].id` overwrote a July-16 comment —
+recovered byte-exact via GraphQL `userContentEdits`. And a temp-index gitlink
+bump left the real index stale, so the next ordinary commit silently reverted
+the wiki pointer.
+
+**#261 re-run: contention, not regression.** durable_segment 255 → 181 ev/s, but
+the box ran a live etcd on the same SSD and the tier is `fsync`-bound. Two
+internal controls agreed (within-run rotation ratio unchanged;
+non-`fsync`-bound `local_reference` did not drop). The finding is that the
+baseline records **no machine-state protocol**.
+
+**Nine decisions parked**, listed in one place on ai-meta#233 and in the
+end-of-run summary.
+
+
 ## 2026-08-04 — T5 was done and nobody had ticked it; two prod drifts and a plaintext credential removed
 
 **Headline.** The #194 umbrella still showed **T0–T5 all unchecked** for work
