@@ -6,6 +6,45 @@ commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
+## 2026-08-04 — P2 aborted: prod's events consumers had been wedged for 3h24m, green the whole time ([#223](https://github.com/noetl/ai-meta/issues/223), [#225](https://github.com/noetl/ai-meta/issues/225))
+
+**2026-08-04** — *The soak did not fail a latency or durability gate. It never got far enough to measure one.* **P4 is NOT clear.**
+
+### What the first regime found
+
+Twelve executions at concurrency 4 (under the 8-slot pool → unsaturated, the regime that measures the bus). Four were submitted before the anomaly was unmistakable: **`noetl.event` — the append-only source of truth — had received no writes since 23:03 UTC**, a 3h24m gap.
+
+| Signal | |
+| :-- | :-- |
+| `ehdb_events_group_committed`, all three groups | **frozen at 3137** across a 642 s 5 Hz window |
+| `ehdb_events_group_lag` | rose to **24**, stayed there (>0 for 88.8% of samples) |
+| `materializer_drained_total` | **36** — exactly P1's execution-#2 count, then nothing |
+| last log line, **every** worker pool | `23:03`, against a `02:27` wall clock |
+| `/readyz`, `cursor_errors`, `out_of_order_appends`, command `shard_lag` | ready, 0, 0, 0 |
+| writer faces | all ten listening, **6 ESTABLISHED on `:9104`** |
+
+**Connected, healthy-looking, consuming nothing.** No loss, no duplication, no out-of-order append, no cursor error, no dead face — none of the classes [#203](https://github.com/noetl/ai-meta/issues/203) / [#208](https://github.com/noetl/ai-meta/issues/208) / [#221](https://github.com/noetl/ai-meta/issues/221) / [ehdb#311](https://github.com/noetl/ehdb/issues/311) describe. A new silent-failure class.
+
+The user-visible shape: each execution gets its **first** command claimed and then stops — `cmd_committed` advanced **+4** for 4 executions where a healthy run of the same playbook produces ~19 records each. Under `NOETL_STATE_BUILDER=offserver` the drive rebuilds state from the WAL face, and with that consumer parked it can never issue a second command. It is invisible through the API too: `/api/executions/{id}` returns **404** because the projection tier's sole writer is the wedged materializer — a running execution reads as one that never existed.
+
+### The load did not cause it
+
+The platform was verifiably healthy *after* P1's writer restart — all three groups drained 3103 → 3137 at **lag 0** at 23:03 — and the wedge developed during the **3h18m idle window** that followed. Without the soak this would have surfaced as a user-facing outage the next time real traffic arrived, behind a green dashboard. P1's clean bill of health was accurate when taken and is not contradicted.
+
+### None of P2's five objectives have usable results
+
+Throughput/latency not measured; `cursor_errors` 0 but at a trivial event rate; KV+SSE unexercised (no organic traffic at 02:20 UTC — the gateway holds an ESTABLISHED SSE connection on `:9105` with zero feed errors, but `:9107` KV dials lazily and is **unverified**); the graceful-restart-under-load re-proof not attempted. Critically, the sampler's `min(1024, lag) = 24` is a **frozen backlog behind a stopped consumer, not a lag distribution** — reporting it as the prod exposure bound would be exactly the false pass this rig exists to prevent. The destructive SIGKILL variant was **not** run and was not authorized.
+
+### Left as found
+
+The documented remedy (rollout restart of the consuming pools, per [#161](https://github.com/noetl/ai-meta/issues/161)) was attempted, **blocked by session policy, and not worked around** — it needs explicit approval. Prod is degraded: commands still dispatch, events do not materialize, executions cannot advance past their first command; four test executions stuck; all pods Running with 0 restarts.
+
+### Artefacts
+
+[`playbooks/223-ehdb-prod-runbook/P2-result.md`](https://github.com/noetl/ai-meta/blob/main/playbooks/223-ehdb-prod-runbook/P2-result.md) · ai-meta `b3c4b7a` · new defect [#225](https://github.com/noetl/ai-meta/issues/225).
+
+---
+
 ## 2026-08-03 (evening) — P1: worker v5.92.0 in prod, and the writer's seal finally covers the events log ([#223](https://github.com/noetl/ai-meta/issues/223), [#209](https://github.com/noetl/ai-meta/issues/209), [#221](https://github.com/noetl/ai-meta/issues/221))
 
 **2026-08-03** — *P1 of the EHDB prod runbook: released, rolled and verified on `shastaratech-noetl-prod`. **P2 (soak) and P4 (IaC converge) are held for an explicit go.***
