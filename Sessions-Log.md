@@ -32,6 +32,58 @@ Predicate dry-run against the **real prod table**, read-only: 3258 eligible at 2
 
 `PartWriter::open_active` opened the active part with `.truncate(true)`, so a hard kill destroyed up to 1024 `fsync`ed, acked records per shard with no manual recovery. Now replayed using the frame codec's existing torn-tail contract, truncated to the last intact frame, reopened in append mode — and the engine lifts `global_sequence` above the recovered tip, or the next writer-assigned key would land behind every follower cursor (the silent drop of #203). Dataset-generic, so it covers the KV face too; `KvCoordinator::flush_and_wait` closes the graceful half.
 
+### Re-validated at the production grace — the negative control is clean under load
+
+The floor works live: setting `NOETL_NONCONVERGENCE_GRACE_SECS=120` produced
+`configured=120 effective=3600`, and the ENABLED line reports the **effective**
+value, so an operator cannot read one number and get another.
+
+| | |
+| :-- | --: |
+| healthy executions fired during the sweep window | **435** |
+| COMPLETED / RUNNING (recent) | 407 / 28 |
+| **wrongly FAILED** | **0** |
+
+What it *did* terminate is the right set: six executions, `stalled_secs`
+3603–3659, all `last_event_type=command.completed`, **all from the earlier
+grace=120 run's load and stranded in-flight by my own server rollouts an hour
+before** — none finalized in the 3600s since, against a measured finalization
+maximum of 393s. #227's own stranding shape, reproduced accidentally and then
+cleaned up correctly. Ordering is longest-stalled-first as designed.
+
+Paired evidence: all three events groups at an identical committed cursor
+(15240) with lag 0, `cursor_errors` 0, `out_of_order_appends` 0, publish errors
+0. ⚠ One number needed chasing — `ehdb_feed_shard_lag` read **5680 and rising**
+with the shard cursor **frozen at 3265** while executions completed normally.
+Per-subject explains it: `commands.shared.shard.0` (the real pool) is at **0**,
+and the 19 pinned records are my own positive controls on dead subjects. A
+group's committed cursor is the acked *prefix*, so records nobody will ever claim
+pin the whole-shard aggregate forever. **That is exactly the isolation ehdb#303
+added for #194, confirmed by accident** — the autoscaler triggers per-subject,
+not on the aggregate. It also means the void-pool control technique must never be
+used on prod.
+
+### #209 — and the fix's own test caught the fix
+
+Adding engine-level tests immediately found two holes in my own patch that the
+`PartWriter` unit tests structurally could not see, both about *when* recovery
+runs. Recovery rode the lazy `ensure_writer`: `append_writer_assigned` mints its
+key from `global_sequence` **before** the append that would open the writer, so
+the first post-crash append landed at or below the recovered tip (assigned **1**
+against a tip of **4** — the #203 silent drop); and a read never opens a writer
+at all, so recovered records were **invisible** (0 of 5). As originally pushed,
+the PR passed its unit tests and still did not fix the read path. Now recovered
+eagerly in `open_replicated_with_metrics`.
+
+### #191 fixed, not just described
+
+3.25.0 added a working extractor *beside* the broken one rather than repairing
+it, so `extract_facts_from_eventlog` still returned zero facts silently, and the
+silence — the issue's actual core — survived in both. One extractor now, plus
+`fold_eventlog_with_coverage` returning `considered`/`matched` with
+`is_suspicious()` and a WARN, so "records present, none understood" stops looking
+like a clean slate. [tools#92](https://github.com/noetl/tools/pull/92).
+
 ### #224 closed
 
 The version line had self-repaired (main and newest tag both 5.92.2). What remained was the runbook step that caused it — P1a still said "hand-bump `Cargo.toml`, then tag". Corrected, plus `--squash` → `--merge`, and codified in `agents/rules/release-versioning.md` so it survives the next session.
