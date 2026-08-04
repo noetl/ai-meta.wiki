@@ -32,6 +32,48 @@ Predicate dry-run against the **real prod table**, read-only: 3258 eligible at 2
 
 `PartWriter::open_active` opened the active part with `.truncate(true)`, so a hard kill destroyed up to 1024 `fsync`ed, acked records per shard with no manual recovery. Now replayed using the frame codec's existing torn-tail contract, truncated to the last intact frame, reopened in append mode — and the engine lifts `global_sequence` above the recovered tip, or the next writer-assigned key would land behind every follower cursor (the silent drop of #203). Dataset-generic, so it covers the KV face too; `KvCoordinator::flush_and_wait` closes the graceful half.
 
+### All five merged and released — sweep ships OFF, drain parked
+
+| repo | PR | released |
+| :-- | :-- | :-- |
+| ehdb | #313 | merged `f84c82b` (pin-consumed) |
+| worker | #214 + #215 | **v5.93.0** |
+| server | #298 | **v3.61.0** |
+| tools | #92 | **v3.26.1** |
+
+Versioning per the new `release-versioning.md` rule: merge commits with
+conventional subjects, semantic-release chose every number, no `Cargo.toml`
+hand-edited, `verify-version` green on both binaries. The **re-pin blocker is
+resolved** — ehdb#313 merged first, worker#215 was re-pinned from the branch SHA
+to ehdb main `f84c82b` and only then merged, so worker main points at a merged
+commit rather than a branch. `publish-ar` failed on both binaries as expected
+([#211](https://github.com/noetl/ai-meta/issues/211)); GHCR→AR by `crane`.
+
+Prod baseline recorded before touching anything: all three group cursors at
+**5729** with lag 0, `cursor_errors` 0, `out_of_order_appends` 0, both command
+subjects at lag 0. Rollback digests recorded for server (v3.60.2) and all four
+worker workloads (v5.92.2).
+
+**`NOETL_NONCONVERGENCE_SWEEP_ENABLED` is not being set.** The mass drain is
+parked for an explicit go: the eligible set is **3258**, not the ~22 originally
+scoped, and terminating thousands is a different decision from clearing twenty.
+
+### ⚠ The #209 SIGKILL test's first version proved nothing
+
+`kubectl exec … kill -9 1` is a **no-op** against this writer and looks like a
+pass. The process runs as PID 1 in its container (`ps`: `1 0 noetl-worker`), and
+the kernel discards signals to PID 1 from inside its own namespace unless a
+handler is installed — the standard init protection. The exec returns 0, the
+script continues, and nothing dies: the first run reported a clean pass with
+`restartCount=0` and the container still up from five hours earlier.
+
+Now killed from *outside* the namespace (`--force --grace-period=0`, kubelet
+SIGKILL, no SIGTERM, no hook), plus a `kill_landed` gate comparing the
+container's `startedAt` before and after — a test that cannot tell whether it did
+the thing is worse than no test. Pre-fix baseline recorded on worker 5.92.2:
+`kill_landed=yes`, and `ehdb_l0_recovered_active_records` is **absent** — the
+metric does not exist there, so the unsealed tail is gone with no signal at all.
+
 ### Re-validated at the production grace — the negative control is clean under load
 
 The floor works live: setting `NOETL_NONCONVERGENCE_GRACE_SECS=120` produced
