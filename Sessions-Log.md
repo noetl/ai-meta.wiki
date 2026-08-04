@@ -72,7 +72,63 @@ table** — `noetl.sink_pending` had no producer. worker#218 is that producer
 GCs disagree about which executions hold un-sunk context. Also corrected: the
 durable-segment GC's gate was never outstanding — it is real *and* reachable.
 
-### ⚠ #209 is NOT closed, and the reason matters
+### #199 Slice A root-caused: 403, not "not wired" — and the fix has two halves
+
+I reported Slice A as FAIL(reachability), *"the producer exists; nothing calls
+it"*. **Wrong.** The worker's own log, from the pod that ran the step:
+
+```
+sink-state post rejected … action="mark"    status=403 Forbidden
+sink-state post rejected … action="confirm" status=403 Forbidden
+```
+
+The predicate fires, `mark` and `confirm` are both posted, and the **server
+rejects them** — `/api/internal/*` is token-gated and my `post_sink_state`
+(worker#218) sent no bearer. Silent by construction: `post_sink_state` swallows
+errors on purpose, because bookkeeping for a default-off gate must never fail a
+connector step that has already written to the customer's store. The only
+evidence was a WARN and a counter — **both of which I added in the same PR**, and
+both of which are what found it.
+
+worker#221 sends the bearer, and that alone is **not sufficient**: the pool that
+runs sink steps has no token to send. `noetl-worker-rust` lacks
+`NOETL_INTERNAL_API_TOKEN` **in kind and prod** — before Slice A it had no reason
+to call `/api/internal/*`, while the system pool has had one all along, which is
+why it was easy to miss. [ops#246](https://github.com/noetl/ops/pull/246) adds it
+**as a PR, not a `kubectl set env`** — patching prod imperatively is the move that
+produced the drift catalogued in #222. Kind got the patch; prod did not.
+`playbooks/199-sink-gate/PROD-ENABLE-CHECKLIST.md` holds all three prerequisites,
+ordered so step 3 **verifies the feed is alive before step 4 flips anything**.
+
+### The boundary is 59% of the permanent log, not 83% of one column
+
+I measured D1 (step results) at 461 MB and reported it as the prize. Then measured
+D2, the command input context (#196), which rides the **same flag and call site**:
+
+| | |
+| :-- | --: |
+| `noetl.event`, all partitions | **2858 MB** |
+| D1 — over-floor step results | 461 MB |
+| D2 — over-floor command contexts | **1229 MB** (90,297 of 92,556 rows) |
+| **combined** | **1689 MB = 59% of the permanent log** |
+
+D2 is **2.7× D1** — I under-reported by nearly two-thirds. One flag addresses all
+of it going forward; the existing 1689 MB has no reclamation mechanism and by the
+append-only invariant may deliberately never have one. **Both parked decisions.**
+
+### #209 — settled and CLOSED (supersedes the section below)
+
+The instrumentation answered it. After a hard kill with a **verified 7296-byte
+unsealed active part**, all three engines log `recovered_active_records=0` at
+open — printed right after `L0Engine::open` returns, so **the path ran** and found
+nothing. The writer's real seal cadence is `20, 69, 1024, 21, 24, 51, 140, 1024`:
+most parts seal at **20-140 records**, so the unsealed window is small and every
+kill landed outside it. The records survived because they were **already sealed** —
+retiring my "something else replays the tail" guess. ehdb#313's recovery is
+correct (18/18 on real captured bytes); the issue's *"up to 1024 records"* was the
+worst case read as typical, **overstated ~50×**, now corrected everywhere.
+
+### ⚠ (superseded) #209 was open pending attribution
 
 The SIGKILL test ran on v5.94.0 with preconditions verified rather than assumed
 (PVC-backed storage, an active part grown 2260 → 6960 bytes, **18 intact frames
