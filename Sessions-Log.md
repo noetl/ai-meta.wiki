@@ -32,6 +32,71 @@ Predicate dry-run against the **real prod table**, read-only: 3258 eligible at 2
 
 `PartWriter::open_active` opened the active part with `.truncate(true)`, so a hard kill destroyed up to 1024 `fsync`ed, acked records per shard with no manual recovery. Now replayed using the frame codec's existing torn-tail contract, truncated to the last intact frame, reopened in append mode — and the engine lifts `global_sequence` above the recovered tip, or the next writer-assigned key would land behind every follower cursor (the silent drop of #203). Dataset-generic, so it covers the KV face too; `KvCoordinator::flush_and_wait` closes the graceful half.
 
+### #229 was mine and it was wrong — the publish path works
+
+I filed #229 ("prod's events feed carries no traffic") on two executions of
+`system/scheduled_cleanup`. `should_publish` **excludes system-pool playbooks by
+design** — they *drain* the stream, so publishing their own events would be
+circular. I tested the one class of execution designed to take the INSERT path,
+twice, and read the flat cursor as a defect.
+
+The decisive test with a **non-system** playbook: `published 0 → 19`,
+`group_committed 5729 → 5748`, all three lags back to **0**. published == cursor
+delta == 19. Closed as not-planned with the refutation recorded. The daily-volume
+argument was wrong too: of 3912 rows/day, **3691 are non-system** — they did
+publish; I never sampled the cursor while they flowed.
+
+**What survived is real, and is now shipped.** `lag == 0` reads identically for
+*drained* and *never-published*, and prod is system-only often enough that the
+second is routine. [#230](https://github.com/noetl/ai-meta/issues/230) →
+worker#217: `ehdb_events_feed_tip = committed + lag`, consumption-independent, so
+a gate can assert **tip advanced by N AND lag returned to 0** — which an idle
+window cannot satisfy. `soak.sh` now ends with an explicit vacuity check:
+`tip_delta <= 0` is a **FAIL**, an unreadable tip is **INCONCLUSIVE**, and only a
+positive delta licenses the lag-0 readings above it.
+
+### The inert-gate pattern — six in one session
+
+Six mechanisms turned out present, plumbed, tested and **incapable of doing
+anything**. None was caught by a suite; all six were green.
+`playbooks/inert-gate-audit-20260804.md` records the three-grep check, the
+audit's results, and the organising distinction: `NOETL_AUTOSINK_TARGET` is read,
+stored, logged and never acted on — and that is **fine**, because its module doc
+says so. Inert-and-documented is a shadow slice; **inert-while-described-as-
+working** is the defect.
+
+I then produced one myself: I said merging server#286 made the Feather-GC sink
+gate "real". It moved the inertness from a hardcoded empty set to an **empty
+table** — `noetl.sink_pending` had no producer. worker#218 is that producer
+(#199 Slice A), writing **both** stores, because with only one written the two
+GCs disagree about which executions hold un-sunk context. Also corrected: the
+durable-segment GC's gate was never outstanding — it is real *and* reachable.
+
+### ⚠ #209 is NOT closed, and the reason matters
+
+The SIGKILL test ran on v5.94.0 with preconditions verified rather than assumed
+(PVC-backed storage, an active part grown 2260 → 6960 bytes, **18 intact frames
+parsed directly from the file**, container `startedAt` changed). Result across
+three kills: **`recovered_active_records = 0`** — while the records
+**survived**, each restart producing a new sealed part covering exactly the
+missing range.
+
+The engine code is correct on production data: I captured the real 6804-byte
+file, laid it down in the real layout, and opened an engine over it —
+**18/18 recovered**. `Cargo.toml` and `Cargo.lock` both pin ehdb `f84c82b`.
+
+So the gap is between a correct engine and a deployed writer that does not show
+it — and I could not close it by inference, because **I removed the only log
+line** when dropping `ehdb-l0`'s tracing dep, leaving the metric as the sole
+signal. A counter reading 0 cannot distinguish *did not run* from *ran and found
+nothing*. worker#219/#220 log the count at engine open on all three L0 engines;
+the next hard kill settles it.
+
+⚠ **worker#219 was committed as `diag(209):` and produced NO RELEASE** —
+semantic-release ran, chose no version, no image. Merge green, CI green, tag
+never moved, the change correct and undeployable on main with nothing saying
+why. Named in `release-versioning.md`; worker#220 carries it forward as `fix:`.
+
 ### All five merged and released — sweep ships OFF, drain parked
 
 | repo | PR | released |
