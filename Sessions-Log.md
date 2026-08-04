@@ -6,6 +6,55 @@ commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
+## 2026-08-04 — the seal now reaches every writer host under load: worker v5.92.1 deployed and prod-proven ([#226](https://github.com/noetl/ai-meta/issues/226), [#225](https://github.com/noetl/ai-meta/issues/225) both CLOSED)
+
+**2026-08-04** — *Autonomous overnight run: merge → release → roll → prove. Both defects found during P2 are fixed and validated on the real cluster under load.*
+
+### What shipped
+
+worker **v5.92.1** ([worker#212](https://github.com/noetl/worker/pull/212) `abf9ca5`) on ehdb **`704a9bd`** ([ehdb#312](https://github.com/noetl/ehdb/pull/312)), deployed by digest `noetl-worker-rust@sha256:aee71e87e061ee81…`. Server and gateway untouched.
+
+**Root cause of [#226](https://github.com/noetl/ai-meta/issues/226):** the seal's leaked `MutexGuard` (`std::mem::forget`) parked async appenders on blocking std mutexes, starving the two tokio worker threads — so host 2's seal never started and even the 15 s timer never fired. Fixes: flag-before-lock seal (no leaked guard; a post-seal publisher gets a retryable error), phased `graceful::seal_all` across hosts, partial-seal ERROR + `noetl_worker_shutdown_hosts_sealed`/`_total`, plus keepalive and heartbeat on the `:9104`/`:9108` events faces for [#225](https://github.com/noetl/ai-meta/issues/225) — the semantics #208 had given the *command* claim path only, which is precisely why commands recovered from a writer restart and events silently did not.
+
+### The prod proof — mid-burst SIGTERM with backlog in flight
+
+```
+sealing EHDB writer hosts before exit             hosts=2
+... both ingest faces stop, both cursors persist, both logs seal ...
+EHDB writer hosts all sealed — shutdown complete  hosts=2
+Worker stopped
+```
+
+**316 ms for both hosts**, phases interleaved across them. v5.92.0 under the same load stopped dead after host 1.
+
+The resume is the number that decides it:
+
+| | v5.92.0 under load | **v5.92.1 under load** |
+| :-- | :-- | :-- |
+| hosts sealed | 1 of 2 | **2 of 2** |
+| events log on reopen | **390 below** cursor | **1 above** cursor |
+| `clamped` | `true` | **`false`** |
+
+`replay_records` 1 and 76 are at-least-once redelivery, not loss. **#225:** consumers reattached `6 == 6` on both pools with no half-open sockets and drained the backlog themselves to lag 0 — no rollout restart.
+
+**Paired evidence:** 23 COMPLETED / **0 FAILED**, 0 duplicate event ids, `out_of_order_appends` 0, `cursor_errors` 0 across 435 s, every group cursor to lag 0. First real prod exposure bound: `min(1024, lag)` peak **245 commands / 326 events**, far under the cap. Hard-kill **not** run.
+
+### Two benign release-path snags
+
+ehdb#312 was red on `cargo fmt --all --check` (one re-export out of sort order — fixed surgically, **not** with a blanket `cargo fmt --all`, which reflows unrelated files across these crates), then red on a latency benchmark whose own output blamed **122 ms runner fsync** while p50/p90 were healthy; a re-run passed. **semantic-release cut v5.92.1 correctly** from the v5.92.0 tag rather than the stale `Cargo.toml`, so [#224](https://github.com/noetl/ai-meta/issues/224) did not bite and `verify-version` passed.
+
+### Residual — [#227](https://github.com/noetl/ai-meta/issues/227)
+
+7 executions stalled in `RUNNING` after the restart, with the guardrail re-issuing for them indefinitely (~2 rec/s on an idle cluster). **Not** a seal or reattach failure — nothing lost, nothing clamped, nothing parked — and it predates the fix (the same burst on v5.92.0 gave 19 COMPLETED / 2 FAILED / 9 stalled). 16 stalled executions on prod need cleanup.
+
+### P4
+
+**Clear on the #225/#226 criteria** — the writer-pod drop P4b performs is now proven survivable under load. #227 argues for a quiet window before triggering it.
+
+[`playbooks/223-ehdb-prod-runbook/P2-under-load-proof.md`](https://github.com/noetl/ai-meta/blob/main/playbooks/223-ehdb-prod-runbook/P2-under-load-proof.md) · ai-meta `95e07a2` + `d8a69af`.
+
+---
+
 ## 2026-08-04 — both P2 defects root-caused and fixed: the seal was starving the runtime, and the events faces had no liveness ([#225](https://github.com/noetl/ai-meta/issues/225), [#226](https://github.com/noetl/ai-meta/issues/226))
 
 **2026-08-04** — *Two prod defects, one root cause each, both on paths the idle tests exercise and pass.* [worker#212](https://github.com/noetl/worker/pull/212) + [ehdb#312](https://github.com/noetl/ehdb/pull/312) open. **Not deployed, not rolled** — held for the prod-deploy gate.
