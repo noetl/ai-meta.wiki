@@ -6,6 +6,78 @@ commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
+
+## 2026-08-04 — T5 was done and nobody had ticked it; two prod drifts and a plaintext credential removed
+
+**Headline.** The #194 umbrella still showed **T0–T5 all unchecked** for work
+that has been live in prod for days. Verified directly against
+`shastaratech-noetl-prod` rather than trusting a prior write-up: **no `nats`
+namespace, nothing named nats cluster-wide, no NATS PVC, and no `NATS_*`
+variable** on any workload in ns `noetl` or ns `gateway`. NATS is not degraded
+or idle — it does not exist. Ticked T0–T5 and posted the measurement.
+
+**Prod state, measured.** server **v3.61.0** / worker **v5.93.0** / gateway
+**v3.7.1**. Both command subject lags 0, `ehdb_feed_shard_committed{shard=0}`
+64,359, `ehdb_l0_out_of_order_appends` 0. All three events materializer groups
+(`noetl_materializer`, `noetl_result_materializer`, `noetl_state_materializer`)
+at lag 0, `ehdb_events_cursor_errors` 0. The #227 sweep is present-but-inert.
+
+**One writer hosts both buses** over three PVCs — 9100-02 cmdbus, 9103-08 events
+incl. SSE `:9105` and KV `:9107`. There is no separate events-bus workload,
+which is easy to misread as "the events bus was never deployed".
+
+**A gateway log that reads as a live incident is not one.** `EHDB lifecycle feed
+error; reconnecting … Connection refused` at `cursor=5729` looks alarming until
+dated: last line 19:09:31, inside the writer-restart window, **zero** lines
+since. Under a retry loop whose backoff caps at ~5 s, ten minutes of silence is
+positive evidence of a reconnect — a still-broken gateway writes ~120 lines in
+that time.
+
+**Two prod drifts.**
+
+- **A `noetl-cmdbus-writer-1` Deployment** at 0 replicas on an image 8 days
+  older than the running writer — predating the #203 ordering fix and the #208
+  restart fixes — plus its endpoint-less ClusterIP. `drain_legacy` walks
+  ordinals `0..shard_count-1`, so an ordinal **above** the count is outside its
+  loop **by construction**; no converge would ever have removed it, while the
+  IaC kept reporting a converged cluster. [ops#247](https://github.com/noetl/ops/pull/247)
+  adds a bounded `prune_orphan_shards`: deletes only what it can prove inert,
+  **hard-errors** on a Deployment above the count with replicas > 0 or a Service
+  above it *with endpoints*, and **never touches PVCs** — an orphan shard's
+  durable log is the one artefact the playbook cannot re-render.
+- **The plaintext NATS credential**, still in **14 files** in a public repo.
+  [ops#248](https://github.com/noetl/ops/pull/248) removes it; closes
+  [#188](https://github.com/noetl/ai-meta/issues/188). Runtime no-op — server
+  has no reference, gateway v3.7.1 reports `"nats":"removed"`, worker reads it
+  via `unwrap_or_default()` into dead materializer arms, so an empty string is
+  what prod already has. It also settles a contradiction:
+  `automation/ehdb/ehdb_runtime.yaml:137` lists those vars in `remove_env`, so
+  converging the IaC **strips what `ci/manifests/` declares**. Rotation does not
+  apply — there is no broker to authenticate to.
+
+**#195 + #196 — both halves PASS in kind, still default-off.** slimmed 0→2 /
+22,633 bytes; D1 result **773 bytes** carrying a reference; D2 **1 of 1**
+`command.issued` rows tiered, context down to **150 bytes**; sub-floor control
+untouched in *both* halves; payload still readable through the API. The safety
+property #196 rests on was **observed, not trusted** — peak **2** live
+`noetl.command` rows still carrying a full context while the command was live.
+
+**Two rig defects, both the confident-null pattern.** The D2 fixture had a large
+*output* and an empty workload, so its command context sat under the floor and
+D2 correctly stripped nothing — reported as a D2 failure for a playbook that was
+never eligible. And a port-forward re-established 1 s after a rollout produced
+six FAILs and empty execution IDs. `pf()` now waits for Available plus a live
+`/health` and **exits 3 rather than emitting a verdict**: a measurement failure
+must not be able to present itself as a result about the thing measured.
+
+**Parked, surfaced, not acted on.** The mass-drain flag (**3258 eligible**), and
+the #194/#195 boundary — the strip is **forward-only** and reclaims none of the
+**1689 MB (59% of the permanent log)** already there.
+
+**Artefacts.** ai-meta `0364954d`, `1c1245d1`; ops#247, ops#248; comments on
+#194, #195, #196, #188, #222; `playbooks/195-lean-log/RESULT.md`;
+`playbooks/210-t5-readiness/pre-t5-checklist.md` marked superseded.
+
 ## 2026-08-04 (cont.) — muno provenance answered from the log; #227 part B built, and its negative control caught a grace that ate healthy work
 
 **2026-08-04** — *Nothing deployed to prod. [server#298](https://github.com/noetl/server/pull/298), [worker#214](https://github.com/noetl/worker/pull/214), [ehdb#313](https://github.com/noetl/ehdb/pull/313) open. [#224](https://github.com/noetl/ai-meta/issues/224) closed.*
