@@ -75,6 +75,24 @@ at all, so recovered records were **invisible** (0 of 5). As originally pushed,
 the PR passed its unit tests and still did not fix the read path. Now recovered
 eagerly in `open_replicated_with_metrics`.
 
+### #209's KV half closed too — and a cross-repo pin trap
+
+`graceful.rs` listed the KV face as an open follow-up. Now sealed, via three
+pieces, because the obstacle was structural rather than a missing call:
+`KvCoordinator::flush_and_wait` on the ehdb side (the engine was unreachable
+from outside the coordinator), `WriterShutdown::push_sealable` (the KV store is
+built *after* the events host builds its shutdown, so the sealable set cannot be
+complete at construction), and `KvSeal` using `Handle::block_on` — correct
+because `seal_all` runs sealables inside `spawn_blocking`, which is a blocking
+thread and not an async context. [worker#215](https://github.com/noetl/worker/pull/215).
+
+⚠ **The pin trap, worth recording:** `noetl/worker` main pinned ehdb `704a9bd`,
+which is on ehdb main and carries #226's `FeedWriter::seal_and_close` — but the
+#209 branch was cut from `ddb7ac9`, *before* that landed, so the branch lacked a
+method worker main already calls. The KV wiring needs #226 and #209 in **one**
+rev. Resolved by merging ehdb main into the #209 branch (59 test binaries green);
+worker#215 must be re-pinned to a merged ehdb main SHA before it merges.
+
 ### #191 fixed, not just described
 
 3.25.0 added a working extractor *beside* the broken one rather than repairing
