@@ -7,6 +7,86 @@ pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
 
+## 2026-08-05 (part 6) — every env var is documented, and two prod flags do nothing
+
+**Prod untouched.** server v3.62.1 / worker v5.95.3 / gateway v3.7.1.
+
+### The deliverable
+
+`drift-audit env-docs` reports **OK for all three components**. 225 distinct
+`NOETL_*` variables — server 59, worker **151**, gateway 15 — every one named
+on its component's wiki.
+
+New: **[noetl-gateway deployment specification](https://github.com/noetl/gateway/wiki/deployment-specification)**.
+Rule 2a names the gateway as needing one and it was the only deployed component
+without it. Three things it now records that were nowhere:
+
+- The gateway **refuses to start** without `NOETL_EVENT_FEED_ADDR` or
+  `NOETL_KV_ADDR` — an explicit `bail!`. That is the *opposite* of the server
+  and worker, whose equivalents fall back to a quiet default.
+- `/health` is a **liveness** check, not a dependency check. A gateway that has
+  lost its events feed stays Ready; the only symptom is the log.
+- The gateway has **no metrics endpoint and no PodMonitoring** — namespace
+  `gateway` has no scrape configuration at all.
+
+What got written down beyond names is the **fallback**, because that is the
+failure mode: `NOETL_STATE_INDEX_TTL_SECS` / `_MAX_BYTES` discard `0` or a
+non-numeric value and revert to **unbounded**, restoring the condition behind
+[#163](https://github.com/noetl/ai-meta/issues/163). And two interactions a
+name list cannot carry: TTL and byte-ceiling are safe **only** together with
+`REHYDRATE_ON_MISS`, and the four `*_SOURCE` selectors are **independent
+switches**, so a cutover that misses one leaves a single consumer pointed
+elsewhere with nothing cross-checking.
+
+### Two production flags that do nothing
+
+| flag | shape |
+| :-- | :-- |
+| `NOETL_STATE_AFFINITY_ROUTE` (worker, `true`) | reader exists, has no caller — `14a3f1f` deleted the steering block during T5 |
+| `NOETL_EVENT_SOURCE` (gateway, `ehdb`) | no reader at all; `EventSourceMode::from_env_value` is called only from its own tests |
+
+Of 77 variables set in production, exactly these two. The narrowness is the
+result — the platform is otherwise wired.
+
+They needed **different sweeps**: the first from asking whether each reader is
+reachable, the second only from the inverse — what does prod set that nothing
+reads. Neither would have found the other.
+
+Both are most likely **superseded, not lost**: per-shard consumer groups
+subsume execution affinity, and the gateway is EHDB-only by construction
+post-T5. But the code cannot distinguish superseded from silently dropped, so
+both are recorded as *decorative* rather than as either working or broken
+([#242](https://github.com/noetl/ai-meta/issues/242)).
+
+The gateway one leaves a stale promise in a doc comment: *"anything unrecognised
+is `nats`, so a typo can never silently take the SPA's live updates off their
+working path."* There is no `nats` path to fall back to.
+
+### Three ways my own counts were wrong
+
+The worker's variable count went **48 → 107 → 151** across three corrections,
+each a different read idiom the scan did not match:
+
+| idiom | missed |
+| :-- | --: |
+| `env_bool("X", …)` and other typed helpers | 55 |
+| `const X_ENV: &str = "X"` then `env::var(X_ENV)` | 44 |
+
+Server and gateway use the direct idiom exclusively, so **each time the pattern
+was wrong, two of three components still reported consistently.** A majority
+looking right was never evidence the pattern was right.
+
+And twice I wrote family tables with elided names — `…_BATCH`,
+`_MAX_READ_LIMIT` — leaving 18 and then 8 variables unfindable by anyone
+grepping for the exact name in their manifest. Caught both times by re-running
+the check after committing, which is the argument for having it.
+
+Pointers: worker-wiki@246c903, gateway-wiki@aebc494, server-wiki@da86105
+(ai-meta@5327e110). [#241](https://github.com/noetl/ai-meta/issues/241) closed.
+
+---
+
+
 ## 2026-08-05 (part 5) — three tests that could not fail
 
 **Prod untouched.** Nothing deployed; prod stays on server v3.62.1 / worker
