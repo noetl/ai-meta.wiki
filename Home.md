@@ -36,6 +36,28 @@ event-WAL + derivable-storage model
 E2E coverage ([#111](https://github.com/noetl/ai-meta/issues/111)), the Rust regression
 baseline migration ([#98](https://github.com/noetl/ai-meta/issues/98)), and the
 Python-era deploy legacy cleanup ([#97](https://github.com/noetl/ai-meta/issues/97)).
+
+**Opened 2026-08** — standing platform gaps rather than umbrellas, listed here
+because each is something an operator would want to know before trusting a
+dashboard or a manifest:
+[#238](https://github.com/noetl/ai-meta/issues/238) (**no alerting exists on
+prod** — zero rule objects, zero notification channels, and almost nothing
+scraped),
+[#242](https://github.com/noetl/ai-meta/issues/242) (four metric recorders with
+no caller, plus the two production flags that do nothing),
+[#240](https://github.com/noetl/ai-meta/issues/240) (three MCP agents still leak
+raw provider bodies in prod — the source is merged, the catalog is not
+re-registered),
+[#239](https://github.com/noetl/ai-meta/issues/239) (`git worktree` on
+`repos/noetl` silently reports the wrong directory),
+[#237](https://github.com/noetl/ai-meta/issues/237),
+[#236](https://github.com/noetl/ai-meta/issues/236),
+[#235](https://github.com/noetl/ai-meta/issues/235), and
+[#234](https://github.com/noetl/ai-meta/issues/234) (the pre-migration project
+is a **live** dependency of 36 registered playbooks, not manifest drift).
+[#241](https://github.com/noetl/ai-meta/issues/241) (env vars absent from the
+deployment-spec pages) **closed 2026-08-05** — all 225 are now documented.
+
 [#101](https://github.com/noetl/ai-meta/issues/101) (orchestrator scaling — subsumed by
 the #115 RFC) and [#95](https://github.com/noetl/ai-meta/issues/95) (postgres `timestamptz`
 NaiveDateTime bug) both **closed 2026-06-22**.
