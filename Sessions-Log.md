@@ -7,6 +7,93 @@ pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
 
+## 2026-08-05 (part 4) — the manifest that was meant to fix the monitoring gap was itself broken
+
+**Prod untouched.** Nothing was applied to the cluster in this part; all reads.
+
+### The correction that matters
+
+Part 3 recorded `podmonitoring-noetl.yaml` as "correct and simply unapplied,
+verified 2026-08-05". **Only the server half had been verified.** Checking the
+worker half against live pods rather than reading the file:
+
+| half | selector | verdict |
+| :-- | :-- | :-- |
+| server | `app: noetl-server-rust`, port `http` | matches; port exists; `/metrics` serves 75 `noetl_*` series |
+| workers | `app In (…4 names…)`, port `metrics` | **stale** — omits `noetl-worker-system-pool-shard1` |
+
+`noetl-worker-system-pool-shard1` is the #166 Phase 5 second system shard, live
+in prod since that rollout and never added to the list. Two of the four names
+the list *did* carry (`noetl-worker-rust-subscription-pool`, `noetl-worker`)
+do not exist at all.
+
+Applying it as written would have produced a green PodMonitoring scraping **half
+the system pool**, with nothing distinguishing that from full coverage. The
+failure mode is specific: a materializer-lag alert stays quiet exactly when the
+lagging shard is the unscraped one. Partial monitoring coverage emits no error.
+
+Fixed in [ops#252](https://github.com/noetl/ops/pull/252) by selecting on
+`worker-pool: Exists` — verified that label is on all four worker pods and on
+no other pod in the namespace (excludes server, cmdbus writer, both CronJobs),
+so a pool added later needs no edit. Also confirmed: ns `noetl` has exactly
+**one** applied PodMonitoring (`noetl-cmdbus-writer`), so the server and all
+four worker pods are unscraped today.
+
+### Made mechanical
+
+`playbooks/drift-audit.sh` gained check 8 (`scrape`): running pods that no
+applied PodMonitoring selects — the inverse of check 7 ("is what we declared
+running?"). It reports the 5 unscraped pods and correctly does **not** flag
+`noetl-cmdbus-writer-0`, which is its built-in negative control. The rule
+`agents/rules/representation-drift.md` now names the generalisation: **an
+enumerated selector is itself a representation**, a copy of the workload set
+that nothing forces to agree.
+
+### Ops PR sweep — 9 open → 7
+
+| PR | disposition | evidence |
+| :-- | :-- | :-- |
+| [#230](https://github.com/noetl/ops/pull/230) | **closed** | 1Gi/2Gi already in `main` *and* live on both system pools; the #163 rationale comments are in `main` too |
+| [#231](https://github.com/noetl/ops/pull/231) | **closed** | #166 Phase 1 env already in `main` and live; its only residual was `NATS_URL` = inline plaintext credential for a deleted namespace |
+| [#229](https://github.com/noetl/ops/pull/229) | **merged** | the *inverse* of stale — see below |
+| [#225](https://github.com/noetl/ops/pull/225) | kept open | 3 metrics + 2 label literals all verified still emitted post-T5; no NATS residual |
+| [#251](https://github.com/noetl/ops/pull/251) | **merged** | MCP raw-body leak, 7 call sites across 3 agents |
+
+**#229 was the interesting one.** Not stale — the missing *declaration* for
+things already running: the `noetl-state-builder-watchdog` CronJob (9 days,
+`*/3 * * * *`, matching image and service account) and `httpGet /livez` liveness
+on both system pools. `main` declared neither, so a cluster rebuilt from the
+manifests would have lost the watchdog and reverted to the `tcpSocket` probe
+that stayed green through the ~22h login outage of #163. It was blocked by the
+same pre-T5 `NATS_URL` residual as #231; merging `origin/main` in resolved it
+cleanly, with zero config-level NATS references left (the 37 remaining `nats`
+matches are all prose). All four alert exprs were checked against metrics the
+worker still declares, down to the label literals `drain_dead` /
+`connect_error` at `state_builder.rs:1647,2000,2112` — a renamed label is the
+usual way an alert goes quietly inert.
+
+### Negative results worth recording
+
+- **No orphaned metrics** in server or worker. 70 worker metrics, 66 server;
+  all four server candidates flagged by the name heuristic are wired
+  (`event_write.rs:592,596,607`) — the lazily-registered recorders just have
+  names that differ from the metric names. The #206 inert-metric class does not
+  exist there.
+- The atomic-item-context contract (`NOETL_ATOMIC_ITEM_CONTEXT`) is reachable,
+  not inert — env-settable, default off — and its module doc already serves as
+  its spec, so no parallel document was written.
+
+### Trap
+
+zsh applies history modifiers to `$var` *outside* braces, so
+`git show "origin/$br:ci/manifests/…"` silently loses `:c` and fails with a
+mangled path. Third zsh-specific trap this session, after `set -- $var` not
+word-splitting and `k() {…}` colliding with an alias.
+
+Pointer: `ops@927f5ba` (ai-meta@949667f6). Issues touched: #238, #175.
+
+---
+
 ## 2026-08-05 (part 3) — no alerting exists on prod, and the events bus is unscraped
 
 **Prod untouched since the morning roll** — server v3.62.1 / worker v5.95.3, all
