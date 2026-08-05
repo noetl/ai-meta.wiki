@@ -7,6 +7,58 @@ pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
 
+## 2026-08-05 (part 2) — the roadmap loop, and a rule that kept finding new instances of itself
+
+Continuation of the deploy+drain run. **Prod untouched since the morning roll**
+— server v3.62.1 / worker v5.95.3, all lags 0, `cursor_errors` 0, 6/6 Running,
+every session flag unset.
+
+**Closed: #170, #185, #188, #191, #193, #233.** #185 closed on **binary-level
+proof** rather than inference: `crane blob` the largest layer of each published
+image and `strings | grep -ci duckdb` — `worker:5.95.3` returns **0**,
+`worker:5.96.0` returns **51,793**. Paired, so the zero is meaningful.
+
+**#236 filed and fixed (server#303).** `ghcr.io/noetl/server` has always been
+**amd64-only** while the kind cluster is arm64 — so every kind validation of a
+server change needed a local build, the etcd-risk operation, and kind ran
+hand-built images no release produced. Writing the fix surfaced a second defect:
+adding the matrix naively would let `github-release` fire **before**
+`publish-manifest` created the tag it names. Found by diffing the job graph
+against the worker's rather than assuming the matrix was the whole change.
+
+**Shipped:** worker#224 (`NOETL_KEYCHAIN_STRICT`, default off — an unresolved
+keychain alias currently renders **empty** and sends `Authorization: Bearer `),
+ops#251 (raw provider bodies leaking into `error_card.description`),
+`playbooks/drift-audit.sh`.
+
+**The drift rule kept earning its keep.** Written this morning from five
+instances, it reached **seven** by evening — #204 records the Cloud Build AR
+path as LIVE while `publish-ar` has failed on *every* release today, and #201's
+five stage boxes are unticked with 5.0.0 live on PyPI. Then the audit script
+found the eighth: #234 is **33 files, not 8** — including
+`automation/iap/gcp/deploy_gke_stack.yaml` and `gke_autopilot.yaml`, so the
+drift is in the playbooks that would **rebuild a cluster from scratch**, not
+only in manifests describing today.
+
+**Two premise corrections.** #207 claims four files import `noetl.outbox`;
+none do — all eight hits are the SQL table `noetl.outbox`, and 24 of the 30 real
+edges are one auth/credential cluster. #211 asks for two IAM grants; the bucket
+one is **already applied** and only `roles/serviceusage.serviceUsageConsumer` is
+missing — GCP reports that denial *in terms of the bucket*, which is why a
+storage grant was the natural wrong fix.
+
+**"Audit the siblings, not the named file" paid twice** — ehdb#311's accept-loop
+sweep, and #175 where the leak was fixed in `hotelbeds.yaml` but not its two
+siblings *or* `google-places.yaml`. The discriminating move was counting
+raw-detail **call sites**, not the parameter: `firestore` and `ollama` show
+`user_message=0` yet never pass a raw body, so they do not leak.
+
+**Three measurement traps, all caught by disbelieving a clean result**: `\b` in
+git's ERE (0 occurrences everywhere), zsh not word-splitting `set -- $pr` (✅ for
+ten merges that never happened), and `git grep -c <ref>` emitting `ref:file:count`
+so `$2` sums paths (`noetl run = 0` where it was 796).
+
+
 ## 2026-08-05 — 13 PRs merged and deployed, 3,183 stalled executions drained, and DuckDB found missing from the shipped worker
 
 **Prod is on server v3.62.1 / worker v5.95.3** (now v5.96.0 building). Rolled by
