@@ -7,6 +7,94 @@ pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
 
+## 2026-08-05 (part 9) — the first prod-change session: four dead providers repaired, the lean strip enabled, three cutovers refused
+
+**Prod changed today**, under an explicit mandate, with IAM grants and secret
+handling carved out. End state verified from `build_info` rather than manifest
+tags: **server 3.77.4**, **worker 5.107.0** (user + both system pools),
+**gateway 3.12.1**. The `cmdbus-writer` StatefulSet remains on worker
+**5.106.0** — a real, deliberate skew, since it carries the durable log and
+rolls as its own watched step.
+
+### The finding that justified the session
+
+`#234`'s stale `noetl-demo-19700101` reference was assumed vestigial. It was
+**breaking production**. Four MCP providers had been failing *every* call on
+`secret manager access HTTP 403`, and repointing their secret reads to
+`shastaratech-noetl-prod` **repaired all four**:
+
+| provider | before | after |
+| :-- | :-- | :-- |
+| duffel v19 | `credential_unavailable` | **200**, 20 places |
+| hotelbeds v6 | `credential_unavailable` | **200**, 10 hotels |
+| hotelbeds-activities v2 | `credential_unavailable` | **200**, 10 activities |
+| hotelbeds-transfers v2 | `credential_unavailable` | auth OK |
+
+**The fix is per-reference, not per-playbook.** Places/Maps, Firestore and
+Vertex exist only in the old project; prod has only secretmanager +
+serviceusage. `google-places` was repointed and then **rolled back to v12,
+byte-identical to v10 (sha256 verified)** — prod cannot serve Places at all.
+
+Nobody noticed because **a broken provider reported success**: every failure
+completed as `playbook.completed COMPLETED` with the 403 buried in
+`_meta.error` ([#246](https://github.com/noetl/ai-meta/issues/246)).
+`noetl_worker_tool_result_error_total` (worker#243) now counts it — proven live
+in prod going **0 → 1** while the execution still reported COMPLETED.
+
+### The lean strip, and the regression that nearly rode along with it
+
+`NOETL_PERMANENT_LOG_LEAN=true` is **live** (`slimmed_total 8`,
+`slimmed_bytes_total 140377`, `stage_failed_total 0`).
+
+It was very nearly enabled with a silent cost. Re-proving the "kind-proven"
+claim — which was **itself stale**, the flag unset and kind running ~v3.62
+against a prod on v3.77.3 — showed `/api/executions/{id}` returning **1 row
+where 40 were expected**. `hydrate_result_references` served the drive and
+recovery paths but **not** the operator-facing endpoint, while the module's own
+doc claimed every status API resolved references. Since `noetl.event` is
+append-only, that would have permanently degraded the exact view read during an
+incident. Fixed first (server#330 → **v3.77.4**), validated on the released
+image in kind with the control that matters — raw row **707 B,
+`reference_present=true`**, `result_store` holding all 40 — *then* enabled in
+prod, where a Paris query returned **23 IATA codes, identical to the pre-strip
+baseline**.
+
+### Three cutovers refused
+
+- **[#247](https://github.com/noetl/ai-meta/issues/247) — EHDB phase 6-10 tier
+  flips.** All five tiers are `Off` in prod and have never been shadowed, so
+  `primary` would serve an **empty** log as authoritative; and the worker pods
+  have **no PVC** while KEDA scales them **2→20**. Even `shadow` is blocked for
+  the same reason. The requested acceptance evidence is shadow-mode evidence
+  and cannot exist yet.
+- **[#248](https://github.com/noetl/ai-meta/issues/248) — sink-gated eviction.**
+  `mark` fires on `is_sink_step`; `confirm` needs
+  `is_success() && !pending_callback`. A failed sink leaks an eviction block
+  **forever** — the pending set has only `insert`/`remove`, no TTL, no sweep.
+  ops#246 (the bearer) is unmerged; prod has **0** matching env vars.
+- **Boundary compaction (~1.7 GB).** No `UPDATE`/`DELETE` against
+  `noetl.event` exists anywhere in server or worker. Needs an RFC, not a script.
+
+### Monitoring, from zero
+
+4 PodMonitorings, 4 Rules objects, **4 alert policies all ON** (including
+*gateway authentication is DISABLED*), 1 email channel.
+
+### Traps worth carrying forward
+
+- **`set image` with a wrong container name is a clean no-op — and
+  `rollout status` then reports success.** A green rollout that changed
+  nothing. Caught twice, both times only by reading `build_info` back.
+- A long opaque string is **redacted before persistence**, which dropped the
+  first lean-log probe under the 512-byte floor so the strip never fired and
+  the probe read as a null result.
+- `#234`'s inventory is **incomplete**: references also exist by project
+  *number* (`1014428265962` **is** `noetl-demo-19700101`), invisible to a
+  search for the project ID.
+
+**Gates at close:** lag 0 on all three groups, `cursor_errors 0`,
+`materializer_skipped 0`, `claim_failed 0`, `ready 1`.
+
 ## 2026-08-05 (part 8) — the failure paths that logged but never counted
 
 **Prod untouched.** server v3.62.1 / worker v5.95.3 / gateway v3.7.1, unchanged

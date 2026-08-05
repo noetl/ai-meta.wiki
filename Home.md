@@ -1,4 +1,4 @@
-**Last refreshed:** 2026-08-05 (Claude session — 📊 **The observability arc, closed.** `Registry::gather` prunes empty metric families, so a labelled metric is ABSENT until it fires — which made the prod gateway serve **zero bytes**, hid **11 server metrics** behind lazy registration, and left **149 warn/error sites** counting nothing. P1 (data-loss) + P2 (dispatch) closed across all three binaries; **P3 (82) deliberately left as logs**. ⚠ Prod alerting is STILL zero — 38 rules proposed and validated two ways, **none applied, no notification channel** ([#238](https://github.com/noetl/ai-meta/issues/238)). server **v3.77.2**, worker **v5.106.0**, gateway **v3.12.0**. Prod untouched.)
+**Last refreshed:** 2026-08-05 (Claude session — 🚀 **First prod-change session.** The `#234` stale-project reference was assumed vestigial; it was **breaking production** — four MCP providers (duffel, hotelbeds, activities, transfers) had been failing *every* call on a secretmanager 403 and were **repaired** by repointing their secret reads. Nobody noticed because a broken provider reported `COMPLETED` ([#246](https://github.com/noetl/ai-meta/issues/246), now counted). `NOETL_PERMANENT_LOG_LEAN` **enabled on prod** — but only after fixing a silent regression it would have made permanent: `/api/executions/{id}` returned **1 row where 40 were expected** (server#330 → v3.77.4). **Three cutovers refused**: EHDB tier flips ([#247](https://github.com/noetl/ai-meta/issues/247) — tiers never shadowed, workers have no PVC while KEDA scales 2→20), the sink gate ([#248](https://github.com/noetl/ai-meta/issues/248) — a failed sink leaks an eviction block forever), and boundary compaction (no safe path on an append-only log). **Alerting now exists**: 4 policies ON + an email channel, from zero. server **v3.77.4**, worker **v5.107.0**, gateway **v3.12.1**.)
 **Refresh cadence:** every session that lands meaningful cross-repo work (per `agents/rules/wiki-maintenance.md` Rule 0a)
 
 > **Standing direction (2026-06-04).** Per [memory entry][m-rust-only],
@@ -36,6 +36,23 @@ event-WAL + derivable-storage model
 E2E coverage ([#111](https://github.com/noetl/ai-meta/issues/111)), the Rust regression
 baseline migration ([#98](https://github.com/noetl/ai-meta/issues/98)), and the
 Python-era deploy legacy cleanup ([#97](https://github.com/noetl/ai-meta/issues/97)).
+
+### Blocked on a human decision (2026-08-05)
+
+Three cutovers were **refused** this session rather than forced. Each is
+blocked on something an agent should not decide or cannot safely do:
+
+| Issue | What is blocked | On whom |
+| :-- | :-- | :-- |
+| **[#234](https://github.com/noetl/ai-meta/issues/234)** | Repointing google-places, travel/runtime, firestore and the planner off the stale project | **IAM grant** (`roles/serviceusage.serviceUsageConsumer` — the same one as #211) **+ API enablement** (places/maps, firestore, aiplatform) in `shastaratech-noetl-prod`. ⚠ firestore is a **data migration**, not a repoint. |
+| **[#247](https://github.com/noetl/ai-meta/issues/247)** | EHDB phase 6-10 tier serve-flips — and even `shadow` | **Host/storage decision**: worker pods have no PVC while KEDA scales them 2→20. Options are worker PVCs (converts a KEDA-scaled Deployment to a StatefulSet), the writer StatefulSet (durable volumes exist, but `replicas: 1` already hosting both buses), or a dedicated tier workload. |
+| **[#248](https://github.com/noetl/ai-meta/issues/248)** | Sink-gated eviction, and boundary compaction of ~1.7 GB | A **code fix** (a failed sink leaks an eviction block forever) + **ops#246** merged. Compaction needs an **RFC** — no `UPDATE`/`DELETE` on `noetl.event` exists anywhere, by design. |
+
+Also open and deliberately unresolved: **[#246](https://github.com/noetl/ai-meta/issues/246)** — the
+measurement half shipped (worker v5.107.0), but whether a payload-level
+provider error should *terminate* the step is a semantic decision still to be
+made; and **[#169](https://github.com/noetl/ai-meta/issues/169)** — Auth0 JWT
+verification stays in shadow until one real login supplies the `aud` value.
 
 **Opened 2026-08** — standing platform gaps rather than umbrellas, listed here
 because each is something an operator would want to know before trusting a

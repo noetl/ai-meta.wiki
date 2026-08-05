@@ -3,7 +3,7 @@
 Per-repo release history with links to GitHub Releases pages.
 Maintained alongside submodule pointer bumps.
 
-**Last refreshed:** 2026-08-05 (🧪 **Three tests that could not fail** — two carried no `#[test]` and never ran; a third raced because its `unsafe` SAFETY note claimed `cargo test` serialises tests, which it does not. worker **v5.96.0**/**v5.97.0**, server **v3.63.0**. None in prod.)
+**Last refreshed:** 2026-08-05 (🚀 **First prod-change session.** server **v3.77.4** and worker **v5.107.0** are LIVE in prod, alongside the four repaired MCP providers and `NOETL_PERMANENT_LOG_LEAN=true`. ⚠ The `cmdbus-writer` StatefulSet stays on worker **v5.106.0** by design — it carries the durable log and rolls as its own watched step.)
 
 > **How this page stays current.** Every `chore(sync): bump <repo>
 > to <sha>` commit in ai-meta should add a line here if the bumped
@@ -15,6 +15,8 @@ Maintained alongside submodule pointer bumps.
 
 | Date | Repo | Version | Headline |
 |---|---|---|---|
+| 2026-08-05 | noetl/server | **v3.77.4** | Execution-detail API resolves staged result references — the fix that made the permanent-log-lean strip safe to enable (server#330). |
+| 2026-08-05 | noetl/worker | **v5.107.0** | `noetl_worker_tool_result_error_total` — counts a tool that reports success while its payload carries a provider error (worker#243). |
 | 2026-08-05 | noetl/gateway | **v3.9.0 → v3.12.0** | The auth surface becomes observable: `auth_bypass_enabled` (1 = authentication DISABLED, registered in both states), login/session/authz outcome families with their success paths, and four silent-failure counters. Gateway 4 → 15 metrics, on a component whose `/metrics` served zero bytes that morning. ⚠ Unit-verified only — amd64-only images cannot run on the arm64 kind cluster ([#245](https://github.com/noetl/ai-meta/issues/245)). |
 | 2026-08-05 | noetl/worker | **v5.106.0** | `claim_failed_total` — measured at 7,324 failures on a skewed kind worker, which bounded [#244](https://github.com/noetl/ai-meta/issues/244)'s spin to "until the failing set drains" rather than indefinite. |
 | 2026-08-05 | noetl/server | **v3.77.1 → v3.77.2** | All 11 unlabelled metrics registered at startup; they were absent from a released image because each registers only when its accessor first runs. Families 17 → 28. Includes `state_build_event_scans_total`, which proves the never-scan invariant and could not prove zero while absent. |
