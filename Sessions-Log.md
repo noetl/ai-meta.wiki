@@ -7,6 +7,101 @@ pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
 
+## 2026-08-05 (part 5) — three tests that could not fail
+
+**Prod untouched.** Nothing deployed; prod stays on server v3.62.1 / worker
+v5.95.3. Everything below is released-but-undeployed.
+
+Started as a routine "verify these PRs compile before merging, since neither
+server nor worker runs PR-level CI". That verification found the defects.
+
+### The family
+
+| repo | what | consequence |
+| :-- | :-- | :-- |
+| [worker#226](https://github.com/noetl/worker/pull/226) | `command_completed_context_marks_a_parked_step` carried no `#[test]` | never ran |
+| [server#305](https://github.com/noetl/server/pull/305) | `test_issue_89_scalar_renders_unaffected`, same shape, in the wasm drive core | never ran |
+| [worker#227](https://github.com/noetl/worker/pull/227) | `EnvGuard`'s `unsafe set_var` claimed `cargo test` serialises tests | raced |
+
+The first two share a cause: a later test was inserted **between** an earlier
+test's doc comment and its `fn`, so the newcomer absorbed the `#[test]`
+(two attributes — a warning) and the original was orphaned as dead code. Both
+**pass** once enabled; the invariants held, they were simply unguarded.
+
+The worker one is not incidental. Its own doc comment: *"Without it… the sweep
+would terminate healthy parked work."* That sweep ran against production the
+same day, terminating 3,183 executions, with its guard test inert.
+
+The server one is worse in a different way — production code at
+`template.rs:142` **cited it as the guarantee** and said it *"has been RED on
+main"*. Both halves were false: #231's fix had landed, and the test was not
+running at all.
+
+### The third is a soundness bug, not a hygiene one
+
+`EnvGuard` justified an `unsafe std::env::set_var` with *"process is
+single-threaded for these tests via the module-level serialisation cargo test
+enforces."* **cargo test enforces no such thing** — it runs on a thread pool.
+
+```
+cargo test --lib keychain                        FAILED, 1-5 of 15 (varying)
+cargo test --lib keychain -- --test-threads=1    ok, 15/15
+```
+
+Two reasons it stayed invisible, both worth keeping:
+
+- **The full suite was green** (568/568). 568 tests spread across the pool
+  rarely collide, so the race hides at full scale and appears the moment a
+  developer filters to what they are working on.
+- **`cargo build --lib` compiles none of it** — `EnvGuard` is behind
+  `cfg(test)`. Only `--all-targets` or a test build sees it.
+
+Fixed with a process-wide lock held for the guard's whole lifetime, reentrant
+via a thread-local depth count (a test commonly holds three guards; a plain
+`Mutex` deadlocks on the second). `std::sync::ReentrantLock` says this directly
+but is still unstable on rustc 1.97.1.
+
+### Also merged
+
+worker#224 (`NOETL_KEYCHAIN_STRICT`, default off), worker#225 (state-builder
+build-latency histogram), server#304 (`ref_not_found` vs `decode_error`),
+server#303 (multi-arch server images).
+
+server#303 was verified **against the registry**, not the workflow text:
+`ghcr.io/noetl/worker:5.96.0` publishes `amd64 + arm64`, `server:3.62.1`
+publishes `amd64` only — [#236](https://github.com/noetl/ai-meta/issues/236) in
+one line, and proof the `ubuntu-24.04-arm` runner already works for this org.
+
+server#304 ships observability with **zero tests**. It compiles and the flag
+genuinely reaches `record_orchestrate_drive("ref_not_found")` — checked, after a
+day of finding inert things — but it does not meet the "test that fails
+pre-fix" bar and is recorded that way rather than passed silently.
+
+### Released
+
+worker **v5.96.0**, **v5.97.0**; server **v3.63.0** — tags read back, not
+assumed. v3.63.0 predates #303, so it is still amd64-only; multi-arch begins
+with the next server release.
+
+**Verified after merge:** worker main **575/575** (was 568) and the
+previously-flaky keychain filter **20/20**; server orchestrate-core **143/143**,
+`--all-targets` clean.
+
+### Measurement note
+
+Verifying the server case with `cargo test -- --list` across a `git stash`
+cycle reported the same total for both states and appeared to show one test
+swapped for another — a stale binary racing cargo's fingerprinting. Static
+attribute-parsing settled it: main collects 22 in that file, the fix 23, gaining
+exactly the scalar test and losing none. `drift-audit.sh` check 9 now finds this
+class without a build; its first cut had two flaws (flagged production handlers,
+and missed the server case because a *comment* naming the test counted as a
+caller).
+
+Pointers: cli, e2e, ops, worker, server, cli-wiki (ai-meta@c6876fc3).
+
+---
+
 ## 2026-08-05 (part 4) — the manifest that was meant to fix the monitoring gap was itself broken
 
 **Prod untouched.** Nothing was applied to the cluster in this part; all reads.
