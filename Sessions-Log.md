@@ -7,6 +7,60 @@ pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
 
+## 2026-08-05 — 13 PRs merged and deployed, 3,183 stalled executions drained, and DuckDB found missing from the shipped worker
+
+**Prod is on server v3.62.1 / worker v5.95.3** (now v5.96.0 building). Rolled by
+digest after `crane` GHCR→AR, in dependency order, verified between each. The
+writer restart was clean: `recovered_active_records=0` on **both** engines,
+command cursor resumed at exactly 64383, all three event groups
+`clamped=false replay_records=0`. A live execution then COMPLETED and moved the
+cursors — a positive signal, not just zeros, since lag=0 reads identically for
+*drained* and *never published*.
+
+**Mass-drain: 3,286 → 78 stuck, 3,183 terminated** via real `playbook.failed`,
+negative control (a live execution fired mid-sweep) COMPLETED. Everything
+touched was ~159 days stale, from `automation/agents/mcp/firestore` (89%),
+fixtures and tests. Sweep returned to default-off afterwards.
+
+**I aborted the canary once on a false alarm.** `noetl.execution.status` sat at
+`RUNNING|3225` while 3,183 executions were being terminated, and I read that as
+the drain being ineffective. It is a **frozen Python-era column** — nothing in
+the Rust path reads or writes it, its newest row is 2026-06-11, and today's
+executions are not in it at all. The API was right the whole time. Filed as
+[#235](https://github.com/noetl/ai-meta/issues/235).
+
+**DuckDB had already silently vanished from the shipped worker.** The manifest
+says `noetl-tools = "3.19.1"`; the lockfile resolved to 3.26.1, past the version
+that made duckdb optional, and the worker never enabled the passthrough —
+`libduckdb-sys` entries in the worker lockfile: **0**. The PR guarding against
+exactly this had been sitting as a **draft** while it happened
+([worker#183](https://github.com/noetl/worker/pull/183), now merged). Nobody
+edited the pin; a caret range did it.
+
+**New rule — `representation-drift.md`.** Five instances in one run: manifests
+pinning a dead GCP project (#234), two sets of unticked checkboxes for shipped
+work (#194, ehdb#241), the frozen status column (#235), and the caret range
+(#185). Each is a claim about the world *outside* the code, so no test has an
+assertion site. The check is two questions: what forces this to agree with
+reality, and if it disagreed how would anyone find out.
+
+**#228 sized against real data.** The proposed `(execution_id, step_name,
+attempt)` key has **5,655 colliding groups** — 5,140 of them `__orchestrate__`,
+legitimately re-issued. Excluding it, 515 remain, spanning 2026-05-07 to
+yesterday, with **13,195 orphaned PENDING commands but only 10 groups actually
+double-executed**. The derived guard is weak, not absent. Schema change not
+attempted — the 515 need dispositioning first.
+
+**Also:** ehdb#314 turned ehdb `main` red on `cargo fmt` (fixed, ehdb#315);
+`publish-ar` failed on both releases (the known #211); #193 swept 81 run-verb
+occurrences across ops/e2e/docs.
+
+**Two measurement errors caught by controls**: a `\b` in ERE that git silently
+does not support returned "0 occurrences" for every repo, and a merge loop using
+`set -- $pr` (which zsh does not word-split) reported ✅ for ten merges that
+never happened.
+
+
 ## 2026-08-04 (part 2) — thirteen PRs, three systemic drifts, and a class of bug that passes its own tests
 
 **Headline.** Continuation of the same day's run. Nothing merged, nothing
