@@ -7,6 +7,103 @@ pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
 
+## 2026-08-05 (part 7) — absence is the default state of a metric
+
+**Prod untouched.** server v3.62.1 / worker v5.95.3 / gateway v3.7.1, unchanged
+by digest. Kind restored to `localhost/noetl-server-rust:v3620`.
+
+### The mechanism everything else followed from
+
+`Registry::gather` **prunes metric families with no children** (prometheus
+0.14, `registry.rs:126`). Registering a metric does not make it visible — a
+labelled metric is absent from `/metrics` until something increments it. So
+every counter's absence is ambiguous between *"this has never happened"* and
+*"this binary is too old to have the metric"*, and the two want opposite
+responses.
+
+Started from a narrow question — do the ops#252 alert rules key on metrics that
+exist on a healthy prod? — and the answer kept being no, for a different reason
+each time.
+
+### What that hid
+
+| finding | detail |
+| :-- | :-- |
+| `noetl_event_ingest_published_total` has **zero series** on prod with its gate **ON** | Looks exactly like the [#212](https://github.com/noetl/ai-meta/issues/212) transport failure. It is not: every label on the prod server is `pool="system"`, so `is_system_execution` exempts every event. Establishing that took a source dive, three env lookups and a label inspection. |
+| The prod **gateway's `/metrics` returns 0 bytes** | All three of its metrics are labelled by `subscription`; with no delivery there are no series. A 200 with an empty body is indistinguishable from a broken exporter or a wrong port. The gateway wiki had concluded exactly that — it said the gateway "exposes no Prometheus endpoint". It does, on 8090. |
+| The prod server exposes **10 metric families** of 136 defined | The worker, 38. |
+| **No binary carried a version on `/metrics`** | So "does this pod predate that metric?" was answered from the Deployment's image tag — a different representation, which can disagree with what is running. |
+| Two `*UnderGate` alerts are guarded on the publish counter advancing | Correct semantics, but it means the case where publishing *itself* stops is invisible to every rule in the file — the #212 shape, which was found by inspection because no alert could fire. |
+
+### Shipped
+
+**Server** v3.64.0 → **v3.69.0** · **worker** v5.98.0 → **v5.99.1** ·
+**gateway** v3.8.0. Full list on [[Releases]].
+
+- `*_build_info{version}` in all three deployed binaries — the general fix,
+  because pinning label values only works where the label set is closed and
+  `event_emit_failed_total{event_type}` takes a free-form String.
+- `noetl_event_ingest_publish_skipped_total{reason}` separates the
+  `no_transport` fault from `gate_off` and `system_execution`, both healthy.
+- All seven non-convergence-sweep outcomes pinned. That sweep **terminates
+  executions**; "has it failed anything?" returned nothing.
+- **ops#252** gains `EventPublishNoTransport` — the only rule that can fire on
+  #212 — plus its runbook section. Still a proposal; nothing applied.
+
+### #242 fully dispositioned — 4 dead recorders → 1 deliberate hold
+
+- **Deleted**: the NATS consumer-lag pair (worker#234) and the JetStream tailer
+  trio (server#317). Both measured subsystems T5 removed.
+- **Held**: `record_affinity_decision`. This issue guessed *"wire, not delete"*.
+  Wrong: `AffinityConfig::from_env` has no non-test caller, so no
+  `AffinityDecision` is ever constructed — the metric is downstream of an
+  **inert feature**. Deleting it would strip instrumentation while leaving the
+  feature, so enabling affinity routing later would come up silently
+  unmeasured. Resolve with #116 / #172, not here.
+
+Every deletion checked first: **0** prod ScaledObjects, **0** prod
+Rules/ClusterRules, **0** ops references. Three inert consumers found and
+repointed — the GMP rule, its kind-side VMRule twin, and two Grafana panels
+rendering empty on a backlog dashboard.
+
+### Proven end-to-end, not just unit-tested
+
+Pulled the **released** v3.68.0 image into kind (multi-arch now works) and
+compared against **released** v3.67.0 with EHDB deselected:
+
+| signal | v3.67.0 | v3.68.0 |
+| :-- | :-- | :-- |
+| pinned reason series | **0** | **5** |
+| `noetl_server_build_info` | absent | `{version="3.68.0"} 1` |
+
+A freshly-started v3.67.0 with EHDB deselected exposed **two** metric families.
+
+### Traps worth keeping
+
+- **`kubectl set image` was silently rejected** — the container is named
+  `noetl-server`, not `noetl-server-rust`. The rollout that followed reported
+  success because a *different* patch had applied, so the deployment sat on the
+  old image while claiming a clean roll. Caught only by reading the image back.
+- **Intermittent GHCR push denial** — `denied: permission_denied` on
+  `server:3.68.0-arm64`, six minutes after 3.67.0 pushed fine with the same
+  token. amd64 was cancelled by fail-fast → **a tag with no image**.
+  `gh run rerun --failed` fixed it. Verify the image exists, not just the tag.
+- **A pin behind a config branch is not a pin.** server#315 pinned inside
+  `if event_bus_mode.publishes_ehdb()` — absent on exactly the configuration
+  whose `no_transport` reason someone would read. Fixed in #316.
+- **The doc comment was the drifted copy.** Pinning the sweep outcomes from the
+  metric's own comment would have shipped six of seven, leaving
+  `skipped_parent_active` permanently unreadable — the same defect, introduced
+  by its own fix. A guard test now fails if a `Disposition` variant is added
+  unpinned.
+- **Gateway GHCR tags carry a `v` prefix** (`v3.8.0`); server and worker do not
+  (`3.68.0`).
+
+`playbooks/drift-audit.sh` now distinguishes **HOLD** from **DRIFT**, so a
+decided item stops re-reporting on every run — a check that always fires trains
+its reader to skim it, the same failure as one that never fires.
+
+
 ## 2026-08-05 (part 6) — every env var is documented, and two prod flags do nothing
 
 **Prod untouched.** server v3.62.1 / worker v5.95.3 / gateway v3.7.1.
