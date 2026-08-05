@@ -7,6 +7,58 @@ pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
 
+## 2026-08-05 (part 3) — no alerting exists on prod, and the events bus is unscraped
+
+**Prod untouched since the morning roll** — server v3.62.1 / worker v5.95.3, all
+lags 0, `cursor_errors` 0, 6/6 Running, every session flag unset.
+
+**The headline is [#238](https://github.com/noetl/ai-meta/issues/238): prod has
+ZERO alerting.** Not misconfigured — absent:
+
+```
+GMP rules / clusterrules / globalrules / prometheusrules   0   (cluster-wide)
+Cloud Monitoring alertPolicies                             0
+Cloud Monitoring notificationChannels                      0
+```
+
+…while metrics ARE ingested (11 `ehdb_*` series). Every incident in this
+workstream had to be found by a human looking at the right thing.
+
+**The zeros needed work to be trustworthy.** The first check used `gcloud alpha
+monitoring policies list`, which is not installed and returned a plausible
+**"count: 0"**. Re-run against the Monitoring REST API with a positive control —
+the *same* API returns 5 `ehdb_*` metric descriptors — so the API works, the
+project is right, and nothing evaluates the metrics.
+
+**And collection is partial in the worst place.** The writer hosts both buses and
+exposes the events-bus metrics on a NAMED port, `events-lag` (9106). Nothing
+scrapes it, so **`ehdb_events_group_lag` and `ehdb_events_cursor_errors` do not
+exist in Cloud Monitoring** — the exact signals the 3h24m consumer wedge needed.
+Post-T5 the events feed is the sole writer of the durable log, so the most
+load-bearing surface is the least observable. `podmonitoring-noetl.yaml` (server
++ pools) turned out **correct and simply never applied** — `noetl_server_*`
+ingested descriptors: 0.
+
+[ops#252](https://github.com/noetl/ops/pull/252) proposes seven rules, each tied
+to the incident it would have caught, plus the missing scrape and a bootstrap
+runbook. **Nothing applied; with zero channels a firing rule notifies nobody.**
+
+**[#234](https://github.com/noetl/ai-meta/issues/234) widened twice more.** It is
+not manifest drift but a **live prod dependency**: 36 of 307 REGISTERED catalog
+playbooks name the pre-migration project, including the v67 planner and every
+MCP provider. Health check (read-only): the old project is ACTIVE, the secret
+lives, the WIF pool is ACTIVE, last keyed deploy 2026-07-06 SUCCESS — healthy but
+unexercised for a month, and the runtime identity does not line up.
+
+**Ops PR sweep**: only #230/#231 superseded; #229 is the **inverse** — its
+CronJob has run in prod since 2026-07-26 while its manifests are on no branch.
+
+**Five measurement traps caught by disbelief**, and the fifth was mine to own:
+`gh issue list --limit N` is a CAP, so "40 open / down to 34" in earlier reports
+were the limit echoed back. The real total is **55**, stable across limits, and
+was 55 throughout.
+
+
 ## 2026-08-05 (part 2) — the roadmap loop, and a rule that kept finding new instances of itself
 
 Continuation of the deploy+drain run. **Prod untouched since the morning roll**
