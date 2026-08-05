@@ -7,6 +7,91 @@ pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
 
+## 2026-08-05 (part 8) — the failure paths that logged but never counted
+
+**Prod untouched.** server v3.62.1 / worker v5.95.3 / gateway v3.7.1, unchanged
+by digest. Every release below was validated on kind against the **released**
+image, then kind restored.
+
+### The scan, and the decision about where to stop
+
+For every `tracing::warn!` / `error!` in server + worker, check whether any
+metric call appears within ±6 lines: **97 worker, 52 server**. Then classify by
+**consequence**, not by file — a flat list of 149 is unactionable and a sweep
+would be noise.
+
+| tier | count | rule | status |
+| :-- | :-- | :-- | :-- |
+| P1 | 5 | something is **lost** rather than retried | **closed** |
+| P2 | 26 | dispatch path — a command or execution stalls | **closed** |
+| P3 | 82 | startup notices, config echoes, debug aids | **deliberately not instrumented** |
+
+**P3 stays uninstrumented on purpose.** A log is the right medium there;
+counters would dilute the signal the P1/P2 metrics now carry. The value curve
+flattened and the sweep stopped.
+
+### What the closed tiers found
+
+- **The materializer's only data-losing outcome had no metric.** It carried six
+  counters — drained, projected, duplicates, acked, project_errors, cycle — and
+  not one moved on a *skip*. A drained message with no `event_id` is never
+  projected **and is acked anyway**, so under the publish-only gate (on in prod)
+  it is an event permanently absent from `noetl.event`.
+- **The EHDB claim loop was log-only on both feeds** — measured **85 warnings in
+  24 h on one production pod**, none of it visible to monitoring. The asymmetry
+  is the tell: the NATS path, a transport that no longer exists, *was*
+  instrumented; the EHDB path actually carrying production was not.
+- **`no_writers`** — with `NOETL_COMMAND_BUS=ehdb` and no writer routes, the
+  publish is not attempted at all: every command silently undelivered, every
+  execution stalled. Production runs `ehdb`.
+- **Four loop exits that were indistinguishable.** The cold-rebuild replay
+  `break`s identically for complete / deadline / max_messages / **feed_error**,
+  and only the last means the rebuilt state is incomplete. The site's own
+  comment already cited [#227](https://github.com/noetl/ai-meta/issues/227).
+- **A plug-in that is never seeded** — the startup line reports only the count
+  that succeeded, so 3-of-4 and 3-of-3 read identically.
+- **A silent sharding fallback** — a config parse failure quietly runs
+  single-pool; now a gauge set on *both* arms, so healthy reads 0 rather than
+  being absent.
+
+### Shipped
+
+**server** v3.72.0 → **v3.77.0** · **worker** v5.101.0 → **v5.105.0**.
+Full list on [[Releases]].
+
+Also: the `EHDB_CLAIM_RECONNECT` counter gained a `feed` label
+(`commands` | `events`) — normally a breaking change, free here because the
+counter shipped hours earlier and prod runs an older image, so nothing had ever
+scraped the one-label shape.
+
+### Corrections made mid-stretch
+
+- **A claim I had already reported was wrong.** I said a missing `noetl.command`
+  row blinds the orphaned-command guardrail. Both sweeps query `noetl.event`
+  exclusively. The real consequence is different and still real:
+  `container_callback.rs` resolves `catalog_id` from that table, so a missing row
+  can break a container's *resume*.
+- **A near-miss from a stale checkout.** I briefly concluded the worker connects
+  to NATS unconditionally — read from a local `main` that was **143 commits
+  behind** origin (server's was 120). Caught before reporting. The tooling fix:
+  `playbooks/lib/pinned_sets.py` now reads `origin/main` via `git show` like
+  every other check, not the working tree.
+
+### Tooling that came out of it
+
+`playbooks/lib/pinned_sets.py` + `drift-audit.sh pinned-sets` compares every
+pinned label set against the literals its recorder is actually called with —
+**12 sets, all OK**. It exists because
+[#232](https://github.com/noetl/ai-meta/issues/232) records that no `cargo test`
+runs in CI on any Rust repo, so the in-repo guards had no runner.
+
+Its discovery rule was widened three times (`*_OUTCOMES` → `*_STATUSES` →
+`*_REASONS` → `*_FEEDS`) before the obvious conclusion: a naming convention that
+must be extended per metric **is itself a representation**, and it drifted every
+time. It now matches any `pub const NAME: [&str; N]` and the registry is the
+only place relevance is decided.
+
+
 ## 2026-08-05 (part 7) — absence is the default state of a metric
 
 **Prod untouched.** server v3.62.1 / worker v5.95.3 / gateway v3.7.1, unchanged
