@@ -7,6 +7,90 @@ pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
 
+## 2026-08-06 — a poison command, a clean regression sweep, and three measurements that lied
+
+**Fleet now uniform: server 3.77.4 / worker 5.108.1 on every pool *and* the
+writer / gateway 3.12.1.** Five alert policies live. All gates 0.
+
+### The find: one command with no DB row stops a whole pool
+
+Standing up the kind e2e sweep, the user pool was **completely wedged** — 30
+claim failures and **zero successful claims** in five minutes, with a
+freshly-issued command sitting at `command.issued PENDING`. Three commands from
+a previous session had **0 rows in `noetl.command`**: a 404 claim can never
+succeed, is nacked forever, and blocks everything behind it. Throughput went to
+zero, not merely down ([#249](https://github.com/noetl/ai-meta/issues/249)).
+
+Two things make it interesting. **#244's backoff works and does not help** — the
+retries were ~10s apart rather than a full-speed spin, so it bounds the cost and
+not the blockage. And **`ClaimFailureSpin` cannot catch it**: that rule fires
+above 5/s, the wedge runs at ~0.1/s. The backoff behaving correctly is precisely
+what makes the failure quiet, so the alert built for this class is silent on the
+version that actually stops work.
+
+Prod was never exposed. The semantics — drop, dead-letter, or park a poison
+command — stay parked, because they change delivery guarantees.
+
+**Detection shipped instead.** There was no success-side counter at all:
+`concurrent_dispatches` is a gauge that returns to 0,
+`dispatch_duration_seconds_count` is labelled so an idle pod has no series, and
+`pulls_total{outcome="claimed"}` has **no series in production at all** because
+the EHDB claim path never calls `record_pull`. So worker v5.108.0 adds
+`claim_succeeded_total`, and `WorkerPoolThroughputStalled` is now live —
+validated both ways: empty on healthy prod, and a positive control proving the
+`and` actually joins rather than silently returning nothing.
+
+### The sweep: no regressions from ~40 merges
+
+36 fixtures against the **released** server 3.77.5 / worker 5.107.1 — 21 pass,
+14 fail, 1 exec-error, with every failure classified rather than counted. Twelve
+are environmental (external HTTP unreachable from kind, GCS credentials, absent
+files), one is a fixture *designed* to error, and two were platform-shaped.
+
+Both platform-shaped ones were `malformed tool config (pre-dispatch
+deserialization)` from a nested `auth:` map where the schema wants an alias —
+**fixture drift, proven not a regression**: `git log -S` shows that line last
+changed in `99e2c66` (#68), not today.
+
+### What the sweep handed over
+
+Those fixtures reported *only* `malformed tool config (pre-dispatch
+deserialization)`. No field name — the cause had to be found by reading YAML by
+hand. `anyhow::Error::to_string()` renders only the outermost context and
+discards the chain ([#250](https://github.com/noetl/ai-meta/issues/250)). Fixed
+at **all four** emit sites, because the pre-dispatch path emits a `call.error`
+*and* a `command.failed`, and fixing one leaves the other blind.
+
+### ⚠ Three measurements that produced confident wrong answers
+
+1. **GMP does not support `=~` on `__name__`.** It errors, my parser read the
+   error as "no results", and I briefly had *"32 of 32 applied alert rules are
+   inert"*. False — caught only because I had queried two of those metrics
+   successfully minutes earlier. A batched existence check needs a positive
+   control, and an error must never parse as empty.
+2. **`getent hosts` on macOS does not reliably consult DNS**, which made an
+   Amadeus hostname look unresolvable everywhere. `dig` confirmed the conclusion
+   but the first control was unsound.
+3. **Building string anchors from `sed`-prefixed output** — the display prefix
+   is not in the file. Four failed edits before switching to exact `repr`s.
+
+### Decision briefs
+
+Four RFCs written so the parked decisions are one read rather than research:
+[#247](https://github.com/noetl/ai-meta/issues/247) tier host/storage (and a
+correction to my own earlier recommendation),
+[#248](https://github.com/noetl/ai-meta/issues/248) boundary compaction (prefer
+partition-and-archive), [#242](https://github.com/noetl/ai-meta/issues/242)
+wire-or-delete (3 of its 4 already resolved),
+[#246](https://github.com/noetl/ai-meta/issues/246) terminal behaviour (classify;
+credential-403 is permanent, 503 is transient).
+
+**Negative result worth keeping:** all 32 metrics referenced by applied alert
+rules were checked, and the rules are sound. Absences are explained — the
+unscraped events bus, OQ5 rules for a retired feature, and
+`event_emit_failed_total{event_type}`, which is absent *by design* because a
+free-form label cannot be pinned. That is what `build_info{version}` is for.
+
 ## 2026-08-05 (part 9) — the first prod-change session: four dead providers repaired, the lean strip enabled, three cutovers refused
 
 **Prod changed today**, under an explicit mandate, with IAM grants and secret
