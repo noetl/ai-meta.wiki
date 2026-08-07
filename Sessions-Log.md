@@ -7,6 +7,76 @@ pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
 
+## 2026-08-07 — catalog soft delete, a 90-second outage I caused, and a harness that proves itself
+
+**Prod: server 3.79.2, worker 5.108.1 (all pools + writer), gateway 3.12.1.**
+Gates 0 throughout except the incident below.
+
+### The incident, stated plainly
+
+Building catalog soft delete ([#237](https://github.com/noetl/ai-meta/issues/237))
+produced a production regression. The release numbers trace the reasoning error:
+
+| release | | outcome |
+| :-- | :-- | :-- |
+| **3.79.0** | startup DDL used `?` | **crash-loop** — `must be owner of table catalog`. Loud, and **kind caught it before prod** |
+| **3.79.1** | DDL made non-fatal | started cleanly, then **500 on every execute-by-path** — `column "archived_at" does not exist` |
+| **3.79.2** | readers tolerate absence | correct |
+
+Fixing the crash without making the *readers* tolerant **converted a loud
+failure into a quiet one**. Impact ~90 seconds, execute-by-path only, detected
+by the post-deploy validation execution and rolled back immediately.
+
+The root fact: `noetl.catalog` is owned by role **`demo`** while the server
+connects as **`noetl`**, so the server cannot add the column. The tell was in
+the same log — `event_chain` DDL already skips for the identical reason on every
+boot — and I walked past it.
+
+### Two rules that came out of it
+
+1. **A destructive endpoint must be tested on an ENCUMBERED row.** The delete
+   endpoint passed in kind against a freshly registered entry and failed in
+   prod, because `noetl.event` holds an FK onto `noetl.catalog` and every real
+   entry has execution history. The fixture had tested the only case that could
+   succeed.
+2. **When a schema object is OPTIONAL, every reader is part of the change's
+   surface.** Five read paths referenced the column; I had conditionalised one.
+
+### The harness that proves itself
+
+`playbooks/kind-regression-harness.sh` runs the **released** image through 12
+cases and exits with the failure count. Both rules above are first-class cases.
+
+It was validated in **both** directions, which is the point: **3.79.2 → 12
+passed / 0 failed**, and the broken **3.79.1 → 6 passed / 5 failed**,
+independently catching the exact incident.
+
+Building it exposed a false PASS *inside itself*: `len(d.get("entries", d))`
+counted **dict keys** on a 500 body and reported "2 entries" — green while the
+hot path was failing. Same class as the bugs it hunts.
+
+### Also landed
+
+- **Soft delete is shipped but inert** — the column does not exist, so every
+  path behaves as pre-soft-delete. One operator `ALTER` (as role `demo`)
+  enables it; no redeploy, since presence is detected from `information_schema`.
+- **[noetl/ops#254](https://github.com/noetl/ops/pull/254)** — draft dedicated
+  tier StatefulSet + shadow runbook for
+  [#247](https://github.com/noetl/ai-meta/issues/247), **applied to nothing**,
+  every tier flag `off`.
+- **Verified negative:** no dead metric recorders in ehdb/cli/gateway — gateway
+  7/7 live, and ehdb/cli have *no prometheus dependency at all*.
+
+### ⚠ Three false zeros in one hunt
+
+All from tooling, all reporting a clean result: a `git ls-tree` pathspec that
+matched nothing, `strip_tests` truncating at the first `#[cfg(test)]`, and —
+the decisive one — **zsh not word-splitting unquoted variables**, so
+`for f in $files` iterated the whole multi-line string as one filename and
+produced a **0-byte** file and "0 recorders". Each was caught only by a positive
+control: knowing the gateway had `record_authz` made a zero a broken instrument
+rather than a finding.
+
 ## 2026-08-06 — a poison command, a clean regression sweep, and three measurements that lied
 
 **Fleet now uniform: server 3.77.4 / worker 5.108.1 on every pool *and* the
