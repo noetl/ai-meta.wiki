@@ -44,16 +44,53 @@ boot — and I walked past it.
 
 ### The harness that proves itself
 
-`playbooks/kind-regression-harness.sh` runs the **released** image through 12
+`playbooks/kind-regression-harness.sh` runs the **released** image through 17
 cases and exits with the failure count. Both rules above are first-class cases.
 
-It was validated in **both** directions, which is the point: **3.79.2 → 12
-passed / 0 failed**, and the broken **3.79.1 → 6 passed / 5 failed**,
-independently catching the exact incident.
+It was validated in **both** directions, which is the point: green on 3.79.2,
+and against the broken **3.79.1** it reported **5 failures**, independently
+catching the exact incident.
 
 Building it exposed a false PASS *inside itself*: `len(d.get("entries", d))`
 counted **dict keys** on a 500 body and reported "2 entries" — green while the
-hot path was failing. Same class as the bugs it hunts.
+hot path was failing. Same class as the bugs it hunts. Two more self-defects
+surfaced later, both worse than any case in it:
+
+- The container probes swallowed every exception into a bare `PROBE_ERROR`, and
+  one transient read aborted the whole probe instead of being retried.
+- **It waited for the server rollout but not the worker rollout it triggers
+  itself**, so a run that changed the worker image raced its own restart and
+  failed three unrelated cases — *the harness reporting a defect in itself as a
+  defect in the platform*, which is the worst thing a gate can do. Fixed and
+  verified by restarting the worker immediately before a full run: 17/17,
+  against the same condition that had produced 15/2.
+
+### Container gating — the case that had to prove it could fail
+
+C11 covers the [#186](https://github.com/noetl/ai-meta/issues/186) class: a
+container step whose terminal callback never arrives must not advance the DAG.
+
+Kind has no `noetl-k8s-watcher` and the poll fallback
+(`NOETL_CONTAINER_COMPLETION_POLL`) is off by default, so a container step
+creates its k8s Job and never receives a terminal event. That is not a blocker —
+it **is** the #186 condition, so the case drives both sides by toggling the
+fallback in kind only:
+
+| | k8s Job | container terminal | `end` entered |
+| :-- | :-- | :-- | :-- |
+| **C11a** fallback off | **succeeded** | never arrived | **no**, after 88s → gate holds |
+| **C11b** fallback on | succeeded | `call.done` | yes, after the terminal → COMPLETED |
+
+C11a's teeth come from the Job *succeeding* while the DAG still refuses to
+advance. C11b is its control: without it, "`end` did not enter" could equally
+mean the fixture can never reach `end`, and C11a would be vacuous.
+
+Both C11a failure branches were **demonstrated before the case was committed**,
+not assumed — run with the fallback enabled it returns `TERMINATED` (fail), and
+its detector returns `ADVANCED_EARLY` on a #186-shaped event stream.
+
+Opt-in via `HARNESS_CONTAINER=1` (~4 min; restarts the kind worker and restores
+its env afterwards). ai-meta `6e195af9` + `826a8f92`.
 
 ### Also landed
 
