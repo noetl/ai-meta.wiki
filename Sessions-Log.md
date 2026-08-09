@@ -7,6 +7,64 @@ pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
 
+## 2026-08-09 — Adiona cluster retired, #211 closed, and a severance that wasn't
+
+**Prod: server 3.79.2, worker 5.108.1, gateway 3.12.1. All pods 0 restarts, gates 0,0,0.**
+
+### The Adiona cluster is gone
+
+`noetl-cluster` (project `noetl-demo-19700101`, adiona.org) deleted, with its
+**17 orphaned disks** and both external static IPs released. Cloud SQL and the
+project remain — deliberately.
+
+⚠ **The database was never in the cluster.** `ns postgres` held only pgbouncer
+plus a **`cloud-sql-proxy`** sidecar; enumerate by **image**, not pod name. And
+`noetl-shared-pg` exists in **both** projects — never omit `--project`.
+
+DNS was cleared from the Cloudflare zone itself: `mestumre.dev` has **zero
+A/AAAA records**; `gateway.mestumre.dev` is a CNAME to `<uuid>.cfargotunnel.com`.
+⚠ A **proxied** record would have hidden an origin IP from public DNS, so
+resolution alone could never have proven absence.
+
+### #211 CLOSED — and it was never IAM
+
+```
+GET /storage/v1/b/<proj>_cloudbuild   → 200   buckets.get WORKS
+GET /storage/v1/b?prefix=…&project=…  → 403   buckets.LIST
+```
+
+`gcloud builds submit` **lists** buckets to find the staging bucket, and
+`storage.buckets.list` is **project-level**, while every role granted was
+**bucket-scoped**. Fixed with `--gcs-source-staging-dir`
+([server#339](https://github.com/noetl/server/pull/339)); `publish-ar` green on
+two runs with `v3.79.4` in AR. `crane` retained as a documented **fallback**.
+
+⚠ **Six theories died first** and **two unnecessary IAM grants** were spent on
+them. What broke it was **instrumenting** rather than guessing a seventh time.
+The error names the *bucket* and suggests *serviceusage* — that phrasing
+misdirected three separate investigations.
+
+### ⚠ The severance that wasn't
+
+Places (provider v13) and Firestore (provider v11) were repointed to
+shastaratech and each proven with a live payload test. A full catalog scan then
+showed **39 of 1,308 live playbooks still reference the old project**, including
+**planner v67**, which carries its own `gcp_project`, Adiona **secret paths**,
+and **inlined** Places code. The provider tests passed because they invoked the
+providers *directly*, bypassing the caller's override.
+
+**Verify severance from the caller, not the component.** The Adiona project is
+**not retirable**.
+
+### Vertex — config done, code-blocked
+
+`travel/runtime` cannot parse: `classify_via_vertex_mcp` uses `kind: agent`,
+which is **not one of the 25 `ToolKind` variants** and has no worker handler
+anywhere. **Dead since written** (v16 fails identically), hidden because
+`ai_provider` defaults to `openai`.
+[#252](https://github.com/noetl/ai-meta/issues/252) — needs-decision.
+
+
 ## 2026-08-07 — catalog soft delete, a 90-second outage I caused, and a harness that proves itself
 
 **Prod: server 3.79.2, worker 5.108.1 (all pools + writer), gateway 3.12.1.**
