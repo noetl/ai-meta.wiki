@@ -56,6 +56,39 @@ providers *directly*, bypassing the caller's override.
 **Verify severance from the caller, not the component.** The Adiona project is
 **not retirable**.
 
+### Continuous window — audit hardening and a sibling-repo miss
+
+**#211 was only half fixed.** `drift-audit.sh` reported `worker: publish-ar
+failed 3/3 recent releases` — the `--gcs-source-staging-dir` fix had gone to
+noetl/server only. Fixed in [worker#248](https://github.com/noetl/worker/pull/248);
+`publish-ar` green and AR now carries `latest, v5.108.1` + Cloud Build's
+`buildcache`. The tag shape is the proof: Cloud Build writes the **`v`-prefixed**
+tag, `crane` wrote the unprefixed one. ⚠ A fix verified on one repo says nothing
+about its siblings — the check had been saying so in output I was already reading.
+
+**Two gaps in the audit itself** (ai-meta@d575951b), both found by running it:
+
+- **6 pinned label sets were `NO-GUARD`** — declared but never registered, so
+  nothing checked their pinned values against the literals the recorders pass.
+  `CATALOG_DELETE_OUTCOMES`, added the same day, was one. Five registered;
+  `SINK_GATE_OUTCOMES` is an explicit exclusion (four zero-arg recorders each
+  hardcoding a literal, plus one passing a **variable**).
+- **The inert-test scan covered only worker/server/tools/cli** — ehdb was never
+  scanned despite 566 attributed tests. Both clean, but "clean" had been
+  indistinguishable from "not looked at".
+
+**Reachability sweeps.** 145 prod env vars against every Rust reader →
+**one** unread: `NOETL_COMMAND_BUS_INGEST_ADDRS`, a rename leftover shadowed by
+`_WRITER_ADDRS` which carries the identical value
+([#253](https://github.com/noetl/ai-meta/issues/253)). cli: **83 clap variants,
+0 undispatched**. ehdb: 0 orphaned tests.
+
+⚠ **The cli sweep produced two false positives before the right answer** — first
+scanning 3 files instead of 30 (45 "undispatched" incl. `Commands::Execute`),
+then an off-by-one threshold (43). A clap enum declaration never writes
+`Enum::Variant`, so **one** qualified occurrence *is* the dispatch. Both caught
+only by keeping a known-good control in the output.
+
 ### Vertex — config done, code-blocked
 
 `travel/runtime` cannot parse: `classify_via_vertex_mcp` uses `kind: agent`,
