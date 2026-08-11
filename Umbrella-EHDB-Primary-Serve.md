@@ -35,6 +35,7 @@ The middle condition is where the interesting bugs have lived.
 
 | Date | What | Artefacts |
 | :-- | :-- | :-- |
+| 2026-08-11 | **Go-live prep — four artefacts, zero flips.** (a) The flip-time warning claimed no serve path on a pod serving 48 ops as primary; reproduced on the released image, replaced with three outcomes (`primary_not_wired` / `primary_no_tier_service` / `primary_armed`), and the wired-tier list moved into `primary_serve::SERVE_WIRED_TIERS` with a mutation-checked test that re-derives it from the tier sources. (b) **The RFC's cutover order is not runnable** — it names four unflippable tiers first and the only wired one last; corrected, OQ1 resolved by construction. (c) PR 6 ops wiring staged: port unconditional, `BIND` default-off, two-sided render gate — **not applied**, and applying it rolls the single writer. (d) OQ2 answered: **accept `replicas: 1`** (the tier path is the only writer dependency with a fallback; HA blocked on RWO storage) — decision with the user. ⚠ **New flip gate: the tier service records no metrics at all.** | [worker#263](https://github.com/noetl/worker/pull/263), [ops#255](https://github.com/noetl/ops/pull/255), [ops#256](https://github.com/noetl/ops/pull/256), [#260](https://github.com/noetl/ai-meta/issues/260), ai-meta `4e703259` |
 | 2026-08-11 | **Re-promotion becomes evidence-based.** `is_reachable()` read the cached-negative deadline as its verdict, so a lapsed cooldown restored belief with nothing having contacted the service. Belief moved to `VERIFIED_REACHABLE`, set only by a real successful op and cleared by any transport failure; `is_reachable()` now reads no clock. Bounded startup-probe retry with backoff. New `noetl_ehdb_dataplane_ops_total{operation="reachability"}`. Five-arm kind gate PASS + **mutation-checked twice**. | [worker#262](https://github.com/noetl/worker/pull/262) → **v5.115.3**, ai-meta `245bda68` |
 | 2026-08-10 | **Traced audit closes all wiring gaps.** GAP 1 — `probe_at_startup` was spawned only inside `spawn_event_writer_host`, gated on `NOETL_EVENT_BUS_HOST` which workers do not set, so no worker ever contacted the service and `primary` could never promote. GAP 2 — no append on the live path called the client, so a service that died *after* startup never demoted. | [worker#261](https://github.com/noetl/worker/pull/261) → **v5.115.2** |
 | 2026-08-10 | **Reachability is measured by the append, not inferred from config.** The policy was fed `TierClientConfig::from_env().is_some()` — which measures *configured*, not *reachable* — so a black-hole address counted as a durable service. | [worker#260](https://github.com/noetl/worker/pull/260) |
@@ -80,6 +81,25 @@ cached-negative window has provably lapsed with the service still dead.
 
 ## Next concrete steps
 
+0. **Two decisions are parked with the user** (2026-08-11):
+   **availability posture** — accept `replicas: 1`, or pair the flip with
+   writer-HA work
+   ([brief](https://github.com/noetl/ai-meta/blob/main/docs/rfc/ehdb-primary-serve-availability.md),
+   recommends accept) — and **whether to apply any of the three staged
+   changes** ([ops#255](https://github.com/noetl/ops/pull/255),
+   [ops#256](https://github.com/noetl/ops/pull/256), the worker roll).
+   Suggested order: worker roll first and alone, then ops#256, and ops#255 only
+   once [#260](https://github.com/noetl/ai-meta/issues/260) makes the tier
+   service observable.
+0b. ⚠ **Only the event-log tier can be flipped.** `kv`, `object`, `projection`
+   and `vector` have a `serve_primary_cycle` reachable only from
+   `bin/ehdb-selfcheck`, so setting them `primary` is a no-op with a warning.
+   Wiring them is unstarted work. §3.4's suggested order describes intent, not
+   a runnable sequence.
+0c. ⚠ **The tier service records no metrics** ([#260](https://github.com/noetl/ai-meta/issues/260)) —
+   four `tracing` lines, three on failure paths. The *client* half is
+   instrumented; the process that would hold the authoritative store is
+   invisible. Should land before any prod flip.
 1. **Decide whether any tier goes `primary` in a non-prod environment first.**
    Nothing is primary anywhere today; the slices above make it *safe* to try,
    they do not constitute a decision to try.

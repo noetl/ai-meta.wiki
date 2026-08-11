@@ -7,6 +7,68 @@ pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
 
+## 2026-08-11 (later) — EHDB go-live prep: four artefacts, zero flips
+
+Mechanical prep for the first EHDB event-log tier flip, run in parallel with
+the cross-store comparator ([#258](https://github.com/noetl/ai-meta/issues/258),
+separate session). **No tier promoted, no tier-service flag set anywhere, no
+prod manifest applied.** Prod verified read-only on entry and exit: worker
+digest `sha256:5dee5466…` (5.108.1) on all four workloads, `NOETL_EHDB_*` tiers
+`shadow`, `NOETL_EHDB_TIER_SERVICE_*` count **0**.
+
+**1. [#259](https://github.com/noetl/ai-meta/issues/259) — the flip-time signal
+lied at the worst possible moment** → [worker#263](https://github.com/noetl/worker/pull/263).
+`warn_primary_not_wired` told an operator the flip had done nothing on a pod
+that served 48 ops as primary. Reproduced on the **released** 5.115.3 image in
+kind: `runtime_hook/primary_not_wired 1` alongside
+`mirror/primary_unavailable 21` — the second proves `primary_serve::decide` ran
+and demoted for the *real* reason. Now three outcomes
+(`primary_not_wired` / `primary_no_tier_service` / `primary_armed`), and the
+wired-tier list moved out of a doc comment into
+`primary_serve::SERVE_WIRED_TIERS`, re-derived from the tier sources by a test
+matching `primary_serve::decide(` **with the paren** so a comment cannot pass as
+a caller. Mutation-checked twice. ⚠ The after-half of the kind gate did **not**
+run — the podman VM has no container egress (Tailscale breaks gvproxy), so no
+image could be built; stated in the PR rather than glossed.
+
+**The RFC's cutover order is not runnable.** KV → object → projection → vector →
+event-log names four tiers that *cannot be flipped* first, and the only wired
+one last. Corrected in `docs/rfc/ehdb-primary-serve-path.md` §3.4 and on the
+worker wiki; OQ1 is resolved by construction.
+
+**2. RFC PR 6 ops wiring** → [ops#255](https://github.com/noetl/ops/pull/255),
+staged not applied. `tier-service` port unconditional (a `containerPort` opens
+no socket), `BIND`/`DIR` gated on `tier_service_enabled` **default false**.
+Two-sided render gate against kind, both arms server-dry-run clean. ⚠ Inert is
+not free: any template change **rolls the single writer** hosting both buses,
+and there is no restart-free path. ⚠ No PodMonitoring change — `:9110` is
+framed TCP, and `src/ehdb/tier_service.rs` records **no metrics at all**
+→ [#260](https://github.com/noetl/ai-meta/issues/260). **Treat that as a flip
+gate.**
+
+**3. Open question 2 (availability) — brief written, decision with the user.**
+[`docs/rfc/ehdb-primary-serve-availability.md`](https://github.com/noetl/ai-meta/blob/main/docs/rfc/ehdb-primary-serve-availability.md).
+Recommends **accepting `replicas: 1`**: the tier serve path is the *only*
+writer dependency with a working fallback — dispatch, events, SSE, the
+gateway's KV and the WAL fan-out all simply stop, while a tier demotes to the
+incumbent. HA is blocked on storage regardless (all four writer PVCs are
+`ReadWriteOnce` on `premium-rwo`). Surprise finding: **there is no
+PodDisruptionBudget in namespace `noetl` for any workload**, on Autopilot.
+
+**4. Worker 5.108.1 → 5.115.3 staged as its own inert step**
+([`playbooks/257-worker-5115-noop-roll/`](https://github.com/noetl/ai-meta/tree/main/playbooks/257-worker-5115-noop-roll)
++ [ops#256](https://github.com/noetl/ops/pull/256)). No migrations; every new
+flag default-off **except** `b56e225`, which parks poison commands instead of
+NACKing forever — a fix to a path that currently wedges a pool. `v5.115.3` is
+already in AR as `sha256:c50eff55…`, `linux/amd64` verified with `crane config`.
+Landmines named: `b56e225` carries a 22-file `cargo fmt` sweep; the two prod
+worker manifests pinned the **pre-migration project** and a months-old digest
+(fixed in ops#256, rest of [#234](https://github.com/noetl/ai-meta/issues/234)
+still open); `noetl-cmdbus-writer-1` is `replicas: 0` on a much older digest.
+
+**Two decisions parked with the user:** availability posture, and whether to
+apply any of the three staged changes.
+
 ## 2026-08-11 — The cooldown gated belief instead of retry
 
 **Prod untouched.** No tier is primary, no flag flipped, worker v5.115.3 is
