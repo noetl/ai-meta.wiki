@@ -7,6 +7,83 @@ pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
 
+## 2026-08-11 (late) — cross-store parity: the tier is finally compared against the log
+
+[#258](https://github.com/noetl/ai-meta/issues/258) →
+[noetl/server#343](https://github.com/noetl/server/pull/343) +
+[noetl/worker#265](https://github.com/noetl/worker/pull/265) (both **open**,
+both default-off). Sub-issues [server#342](https://github.com/noetl/server/issues/342),
+[worker#264](https://github.com/noetl/worker/issues/264).
+
+The event-log tier's parity signal measured EHDB against **itself**: the worker's
+mirror passes `authoritative_sequence: None`, which reduces `compare_shadow_parity`
+to the engine's own record count and its own ordering. `noetl_ehdb_eventlog_ops_total{outcome="mirrored"}`
+therefore carried **no evidence** that the tier agrees with `noetl.event` — and
+that number was the one gating the first primary flip ([#257](https://github.com/noetl/ai-meta/issues/257) §3.4).
+
+**The comparator lives in the server**, because per `data-access-boundary.md` the
+worker may not read `noetl.*` at all. It reads the authoritative log through the
+pools and the tier through the worker-query relay that already exists, so the
+control-plane guard is untouched — it only compares two reads the server could
+already make.
+
+### The measurement that matters for the flip
+
+One `tests/gate_fast_probe` execution in kind:
+
+| authoritative events | carry `meta.worker_id` | actually in the tier |
+| --: | --: | --: |
+| 13 | 8 | **6** |
+
+**The tier structurally holds fewer than half the log.** The mirror hook sits on
+the worker's emit chokepoint, so the seven server-authored events have no tier
+copy at all. Reported as `unmirrored_by_design` on every verdict rather than
+subtracted quietly: a clean parity verdict says *the mirrored subset agrees*, and
+explicitly not *the tier could serve the log*.
+
+That middle column is also where the naive comparator went wrong.
+`meta->>'worker_id'` looks like the mirror boundary and is not —
+**`command.claimed` is written by the server inside the claim transaction** and
+carries the *claiming* worker's id. Taking it at face value produced two phantom
+`missing_event`s on every healthy execution, and the kind gate is what caught it.
+
+### The other half — `authoritative_sequence`
+
+The obvious reading of #258 ("stop passing `None`") produces a comparator wrong
+on **every** event: that argument is measured against EHDB's 1-based gapless
+`global_sequence`, and `event_id` is a snowflake. What the worker can supply is
+the authoritative *identity* — `EventResponse.event_id`, which `emit_event` was
+discarding. Load-bearing, not cosmetic: five live emit paths send
+`event_id: None`, so their mirrored copies had **no identity at all**.
+
+### Gate — 27 passed, 0 failed, on built images
+
+Flag-off ⇒ 501 + all four metric families pinned at 0. Tier unreadable ⇒
+`ehdb_disabled`, never `match`. Healthy ⇒ `match`, 6/6 matched, 0 divergence,
+`authoritative_id{outcome="agreed"}=12` (a label **absent entirely** on the
+released worker). Five deliberate corruptions of the worker's live tier log each
+reported their own kind; an untouched execution still matched afterwards.
+
+**Arm F — the shipped signal caught a broken comparator.** One membership check
+removed the way a careless refactor would: D1 stopped detecting a deleted record
+(24 passed / 3 failed), **and the in-binary controls flipped to
+`unexpected=2`, `controls_ok=false`, self-test → HTTP 500**. Restored build back
+to 27/0. That is why the controls ship in the binary rather than in a test —
+`noetl_ehdb_crossstore_divergence_total == 0` is only evidence when
+`control_total{result="unexpected"} == 0` *and* `expected > 0`.
+
+Wikis: `deployment-specification` on both [noetl/server](https://github.com/noetl/server/wiki/deployment-specification)
+(5 vars) and [noetl/worker](https://github.com/noetl/worker/wiki/deployment-specification) (1 var).
+
+**No prod change.** Kind restored to `server:3.79.2` / `worker:5.115.3-arm64`
+with zero EHDB env; no tier promoted.
+
+⚠ Not covered, stated rather than implied: the `stamped` branch is unit-gated
+only (its emit paths are subscription/ingress and kind has zero `subscription.*`
+events), and cross-store parity is only meaningful against a store holding the
+whole tier — one worker replica, or `NOETL_EHDB_TIER_QUERY_SOURCE=service`.
+
+
 ## 2026-08-11 (evening) — worker 5.108.1 → 5.115.3 rolled to prod
 
 Executed the staged image-digest-only roll (
