@@ -9,6 +9,7 @@
 
 ### Active Umbrellas
 
+- **[EHDB Primary Serve Path](Umbrella-EHDB-Primary-Serve)** ([#257](https://github.com/noetl/ai-meta/issues/257)) — writer-fronted tier service; **nothing is primary anywhere**
 - **[Domain-Specific SLM Platform](Umbrella-Domain-SLM-Platform)** ([#139](https://github.com/noetl/ai-meta/issues/139)) — RFC (design); travel#63 is the reference impl
 - **[Secrets Wallet](Umbrella-Secrets-Wallet)** ([#61](https://github.com/noetl/ai-meta/issues/61)) — SECURITY (design)
 - **[Rust Server Port](Umbrella-Rust-Server-Port)** ([#49](https://github.com/noetl/ai-meta/issues/49)) — PRIMARY

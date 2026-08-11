@@ -7,6 +7,95 @@ pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
 
+## 2026-08-11 — The cooldown gated belief instead of retry
+
+**Prod untouched.** No tier is primary, no flag flipped, worker v5.115.3 is
+released but **not deployed**.
+
+### The defect
+
+EHDB tier reachability stored its verdict as a *deadline* and read it back as
+one:
+
+```rust
+pub fn is_reachable() -> bool {
+    if EVER_SUCCEEDED.load(..) == 0 { return false; }
+    let until = DOWN_UNTIL_MS.load(..);
+    until == 0 || now_ms() >= until      // <- promotes on TTL lapse ALONE
+}
+```
+
+So **the passage of time alone restored belief**. Five seconds after a tier
+service died, with nothing having contacted it, the tier decided it was
+authoritative again and `primary` served from a store that was not there.
+That is the same failure shape the module's own doc comment warns about for
+cached probes — a probe TTL wearing a different name.
+
+The fix separates two questions that were sharing one variable:
+
+| question | answered by | keyed on |
+| :-- | :-- | :-- |
+| may I *try* the service? | `is_cached_down()` | the clock |
+| may I *serve from* it? | `is_reachable()` | the last observed outcome |
+
+`VERIFIED_REACHABLE` is set only by an operation that actually round-tripped
+and cleared by any transport failure. `is_reachable()` reads **no clock at
+all**. `OpVerdict::Rejected` still does not demote — a service that answers,
+even to refuse a record, has been reached.
+
+Also: a bounded startup-probe retry with backoff (5 attempts, ~3.75 s),
+because the writer is a single-replica StatefulSet and a worker booting into
+a writer restart lost its one probe; and
+`noetl_ehdb_dataplane_ops_total{operation="reachability"}` so the serve
+decision's *input* is observable.
+
+### Validation — and why the old gate could not see it
+
+The kind gate's arm E previously asserted `delta == 0` across the whole
+kill half. That is wrong in the other direction: the accepted one-operation
+lag means a bounded number of events legitimately serve before the first
+failed append demotes. Rewritten to assert **demotion within a bounded 5
+events, a positive control that the demotion was recorded, and then a second
+wave after a provable cooldown lapse that must add exactly zero**.
+
+Mutation-checked twice, each with its own rebuild / kind-load / re-gate:
+
+| build | E1 wave 1 | E1 wave 2 | gate |
+| :-- | :-- | :-- | :-- |
+| restore timer-based promotion | +3 served, +18 demoted | **+2** | **FAIL (3)** |
+| let a failed append still promote | **+21 served, +0 demoted** | **+18** | **FAIL (3)** |
+| **merged fix** | +1 served, +17 demoted | **+0** | **PASS** |
+
+They fail by *different* assertions — m1 stayed inside the bound and was
+caught only by wave 2; m2 blew the bound and was caught by wave 1 plus its
+positive control. The restored build produced a **bit-identical image ID** to
+the original passing build while both mutation images were distinct, so
+neither mutation was a silent no-op.
+
+### The earlier arm-E failure was neither hypothesis
+
+Not a worker restart zeroing statics: the pod is unchanged across every arm E
+(`restartCount 0`, identical `startedAt`) — arm E kills only the writer
+StatefulSet. Not the timer either: that path causes a *spurious promotion*,
+never a failure to promote. `EVER_SUCCEEDED` was simply **never set** — GAP 1
+in `2f5d4cf`, where `probe_at_startup` was spawned only inside
+`spawn_event_writer_host`, gated on `NOETL_EVENT_BUS_HOST`, which workers do
+not set. **The timer defect was unreachable until that commit made promotion
+possible at all** — which is why it survived four rounds of this work.
+
+### Artefacts
+
+- [worker#262](https://github.com/noetl/worker/pull/262) → worker **v5.115.3**
+  (merge `9398cea`, main tip `dfcf9d9`)
+- ai-meta pointer [`245bda68`](https://github.com/noetl/ai-meta/commit/245bda68)
+- [#257](https://github.com/noetl/ai-meta/issues/257) — board moved Todo → In progress
+- Full suite 627 passed / 0 failed; kind restored to zero EHDB env
+
+⚠ A unit guard written as its own `#[test]` **raced** the existing one over the
+module's process-global atomics and failed on its first assertion — `cargo test`
+does not serialise tests within a binary. Folded into the single test, per the
+convention the module already documented.
+
 ## 2026-08-09 — Adiona cluster retired, #211 closed, and a severance that wasn't
 
 **Prod: server 3.79.2, worker 5.108.1, gateway 3.12.1. All pods 0 restarts, gates 0,0,0.**
