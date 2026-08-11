@@ -3,7 +3,7 @@
 Per-repo release history with links to GitHub Releases pages.
 Maintained alongside submodule pointer bumps.
 
-**Last refreshed:** 2026-08-11 (worker **v5.115.3** — EHDB tier re-promotion becomes evidence-based; inert, **not deployed**. Prior: 2026-08-05 🚀 **First prod-change session.** server **v3.77.4** and worker **v5.107.0** are LIVE in prod, alongside the four repaired MCP providers and `NOETL_PERMANENT_LOG_LEAN=true`. ⚠ The `cmdbus-writer` StatefulSet stays on worker **v5.106.0** by design — it carries the durable log and rolls as its own watched step.)
+**Last refreshed:** 2026-08-11 (worker **v5.115.3** is now **LIVE IN PROD** on all four worker workloads — user pool, both system pools, and the `cmdbus-writer` StatefulSet — rolled 21:57–22:00Z as an image-digest-only step. Still inert: no tier `primary`, `NOETL_EHDB_TIER_SERVICE_*` set nowhere. Prior: 2026-08-05 🚀 **First prod-change session.** server **v3.77.4** and worker **v5.107.0** are LIVE in prod, alongside the four repaired MCP providers and `NOETL_PERMANENT_LOG_LEAN=true`. ⚠ The `cmdbus-writer` StatefulSet stays on worker **v5.106.0** by design — it carries the durable log and rolls as its own watched step.)
 
 > **How this page stays current.** Every `chore(sync): bump <repo>
 > to <sha>` commit in ai-meta should add a line here if the bumped
@@ -15,7 +15,7 @@ Maintained alongside submodule pointer bumps.
 
 | Date | Repo | Version | Headline |
 |---|---|---|---|
-| 2026-08-11 | noetl/worker | **v5.115.3** | EHDB tier reachability: `is_reachable()` no longer consults the cooldown deadline, so a lapsed window permits a **retry** but never restores **belief** — re-promotion requires a real successful tier op. Bounded startup-probe retry with backoff; new `noetl_ehdb_dataplane_ops_total{operation="reachability"}`. Five-arm kind gate PASS, mutation-checked twice. **Inert** (tier-service address set nowhere) and **not deployed**. ([worker#262](https://github.com/noetl/worker/pull/262), [#257](https://github.com/noetl/ai-meta/issues/257)) |
+| 2026-08-11 | noetl/worker | **v5.115.3** | EHDB tier reachability: `is_reachable()` no longer consults the cooldown deadline, so a lapsed window permits a **retry** but never restores **belief** — re-promotion requires a real successful tier op. Bounded startup-probe retry with backoff; new `noetl_ehdb_dataplane_ops_total{operation="reachability"}`. Five-arm kind gate PASS, mutation-checked twice. **Inert** (tier-service address set nowhere). **DEPLOYED to prod 2026-08-11 22:00Z** on all four worker workloads, digest `sha256:c50eff55…`. ([worker#262](https://github.com/noetl/worker/pull/262), [#257](https://github.com/noetl/ai-meta/issues/257#issuecomment-5259405593)) |
 | 2026-08-05 | noetl/server | **v3.77.4** | Execution-detail API resolves staged result references — the fix that made the permanent-log-lean strip safe to enable (server#330). |
 | 2026-08-05 | noetl/worker | **v5.107.0** | `noetl_worker_tool_result_error_total` — counts a tool that reports success while its payload carries a provider error (worker#243). |
 | 2026-08-05 | noetl/gateway | **v3.9.0 → v3.12.0** | The auth surface becomes observable: `auth_bypass_enabled` (1 = authentication DISABLED, registered in both states), login/session/authz outcome families with their success paths, and four silent-failure counters. Gateway 4 → 15 metrics, on a component whose `/metrics` served zero bytes that morning. ⚠ Unit-verified only — amd64-only images cannot run on the arm64 kind cluster ([#245](https://github.com/noetl/ai-meta/issues/245)). |

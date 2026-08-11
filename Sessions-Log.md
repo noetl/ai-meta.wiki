@@ -7,6 +7,50 @@ pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
 
+## 2026-08-11 (evening) — worker 5.108.1 → 5.115.3 rolled to prod
+
+Executed the staged image-digest-only roll (
+[`playbooks/257-worker-5115-noop-roll/`](https://github.com/noetl/ai-meta/tree/main/playbooks/257-worker-5115-noop-roll),
+[ops#256](https://github.com/noetl/ops/pull/256) merged as `b13795b9`).
+**All four worker workloads are on 5.115.3** — user pool ×2, both system pools,
+and the `cmdbus-writer` StatefulSet — digest `sha256:c50eff55…`, resolved in
+`shastaratech-noetl-prod` and confirmed `linux/amd64` against three amd64 nodes.
+
+**No tier flipped. `NOETL_EHDB_TIER_SERVICE_*` count 0.
+[ops#255](https://github.com/noetl/ops/pull/255) not applied.**
+
+Verified from each *process* (`noetl_worker_build_info`), not from the
+Deployment's image tag: five pods `1/1`, **0 restarts**, **0 ERROR, 0 panic**,
+`CLAIM_UNRESOLVABLE` 0, and `served_primary` / `runtime_hook` **absent on every
+pod** — with the EHDB shadow-mirror series present as the positive control, so
+that zero is evidence rather than an empty scrape.
+
+Functional smoke, `fixtures/playbooks/hello_world`: **19 events** on 5.108.1
+before, and 19 events in 7 s / 8 s on the full 5.115.3 stack after. The hourly
+`system/scheduled_cleanup` cron fired *inside* the writer restart window
+(22:00:02) and completed at 22:00:05 — better evidence than the synthetic run.
+
+**Two findings worth carrying forward:**
+
+1. **The writer restart re-executed one in-flight step.** The 22:00 cleanup
+   completed normally at 22:00:05, then its `end` step ran again in full at
+   22:00:33 — a 30.3 s gap against `NOETL_COMMAND_BUS_ACK_WAIT_SECS = 30`. An
+   ack was lost to the restart and the command was redelivered. At-least-once
+   working as designed, harmless for an idempotent step — **but any writer roll
+   can do this to a non-idempotent one, and applying ops#255 also rolls the
+   writer.**
+2. **A single slow execution right after a roll is not a regression signal.**
+   The mid-roll smoke took ~4 minutes; the same pods, settled, took 7 s.
+   Re-run before concluding anything.
+
+⚠ Also: a first pass counted "50–78 errors per pod" — a case-insensitive grep
+matching the structured field `error=` inside WARN lines. The case-sensitive
+count is **0**, and the 49–80 WARNs per pod are all inside the 21:59 minute
+(the writer being down), with nothing after 22:02:44.
+
+`noetl-cmdbus-writer-1` (`replicas: 0`, old digest) was deliberately not rolled;
+its disposition is still open.
+
 ## 2026-08-11 (later) — EHDB go-live prep: four artefacts, zero flips
 
 Mechanical prep for the first EHDB event-log tier flip, run in parallel with
