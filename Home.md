@@ -54,6 +54,8 @@ provider error should *terminate* the step is a semantic decision still to be
 made; and **[#169](https://github.com/noetl/ai-meta/issues/169)** — Auth0 JWT
 verification stays in shadow until one real login supplies the `aud` value.
 
+**Opened 2026-08-13** — [#264](https://github.com/noetl/ai-meta/issues/264): the EHDB parity **endpoint** writes `crossstore_divergence_total`, the counter its own paging alert reads, so investigating a divergence alert by querying executions inflates it with nothing in the response saying so.
+
 **Opened 2026-08** — standing platform gaps rather than umbrellas, listed here
 because each is something an operator would want to know before trusting a
 dashboard or a manifest:
