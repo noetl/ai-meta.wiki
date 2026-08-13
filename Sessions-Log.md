@@ -7,6 +7,87 @@ pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
 
+## 2026-08-13 (later) — the serving tier was missing every system-pool claim
+
+[#263](https://github.com/noetl/ai-meta/issues/263) · [server#349](https://github.com/noetl/server/pull/349) → **v3.81.1**, deployed · ai-meta `bd26b0aa`
+
+The event-log tier had been `primary` and **serving** since earlier the same day.
+It held **11 of 13** events for every hourly `system/scheduled_cleanup`, and
+reported `unmirrored_by_design = 0` while doing so — asserting a completeness it
+did not have. Both absent events were `command.claimed`. Found by the divergence
+alert wired up for [#238](https://github.com/noetl/ai-meta/issues/238), which
+fired on real data the moment it existed.
+
+### It was a branch, not an event type
+
+`test/simple_loop` on the user pool carries **5** `command.claimed` and mirrors
+29/29. So the mirror handles the type correctly; what differs is which branch
+writes the row.
+
+`claim_command` forks on `should_publish`. True builds an `EventRow` and calls
+`emit_event` after the commit, reaching `event_write::emit_events` — the
+chokepoint [server#348](https://github.com/noetl/server/pull/348) had put the
+mirror on, on the stated premise that it is *"the one chokepoint every
+authoritative event passes through"*. False writes `noetl.event` directly,
+**inside the claim transaction**, and never goes near it.
+
+`should_publish` is false for every system-pool execution *by construction* —
+`is_system_execution` is one of its three false conditions, because `system/*`
+playbooks drain the event stream and so cannot also be fed by it. That made the
+bypass exactly coextensive with the system pool, which is why it presented as an
+event-type problem. `handle_batch_events` has the same shape and the same gap;
+`scheduled_cleanup` does not batch, so it contributed nothing to the reported
+numbers, but it is fixed too.
+
+**The premise was a doc comment with nothing enforcing it.** The new guard
+*counts* `INSERT INTO noetl.event` sites against `mirror_rows` call sites rather
+than naming the two it knows about — a fourth writer added later is the failure
+it exists to catch.
+
+### Kind gate — on prod's exact configuration
+
+The first pass had a gap worth recording: `NOETL_EHDB_TIER_SERVICE_ADDR` was
+omitted as "not needed to reproduce". It reproduced, but the worker answered
+`tier_query_source: local` with `primary_unavailable=120` and the server's
+appends came back **502 `PrimaryUnavailable`** — the gate was green on a degraded
+serve configuration prod does not have. Exactly the #257 failure mode: *without
+those vars the soak reads green while silently downgrading to local.* Rebuilt to
+match prod (writer StatefulSet 5.118.1 + `TIER_SERVICE_BIND`, both worker pools
+5.118.1 + `TIER_QUERY_SOURCE=service`, server on the released 3.81.0) and re-ran
+every arm.
+
+| arm | `system/scheduled_cleanup` | `test/simple_loop` |
+| :-- | :-- | :-- |
+| **before** — 3.81.0, the build prod was running | **11/13**, missing = the 2 `command.claimed` | 29/29 match |
+| **after** | **13/13** `matched=13` `holds=true` | **29/29 match** |
+| **mutation** — claim-site call reverted, image rebuilt | back to **11/13** | — |
+
+`controls_ok=true` on every run (8 in-binary controls, each `unexpected=0`), so a
+full match is a measurement rather than a comparator that saw nothing.
+
+### Prod — fix-forward, tier `primary` throughout
+
+Rolled by digest `sha256:02b6ff2b…` from `shastaratech-noetl-prod` AR. No serve
+config was touched; a rolling update does not change it. A fresh
+`system/scheduled_cleanup` now compares **`auth=13 ehdb=13 matched=13
+outcome=match`** with both `command.claimed` present, and `test/simple_loop`
+stays **29/29**. `served_primary` **470 → 523** across the two user-pool
+replicas, append errors **0**, pod 1/1 with 0 restarts.
+
+⚠ **The fix cannot backfill.** Executions that ran before it keep their short
+tier copy, so the parity sampler (every 300s, 1h lookback) keeps reporting them
+until they age out — the two executions the issue cites still read 11/13. The
+alert clears on that lag, not instantly.
+
+⚠ Switching `TIER_QUERY_SOURCE` from pod-local to the writer's tier service
+**changes which store is read**; pre-cutover executions then read `ehdb=0`. That
+is a store cutover, not data loss.
+
+Drive-by: `both_real_reply_shapes_parse` carried **no `#[test]`** — a doc comment
+had landed between the attribute and its function, so the attribute bound to the
+next item and the test silently never ran.
+
+
 ## 2026-08-13 — the event-log tier goes `primary`: the first EHDB tier ever promoted
 
 [#257](https://github.com/noetl/ai-meta/issues/257) · worker **v5.118.1** (`39cf235`) · server **v3.81.0** (`7b81f59`)
