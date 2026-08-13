@@ -91,6 +91,25 @@ than let them age out is a backfill decision, not taken here.
 **changes which store is read**; pre-cutover executions then read `ehdb=0`. That
 is a store cutover, not data loss.
 
+### The alert cleared, and the closing evidence was the cron itself
+
+`system/scheduled_cleanup` fired **on its own schedule** at ~21:0xZ on v3.81.1
+(`346397993345228800`): 13 events, both `command.claimed` present, and the
+comparator never flagged it — 0 DIVERGENCE lines naming it against a positive
+control of 29 such lines over the pod's lifetime. `divergent` held flat at 29
+from 21:00 while `match` climbed 25 → 30, which is what makes the flat line
+readable: a stalled sampler produces the same flat `divergent`.
+
+⚠⚠ **The parity ENDPOINT writes the counter its own paging alert reads.**
+Mid-validation `crossstore_divergence_total` jumped 3 → 21 in five minutes with
+no platform change — it was a diagnostic sweep of 20 executions, because
+`compare_execution` records unconditionally (`ehdb_parity.rs:1185,1188`) on the
+endpoint path as well as the sampler path. So the natural response to a
+divergence alert — *check those executions* — inflates it, invisibly. Filed as
+[#264](https://github.com/noetl/ai-meta/issues/264). Durable: **before trusting a
+counter you are also probing, check whether your probe writes it.** The
+per-execution verdicts stayed valid; the counter's shape over that window did not.
+
 Drive-by: `both_real_reply_shapes_parse` carried **no `#[test]`** — a doc comment
 had landed between the attribute and its function, so the attribute bound to the
 next item and the test silently never ran.
