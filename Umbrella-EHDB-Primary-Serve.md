@@ -1,12 +1,25 @@
 # Umbrella: EHDB primary serve path — a writer-fronted tier service
 
 **Issue:** [noetl/ai-meta#257](https://github.com/noetl/ai-meta/issues/257) ·
-**Status:** In progress · **Primary repo:** [`noetl/worker`](https://github.com/noetl/worker)
+**Status:** 🟢 **LIVE — the event-log tier is `primary` and serving in prod (2026-08-13)** ·
+**Primary repo:** [`noetl/worker`](https://github.com/noetl/worker)
 
-> ⚠ **Nothing is primary anywhere.** Every slice below is inert by default:
-> the tier-service address (`NOETL_EHDB_TIER_SERVICE_ADDR` / `_BIND`) is set
-> in no environment, so `is_reachable()` is false and `primary` demotes to the
-> incumbent. Prod runs all four tiers in `shadow`.
+> 🟢 **The event-log tier is `primary` and SERVING in prod** as of 2026-08-13
+> on worker **v5.118.1** / server **v3.81.0** — the first EHDB tier ever
+> promoted. `served_primary`=232 with every demote outcome 0;
+> `serve_state: served_primary` in the endpoint reply. The writer-fronted tier
+> service is bound at `:9110` on the eventbus RWO PVC, and reads resolve
+> `tier_query_source=service` from every replica.
+>
+> ⚠ **The other three tiers remain `shadow` and remain unflippable** — `kv`,
+> `object`, `projection` and `vector` have no runtime serve path
+> (`SERVE_WIRED_TIERS = ["eventlog"]`), so setting them `primary` is a no-op
+> with a warning. Nothing below changes that.
+>
+> ⚠ **`served_primary` is per-pod.** The server's mirror relay targets the
+> `noetl-worker-rust-metrics` Service, so appends land on whichever
+> `app=noetl-worker-rust` pod it reaches and the system pools receive none.
+> Sum across replicas when alerting; one pod reading 0 is not a demotion.
 
 ## What this umbrella is for
 
@@ -35,6 +48,7 @@ The middle condition is where the interesting bugs have lived.
 
 | Date | What | Artefacts |
 | :-- | :-- | :-- |
+| **2026-08-13** | 🟢🟢 **GO-LIVE — the event-log tier is `primary` and serving.** Pre-flip gate on a fresh store, 20 executions: **0 divergence**, **20/20 full-set match** (`auth=29 ehdb=29 matched=29`, `unmirrored_by_design=0`), tier-service **append errors 0** (was 302), store parses **580/580**, all five replicas returning the same 29 records, comparator self-test 8/8. Flip confirmed three ways: `served_primary`=**232** with every demote outcome 0, `serve_state: served_primary`, and the *IS SERVING* log line. Post-flip 8/8 COMPLETED, `append{ok}=812` / errors 0, log parses 812/812. Got here through three corrections: **six of nine merged PRs had targeted a parent feature branch not `main`** (v5.117.1 / v3.80.0 shipped green without the P0); the first soak **found a real defect** and stopped the flip ([#261](https://github.com/noetl/ai-meta/issues/261) torn concurrent appends); and the serve config needed **three env vars the plan omitted**, without which the soak reads green while downgrading to local. | [worker#274](https://github.com/noetl/worker/pull/274) + [server#348](https://github.com/noetl/server/pull/348) (consolidation), [worker#276](https://github.com/noetl/worker/pull/276) → **v5.118.1**, [server#348](https://github.com/noetl/server/pull/348) → **v3.81.0**, [#261](https://github.com/noetl/ai-meta/issues/261) closed, [#262](https://github.com/noetl/ai-meta/issues/262) new |
 | 2026-08-11 | **Go-live prep — four artefacts, zero flips.** (a) The flip-time warning claimed no serve path on a pod serving 48 ops as primary; reproduced on the released image, replaced with three outcomes (`primary_not_wired` / `primary_no_tier_service` / `primary_armed`), and the wired-tier list moved into `primary_serve::SERVE_WIRED_TIERS` with a mutation-checked test that re-derives it from the tier sources. (b) **The RFC's cutover order is not runnable** — it names four unflippable tiers first and the only wired one last; corrected, OQ1 resolved by construction. (c) PR 6 ops wiring staged: port unconditional, `BIND` default-off, two-sided render gate — **not applied**, and applying it rolls the single writer. (d) OQ2 answered: **accept `replicas: 1`** (the tier path is the only writer dependency with a fallback; HA blocked on RWO storage) — decision with the user. ⚠ **New flip gate: the tier service records no metrics at all.** | [worker#263](https://github.com/noetl/worker/pull/263), [ops#255](https://github.com/noetl/ops/pull/255), [ops#256](https://github.com/noetl/ops/pull/256), [#260](https://github.com/noetl/ai-meta/issues/260), ai-meta `4e703259` |
 | 2026-08-11 | **Re-promotion becomes evidence-based.** `is_reachable()` read the cached-negative deadline as its verdict, so a lapsed cooldown restored belief with nothing having contacted the service. Belief moved to `VERIFIED_REACHABLE`, set only by a real successful op and cleared by any transport failure; `is_reachable()` now reads no clock. Bounded startup-probe retry with backoff. New `noetl_ehdb_dataplane_ops_total{operation="reachability"}`. Five-arm kind gate PASS + **mutation-checked twice**. | [worker#262](https://github.com/noetl/worker/pull/262) → **v5.115.3**, ai-meta `245bda68` |
 | 2026-08-10 | **Traced audit closes all wiring gaps.** GAP 1 — `probe_at_startup` was spawned only inside `spawn_event_writer_host`, gated on `NOETL_EVENT_BUS_HOST` which workers do not set, so no worker ever contacted the service and `primary` could never promote. GAP 2 — no append on the live path called the client, so a service that died *after* startup never demoted. | [worker#261](https://github.com/noetl/worker/pull/261) → **v5.115.2** |
@@ -81,16 +95,23 @@ cached-negative window has provably lapsed with the service still dead.
 
 ## Next concrete steps
 
-0. **Two decisions are parked with the user** (2026-08-11):
-   **availability posture** — accept `replicas: 1`, or pair the flip with
-   writer-HA work
-   ([brief](https://github.com/noetl/ai-meta/blob/main/docs/rfc/ehdb-primary-serve-availability.md),
-   recommends accept) — and **whether to apply any of the three staged
-   changes** ([ops#255](https://github.com/noetl/ops/pull/255),
-   [ops#256](https://github.com/noetl/ops/pull/256), the worker roll).
-   Suggested order: worker roll first and alone, then ops#256, and ops#255 only
-   once [#260](https://github.com/noetl/ai-meta/issues/260) makes the tier
-   service observable.
+0. ✅ **DONE — the flip shipped 2026-08-13.** Both parked decisions resolved by
+   the go-live: `replicas: 1` accepted, and the staged changes applied (the
+   writer tier-service face was wired directly rather than via
+   [ops#255](https://github.com/noetl/ops/pull/255), which remains open and now
+   describes the live shape — **it should be merged or closed as superseded**).
+   [#260](https://github.com/noetl/ai-meta/issues/260) was satisfied first: the
+   tier service now records 115 series.
+
+0a. **Open follow-ups from the go-live:**
+   - [#262](https://github.com/noetl/ai-meta/issues/262) — should one torn
+     record fail an entire scan, or be skipped and reported? Larger stakes now
+     that the tier serves.
+   - [ops#255](https://github.com/noetl/ops/pull/255) still open while the
+     cluster already carries the change — an IaC/reality divergence to close.
+   - A **serve/demote alert** so a silent fallback to the incumbent is caught
+     immediately (demote outcomes going nonzero while `eventlog` is `primary`).
+
 0b. ⚠ **Only the event-log tier can be flipped.** `kv`, `object`, `projection`
    and `vector` have a `serve_primary_cycle` reachable only from
    `bin/ehdb-selfcheck`, so setting them `primary` is a no-op with a warning.

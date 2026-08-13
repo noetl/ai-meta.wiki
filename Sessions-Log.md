@@ -7,6 +7,72 @@ pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
 
+## 2026-08-13 — the event-log tier goes `primary`: the first EHDB tier ever promoted
+
+[#257](https://github.com/noetl/ai-meta/issues/257) · worker **v5.118.1** (`39cf235`) · server **v3.81.0** (`7b81f59`)
+
+**The tier is serving.** `NOETL_EHDB_EVENTLOG=primary` on all three worker
+pools, reads resolving through the writer-fronted tier service on `:9110`,
+backed by the writer's eventbus RWO PVC.
+
+Proven three independent ways rather than inferred from config:
+`served_primary` = **232** (8 executions x 29 events) with *every* demote
+outcome at 0; `serve_state: served_primary` in the tier endpoint reply; and the
+flip-time log line `NOETL_EHDB_EVENTLOG=primary IS SERVING: the event-log tier
+answered authoritatively through the writer-fronted tier service
+(mirror_source=server, tier_query_source=service)`.
+
+### The pre-flip gate — 20 executions, fresh store
+
+| gate | result |
+|---|---|
+| divergence | **0** — 20/20 `outcome=match`, `holds=true` |
+| full-set match | **20/20** — `auth=29 ehdb=29 matched=29`, `unmirrored_by_design=0` |
+| tier-service append errors | **0** (`append{ok}=580`) — was **302** |
+| store integrity | **580/580 lines parse**, no oversized records |
+| multi-replica | all 5 replicas returned `record_count=29`, `src=service` |
+| comparator self-test | **8/8 controls pass** on every comparison |
+
+The store was rotated fresh first, so the gate measured the fix rather than the
+previous session's corruption. Post-flip: 8/8 COMPLETED, comparator 8/8 match,
+writer `append{ok}=812` / errors 0, log parses **812/812** (= 28 x 29).
+
+### Three findings worth carrying forward
+
+1. **Six of nine merged PRs had targeted a parent feature branch, not `main`.**
+   worker #271/#272/#273 and server #346/#347 merged into each other, so
+   releases v5.117.1 and v3.80.0 were cut green *without the P0 fix in them*.
+   A merged PR is not evidence its code is on `main`; nothing in CI checks
+   this. Consolidated via [worker#274](https://github.com/noetl/worker/pull/274)
+   + [server#348](https://github.com/noetl/server/pull/348).
+2. **The first soak found a real defect and stopped the flip** —
+   [#261](https://github.com/noetl/ai-meta/issues/261): concurrent appends tore
+   the tier log (302 of 348 appends failed; one transaction spliced *inside*
+   another's `payload` byte array, `invalid type: map, expected u8`). Moving the
+   mirror to the server collapsed N single-writer pod-local stores into one
+   store taking concurrent appends, and that path had never been exercised.
+   Fixed in [worker#276](https://github.com/noetl/worker/pull/276); the
+   preserved prod log is now the regression fixture.
+3. **The serve-ready config needed three env vars the plan did not name** —
+   `TIER_SERVICE_ADDR` (without it `TIER_QUERY_SOURCE=service` silently
+   downgrades to local **with only a WARN**), `WORKER_QUERY_URL` (the server
+   mirror POSTs through this relay; the server had *no* EHDB env at all), and
+   `CROSSSTORE_PARITY_ENABLED` (the comparator answers 501 without it). Any of
+   the three missing would have produced a green-looking soak measuring nothing.
+
+⚠ **`served_primary` is per-pod.** The mirror relay targets the
+`noetl-worker-rust-metrics` Service, so appends land on whichever
+`app=noetl-worker-rust` pod it reaches — all 232 on one replica — and the system
+pools receive none. Sum across replicas when alerting.
+
+Also closed: worker #267/#268/#269 (rounds that shipped in the consolidation and
+were stale-open), and #261. New: [#262](https://github.com/noetl/ai-meta/issues/262)
+— torn-record read posture (fail-loud vs skip-and-report), deliberately not
+bundled into the corruption fix.
+
+Rollbacks kept armed: `primary` -> `shadow` (instant, no image change), and
+worker -> v5.118.0.
+
 ## 2026-08-11 (late) — cross-store parity: the tier is finally compared against the log
 
 [#258](https://github.com/noetl/ai-meta/issues/258) →
