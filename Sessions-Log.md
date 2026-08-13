@@ -79,6 +79,14 @@ tier copy, so the parity sampler (every 300s, 1h lookback) keeps reporting them
 until they age out — the two executions the issue cites still read 11/13. The
 alert clears on that lag, not instantly.
 
+**The boundary, verified rather than assumed.** Re-comparing every recent prod
+execution on v3.81.1 and classifying by era: all **17** pre-fix
+`system/scheduled_cleanup` runs sit at *precisely* `auth=13 ehdb=11` — a code
+path always taken, never a race — and every post-fix run matches. The residual
+divergence is entirely historical and the boundary falls exactly at the roll.
+Those 17 tier copies stay short permanently; whether to reconcile them rather
+than let them age out is a backfill decision, not taken here.
+
 ⚠ Switching `TIER_QUERY_SOURCE` from pod-local to the writer's tier service
 **changes which store is read**; pre-cutover executions then read `ehdb=0`. That
 is a store cutover, not data loss.
