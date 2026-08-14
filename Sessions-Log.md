@@ -7,6 +7,99 @@ pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
 
+## 2026-08-13 (later still) — a dead default that erased which thing was wrong
+
+[#243](https://github.com/noetl/ai-meta/issues/243) (reopened) · [worker#278](https://github.com/noetl/worker/pull/278) → **v5.118.2** · [ops#259](https://github.com/noetl/ops/pull/259) + [ops#260](https://github.com/noetl/ops/pull/260) · new: [#266](https://github.com/noetl/ai-meta/issues/266), [#267](https://github.com/noetl/ai-meta/issues/267) · ai-meta `a6807c9f`
+
+De-risking four landmines an architecture review raised. Two were confirmed, one
+was the **opposite** of what was reported, and one was confirmed but is not
+simply deletable.
+
+### The worker's command bus defaulted to a transport that does not exist
+
+`CommandBusMode` still carried `#[default] Nats` with `_ => Self::Nats`. NATS was
+deleted at T5, so "unset the flag to roll back" had become an outage.
+
+Nothing was silently broken — the worker already refused to start, because
+`!consumes_ehdb()` bails unconditionally. What the default destroyed was *which
+cause*. On the released **v5.118.1** image in kind, three distinct
+misconfigurations printed one line:
+
+| `NOETL_COMMAND_BUS` | v5.118.1 |
+| :-- | :-- |
+| *unset* | `Error: NOETL_COMMAND_BUS=Nats selects a transport that no longer exists` |
+| `ehbd` (typo) | *identical* |
+| `nats` (stale manifest) | *identical* |
+
+An operator reads `=Nats` and greps the manifests. **Nothing sets it.** Each
+failure now names itself. Took option 3 from the issue body (required, no
+default), matching the server's already-fixed `CommandBusMode` and this crate's
+own `EventSourceMode::parse_strict`.
+
+⚠ **The predecessor test asserted the bug.** It was named
+`mode_parsing_defaults_to_nats` and checked that `""`, `"garbage"` and
+`default()` all yield `Nats`. A green test spelling out the behaviour is part of
+why it survived T5.
+
+⚠ **#243 had been CLOSED with only the server half done**, labelled
+`repo:server`. Reopened.
+
+### The check that was supposed to make it safe found something worse
+
+#243's body said option 3 "wants a check of every manifest first". **No ops
+manifest set `NOETL_COMMAND_BUS` at all** — prod, kind or Helm. Every live
+workload carried it out-of-band.
+
+Widening it: the three prod manifests omit **84** env vars the live Deployments
+carry ([#267](https://github.com/noetl/ai-meta/issues/267)). A DR re-apply drops
+the command bus, events bus, the whole EHDB tier block, Auth0 and the object
+store. Some of that now fails loud; **`NOETL_OBJECT_STORE_*` does not** — unset
+falls back to Postgres with no error, so result blobs would quietly stop going to
+GCS.
+
+### The object-store report was wrong in the other direction
+
+The review said the bucket referenced the retired project. It does not: live is
+`shastaratech-noetl-prod-results`, verified to exist in `shastaratech-noetl-prod`,
+and `noetl-demo-19700101` appears in no prod workload. The defect is not a wrong
+value but **no declared value at all**.
+
+### The projector was retired, not stale
+
+`configmap-projector.yaml` named `NOETL_PROJECTOR_NATS_STREAM` / `noetl.events.>`
+for a dead transport — but the whole component is gone: it ran
+`python -m noetl.projector`, no such workload exists in prod or kind, and the
+Rust materializer replaced it. Deleted rather than corrected; fixing its stream
+name would have made a dead component *more* convincing. Removed 9 env keys with
+no reader, and `NATS_FILTER_SUBJECT` → `NOETL_FEED_FILTER_SUBJECT`, whose fallback
+had been removed from the worker on the stated grounds that "every manifest
+carries the EHDB-native name" — none did.
+
+⚠ Reachability had to be checked two ways: the server reads config through
+`envy::prefixed("NOETL_")` over `AppConfig`, so an `env::var` grep alone would
+have returned a confident wrong zero. **`NATS_SUBJECT` was deliberately kept** —
+it has a live reader. And a first pass at the dev manifests generated `shared`
+for `ehdb-flightsql`, which declares `noetl.commands.flightsql.>` — caught by
+diffing every value against its pre-change form.
+
+### Affinity steering is inert, but not simply deletable
+
+`NOETL_STATE_AFFINITY_ROUTE=true` on both prod system pools: one reader, zero
+callers, and `sharding.rs` has **zero** external uses. But
+`ehdb/eventlog_backend.rs` cites the dead `AffinityConfig::from_env` as the
+**specification** for its live shard ownership — a reachable behaviour anchored
+to unreachable code. Filed as [#266](https://github.com/noetl/ai-meta/issues/266)
+(not #242, which is closed and was about metric recorders).
+
+### Gate
+
+Mutation-checked (reintroducing the fall-through fails both new tests on the
+exact assertion). Kind: released v5.118.1 as the before arm, three self-naming
+errors after, healthy path Running/ready/0 restarts, and an end-to-end
+`hello_world` through the gate worker — 3× `command.claimed`/`command.completed`,
+`playbook.completed`. Pool restored. `helm lint` + `helm template` +
+`kubectl apply --dry-run=server` for the IaC.
+
 ## 2026-08-13 (later) — the serving tier was missing every system-pool claim
 
 [#263](https://github.com/noetl/ai-meta/issues/263) · [server#349](https://github.com/noetl/server/pull/349) → **v3.81.1**, deployed · ai-meta `bd26b0aa`
