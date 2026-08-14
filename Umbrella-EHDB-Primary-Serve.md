@@ -11,10 +11,20 @@
 > service is bound at `:9110` on the eventbus RWO PVC, and reads resolve
 > `tier_query_source=service` from every replica.
 >
-> ⚠ **The other three tiers remain `shadow` and remain unflippable** — `kv`,
-> `object`, `projection` and `vector` have no runtime serve path
-> (`SERVE_WIRED_TIERS = ["eventlog"]`), so setting them `primary` is a no-op
-> with a warning. Nothing below changes that.
+> ⚠ **Superseded for the projection tier, 2026-08-14.** `projection` now HAS a
+> runtime serve path — `SERVE_WIRED_TIERS = ["eventlog", "projection"]` — via
+> [#265](https://github.com/noetl/ai-meta/issues/265)
+> ([worker#277](https://github.com/noetl/worker/pull/277) +
+> [server#350](https://github.com/noetl/server/pull/350), both open and inert,
+> kind-gated 9 arms / 0 failures, **not deployed and not flipped**). Note the
+> narrower meaning there: the **write** path consults `decide` and reports the
+> verdict; no reader resolves projections from EHDB, so
+> `orch_snapshot::load_latest` still answers from `noetl.projection_snapshot`.
+> Read-serve is #265 phase B1.
+>
+> ⚠ **`kv`, `object` and `vector` remain `shadow` and remain unflippable** —
+> they have no runtime serve path, so setting them `primary` is a no-op with a
+> warning. Nothing below changes that.
 >
 > ⚠ **`served_primary` is per-pod.** The server's mirror relay targets the
 > `noetl-worker-rust-metrics` Service, so appends land on whichever

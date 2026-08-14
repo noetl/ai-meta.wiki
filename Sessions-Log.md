@@ -7,6 +7,92 @@ pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
 
+## 2026-08-14 — the projection tier's authoritative store is not the table the charter names
+
+[#265](https://github.com/noetl/ai-meta/issues/265) (new umbrella) · [worker#277](https://github.com/noetl/worker/pull/277) · [server#350](https://github.com/noetl/server/pull/350) · ai-meta `61a376f9` + `c467adf7`
+
+Phase A of taking the **EHDB projection tier (tier 2)** to the state the event
+log reached the day before: proven in kind, shadow-capable, flip-ready and
+**not flipped**. Both PRs land inert; nothing was deployed and prod was verified
+read-only on exit (no `NOETL_EHDB_PROJECTION*` on any workload, server image
+unchanged at `sha256:02b6ff2b…`).
+
+**The survey changed the design four times, and each finding is a way this could
+have been built to pass its own gate while measuring nothing.**
+
+1. ⚠⚠ **`noetl.projection` is a DEAD TABLE.** The charter names "the `projection`
+   + `projection_snapshot` tables"; half of that is wrong. 0 rows, and **no
+   writer anywhere in the Rust control plane** — its only writer is the retired
+   Python `projection_store/postgres.py`. A comparator pointed at it would have
+   compared an empty table to an empty tier and reported **perfect parity,
+   forever**, on a tier holding nothing. Same shape as the frozen
+   `noetl.execution.status` ([#235](https://github.com/noetl/ai-meta/issues/235)).
+2. The real authoritative store is **`noetl.projection_snapshot`**, with
+   **exactly one** `INSERT` site (`services/orch_snapshot.rs`). A stronger
+   chokepoint than `emit_events` ever was, so the mirror goes **inside the
+   writer** rather than beside its callers — a bypass would have to be a second
+   INSERT, and the guard **counts** them.
+3. **The tier's existing parity check compares EHDB to EHDB** — `shadow_project`
+   folds a window and checks it against a second *worker-side* fold. That is the
+   exact insufficiency [#258](https://github.com/noetl/ai-meta/issues/258) ruled
+   out for the event log; it never reads the incumbent, and per
+   `data-access-boundary.md` it cannot.
+4. **Snapshot rows outlive their events 138:1** (3,320 of 3,344 in kind), so a
+   whole-table presence check would report ~3,300 missing on day one and drown
+   any real divergence.
+
+**Content parity here is stronger than the event log's**: `orch_snapshot::save`
+already computes `sha256(snapshot)` for the row it stores, and the mirror carries
+that digest verbatim — so the comparator compares two copies of **one value**
+rather than two derivations of one input. The event-log comparator cannot do
+this at all (the server rewrites and sanitises event bodies, so byte-identity is
+*defined* to fail).
+
+**Kind gate: 9 arms, 3 replicas, 0 failures.** substrate 20/20 · 19/19 · 12/12;
+end-to-end 25/25 · 24/24 · corrupt 20/20 · drop 19/19 · bypass 19/19. Controls
+`expected=9, unexpected=0` before and after every arm. Established: tier
+addressing is real and **closed** (`kv`/`vector` refused 400; a 390-record
+event-log scan holds no projection record, both stores non-empty so isolation is
+not emptiness); it is **one store** (3/3 replicas return the same record);
+`primary` **reaches a serve decision** (`served_primary` 0 → 4, pinned at **0 and
+present** in shadow, two-sided on the single flag that moved); **demotion is
+loud** (502 + `unavailable`, never `served_primary`); and three mutations are
+each caught as **themselves** — a rewritten checksum as `checksum` and *not*
+`stale_version`, an emptied store as `missing_execution`, a disarmed mirror as a
+divergence on a fresh execution. ⚠ **Tier 1 never moved**: every arm ended with
+the event-log comparator at `match 13/13`.
+
+⚠⚠ **The finding that changes phase C: a 13-event execution completes and
+`noetl.projection_snapshot` gets NO ROW.** The orchestrator's self-write is gated
+on `total == Some(cache.applied_count)` — a throttled consistency COUNT having
+run in the same pass — and on a short execution the two never coincide; the rows
+that exist came from the reconcile poller revisiting long-lived executions. **The
+tier can only hold what the incumbent writes, and the incumbent writes
+sparsely**, so the prod soak must measure **coverage**, not only divergence — "0
+divergences" over a population the mirror was never offered is precisely the
+vacuous pass this design was shaped to avoid.
+
+⚠ Two guards caught themselves before they could lie. The INSERT-counting guard
+counted its own **doc comment** as a second writer — and the direction that
+matters is the reverse, since the count could otherwise be *satisfied* by
+deleting a comment while adding a real writer; it now strips comments and has a
+positive control that the stripper did not eat the real statement. And the first
+`corrupt` mutation **compiled and did nothing** — `sed` against payloads the
+store keeps as JSON **byte arrays** — reporting `match` on an unmutated store;
+only a store dump showed it, and the mutation now verifies the value changed.
+
+Also recorded: `SNAPSHOT_INTERVAL_EVENTS >= 500` compares **snowflake ids**, not
+counts, so it fires on essentially every trigger; the tier can legitimately read
+*ahead* of the incumbent mid-flight (the mirror is faster than the settle); and
+the two comparators answer in **different envelopes** (event-log flat,
+projection nested under `.result`) — worth knowing before writing an alert.
+
+**Not built:** read-serve (B1). No reader resolves projections from EHDB;
+`load_latest` still answers from Postgres in every mode, and `primary` means the
+**write** path claims authority. Remaining to a prod flip: merge + pointers → B1
+→ B2 ops → prod shadow → zero-divergence soak *with a coverage denominator* →
+**explicit per-tier go**.
+
 ## 2026-08-13 (later still) — a dead default that erased which thing was wrong
 
 [#243](https://github.com/noetl/ai-meta/issues/243) (reopened) · [worker#278](https://github.com/noetl/worker/pull/278) → **v5.118.2** · [ops#259](https://github.com/noetl/ops/pull/259) + [ops#260](https://github.com/noetl/ops/pull/260) · new: [#266](https://github.com/noetl/ai-meta/issues/266), [#267](https://github.com/noetl/ai-meta/issues/267) · ai-meta `a6807c9f`
