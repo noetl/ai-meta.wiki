@@ -96,9 +96,24 @@ to unreachable code. Filed as [#266](https://github.com/noetl/ai-meta/issues/266
 Mutation-checked (reintroducing the fall-through fails both new tests on the
 exact assertion). Kind: released v5.118.1 as the before arm, three self-naming
 errors after, healthy path Running/ready/0 restarts, and an end-to-end
-`hello_world` through the gate worker — 3× `command.claimed`/`command.completed`,
-`playbook.completed`. Pool restored. `helm lint` + `helm template` +
+`hello_world` through the gate worker — execution `346496000711462912`, 3×
+`command.claimed`/`command.completed`, `playbook.completed`, 28 log lines naming
+it on the pod running `243-after`. Pool restored. `helm lint` + `helm template` +
 `kubectl apply --dry-run=server` for the IaC.
+
+⚠ **The first attempt at that e2e arm silently ran against prod**, and was
+reported here as a kind result before being caught. Port 18082 was already bound
+by another session's `kubectl -n noetl port-forward deploy/noetl-server-rust
+18082:8082` — **no `--context`, so prod**. The `--context kind-noetl` forward
+failed with `bind: address already in use` into an unread log, and every `curl
+127.0.0.1:18082` traversed the pre-existing tunnel. Both clusters run server
+v3.81.1 and answer `/api/health` identically. The tell that was walked past: the
+catalog returned **1311** entries — prod's playbook count; kind has **2502**.
+It created one real prod execution (`fixtures/playbooks/hello_world`,
+`346484743765762048`, COMPLETED, 19 events) which stays, the log being
+append-only. **A port-forward is a representation of which cluster you are
+talking to, and it fails open** — the re-run pins a free port and compares the
+tunnel's `uptime_seconds` against the target pod's own before sending anything.
 
 ## 2026-08-13 (later) — the serving tier was missing every system-pool claim
 
