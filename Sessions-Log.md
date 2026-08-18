@@ -7,6 +7,64 @@ pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
 
+## 2026-08-18 — Muno turn latency: measured, and the obvious answer was wrong (#155)
+
+**Headline.** A 10-hop probe playbook put **79% of a turn in two command-dispatch
+gaps** (~510ms p50), paid twice per hop because the orchestrator itself is
+dispatched as a worker command. Four hypotheses argued from code shape were all
+refuted by measurement — the 250ms claim poll (16–33µs), NATS round-trips (NATS
+is deleted), the writer's `fsync` posture (**0.39ms p50**), and the unmerged #205
+group-commit branch, which describes this exact symptom but whose model predicts
+~5ms at this load.
+
+**What landed.**
+
+- [worker#279](https://github.com/noetl/worker/pull/279) → **v5.119.0** —
+  `noetl_worker_command_pickup_phase_seconds{phase}` (park vs `claim_outcome`).
+  Settled the attribution in one run: every `outcome` >250ms vs ~40ms for an
+  ordinary event emit. ai-meta pointer [#277](https://github.com/noetl/ai-meta/pull/277).
+- [noetl#696](https://github.com/noetl/noetl/pull/696) — index
+  `noetl.command (event_id)`. The claim endpoint resolves by `event_id` alone and
+  every index leads with the partition key `execution_id` → parallel seq scan of
+  all 16 partitions, 88,199 buffers per claim. Kind: **20684ms → 4333ms p50**,
+  variance ±40% → ±1%. **Merged; NOT applied to prod.**
+- [server#351](https://github.com/noetl/server/pull/351) → **v3.81.2** —
+  re-drive on in-flight clear, behind `NOETL_ORCH_RETRIGGER_ON_CLEAR`
+  (default false).
+
+**The correction that matters.** The index does **not** transfer to prod. There
+the same query is **54ms, not 295ms** — the heap is fully cached (29,300 buffer
+*hits*, zero reads) and the 6.1GB is mostly TOAST the query never touches. It is
+worth ~1% of an 89s turn. **The real prod cost is the event emit at ~780ms each**
+(worker histogram, both pods, all three event types) against ~40ms in kind —
+three per hop, which is the uniform ~0.9–1.4s/transition users report. Prod runs
+`NOETL_OBJECT_STORE_BACKEND=gcs` + `PERMANENT_LOG_LEAN=true` while **kind uses the
+Postgres object store**, so that cost was structurally invisible to the harness.
+Splitting the 780ms (Postgres insert vs GCS put vs EHDB mirror vs parity) is
+instrument-only and pending.
+
+**Method notes worth keeping.**
+
+- An **interleaved A/B was required** for the stall fix: non-interleaved arms
+  showed a 25% "regression" that a large monotonic drift with run order fully
+  explained. Interleaved: +0.7%, noise.
+- **Not every `skipped_in_flight` is a lost wakeup** — a parallel fan-out produced
+  22 drops and **zero** stalls (one drive covers a loop's completions). The
+  harmful variant is the linear one, where the dropped trigger carries a newer
+  head.
+- The stall proof is **mechanistic, not statistical**: 5 drops → 5 re-drives, 1:1
+  on the same `execution_id`, 637–1603ms after the skip. Counting rare stalls
+  (3/40 vs 0/30) would not have been conclusive on its own.
+- A kind gate image put the binary at `/usr/local/bin` while the ENTRYPOINT is
+  `./noetl-worker` from `WORKDIR /app` — it would have silently measured the old
+  binary. Verify the entrypoint path, not just that the image built.
+
+**Prod state:** unchanged. Nothing deployed; the index is un-applied (and blocked
+— `noetl` is not the table owner, and PgBouncer runs `POOL_MODE=transaction`, so
+`CREATE INDEX CONCURRENTLY` needs a direct cloud-sql-proxy session). EHDB mirror,
+serve config and tiers untouched throughout.
+
+
 ## 2026-08-14 — the projection tier's authoritative store is not the table the charter names
 
 [#265](https://github.com/noetl/ai-meta/issues/265) (new umbrella) · [worker#277](https://github.com/noetl/worker/pull/277) · [server#350](https://github.com/noetl/server/pull/350) · ai-meta `61a376f9` + `c467adf7`
