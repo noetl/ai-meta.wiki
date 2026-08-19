@@ -7,6 +7,71 @@ pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
 
+## 2026-08-19 (later) — the async mirror is LIVE on prod: measure, then size (#155)
+
+**Headline.** Both stages shipped. `noetl-server` **v3.83.0** + user-pool
+`noetl-worker-rust` **v5.120.0**; async mirror **ON** with a **30 s** comparator
+window. **`emit_mirror` went from 78.6–87.6 ms/call to 0.1 ms/call** — ~6.0 s of
+inline mirror per Muno turn down to **0.007 s**. Median warm turn **16.9 s →
+13.0 s (−22%)**.
+
+⚠ **Both numbers reported, not the flattering one.** Removing 6.0 s of mirror
+bought ~3.9 s of wall clock, because not all 76 mirror calls sit on the turn's
+critical path. The mirror cost is gone; the turn-level win is smaller than the
+mirror's raw size.
+
+**The window was measured, not chosen.** Async went on first with a deliberately
+wide **300 s** window (both flags in one rollout, so there was never an instant
+with async armed and the window at 0). Real prod lag over 241 observations:
+**mean 84 ms, p50 67 ms, p95 374 ms, p99 699 ms, max < 1 s**. The window was then
+set to **30 s ≈ 43× p99** — deliberately *below* the sampler's 120 s settle, so
+the background sampler compares every execution exactly as before and the window
+only guards the on-demand endpoint. Verified on the flip: settled turns went
+`pending_mirror` → **`match` 63/63/63, 0 held back**.
+
+**Gates all clear.** Conservation **241 enqueued = 241 drained**, 0 pending, 0
+depth; `queue_full_inline` **0**; `enqueued_after_wait` **0** (backpressure never
+engaged at prod's load); controls **10/10 expected**; `served_primary` **684**
+across replicas with every demote outcome **0**; sampler `match` 14 / `divergent`
+**0**.
+
+**Deployment scope was deliberate.** The `cmdbus-writer` StatefulSet stayed on
+**v5.119.1** — it carries the durable log, rolls as its own watched step, and the
+Option 1 runtime cache lives there; rolling it risks the known in-flight-step
+re-execution for no benefit here. System pools stayed on v5.118.2, not being in
+the mirror path. **Option 1 verified holding and better than reported**:
+`emit_mirror` 78.6–87.6 ms/call against 1141 ms/call pre-fix (yesterday's
+write-up said 110 ms).
+
+⚠⚠ **A defect found ON PROD within minutes of the cutover —
+[#264](https://github.com/noetl/ai-meta/issues/264) in a second place.** Probing
+an **in-flight** execution through the on-demand endpoint returned
+`pending_mirror` (correct) and still left
+`divergence_total{count}=1, {extra_event}=1` behind — **the counter ops#257's
+`EhdbCrossStoreDivergence` pages on**. So investigating a running execution
+inflates the number its own alert reads, while reporting no divergence. Two
+causes: `compare_execution` recorded `report.kinds()` unconditionally (an untaken
+comparison is not a finding), and the divergences were **read skew** — the
+authoritative page and the tier page are separate reads, so a still-emitting
+execution legitimately has a tier record the authoritative page never saw. Fixed
+in [server#354](https://github.com/noetl/server/pull/354) → **v3.83.1**:
+recording guarded on a `Divergent` verdict, and tier records above the
+authoritative page's maximum id excluded (sound because the log is append-only
+with snowflake ids). ⚠ The bound must come from the **full** page, not the
+comparable prefix — when the window holds a whole execution back the prefix is
+empty, which is exactly the observed case (`auth=0 ehdb=1`); written the wrong
+way first and caught by re-reading against the observation. Positive control
+included: a real `extra_event` *below* the page maximum must still report, so the
+fix is not "ignore anything unexplained".
+
+**Final prod flag state:** `NOETL_EHDB_EVENTLOG_MIRROR_ASYNC=true`,
+`NOETL_EHDB_CROSSSTORE_PARITY_LAG_TOLERANCE_SECS=30`. Revert is one flag.
+
+⚠ **[#238](https://github.com/noetl/ai-meta/issues/238) is now the blocking
+follow-up**: prod has zero notificationChannels, so every alert guarding this
+pages nobody. Fine while a human watches the metrics; it must be wired before
+this is left running unattended.
+
 ## 2026-08-19 — Option 3: the mirror comes off the hot path, and the comparator learns a bounded blind spot (#155)
 
 **Headline.** The event-log mirror ran **inline on the event-write chokepoint**,
