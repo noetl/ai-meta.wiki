@@ -7,6 +7,114 @@ pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
 
+## 2026-08-19 — Option 3: the mirror comes off the hot path, and the comparator learns a bounded blind spot (#155)
+
+**Headline.** The event-log mirror ran **inline on the event-write chokepoint**,
+costing a measured **110 ms per call × 76 calls ≈ 8.4 s per Muno planner turn**
+on prod — after ehdb#316 had already cut it from 85.6 s. It now goes through a
+bounded in-process queue drained by a single task
+([server#353](https://github.com/noetl/server/pull/353) → **v3.83.0**). **Both
+flags default off; prod is NOT rolled** — the prod rollout was blocked on
+permission and awaits the owner's go.
+
+**Why it could not ship as just a queue.** The cross-store comparator is the
+event-log tier's only correctness evidence, and it had **no recency bound** —
+correct while the mirror was synchronous, because an event was in the tier
+before `emit_events` returned. Async breaks that: an execution sampled while its
+newest events are still queued reports `missing_event`. That is
+[#263](https://github.com/noetl/ai-meta/issues/263) **inverted** — #263 was a
+tier reporting completeness it did not have. So the change is a queue *and* a
+lag window, together.
+
+⚠ **One correction to the scope as previously written.** Checked rather than
+assumed: the comparator has exactly three consumers — two HTTP endpoints and the
+sampler — and emits metrics and logs only. There is **no automatic code path**
+from a cross-store divergence to `primary_serve::decide`, which reads
+`parity_held` from the worker's own per-append sequence check. The hazard is
+real; the mechanism is one step less direct than "the serve policy demotes".
+
+**The window is a latency concession, never a coverage one.** A prefix cut at
+the first event newer than the window, excluded from **both** sides so a fast
+mirror is not scored as holding extras. The horizon is `MIN(event_id) - 1` over
+the recent events, not `MAX` over the old ones — the two differ when `event_id`
+and `created_at` order disagree, and only the first cannot leave a still-queued
+event inside the compared set. An execution wholly inside the window scores
+`pending_mirror`, **not** `match`.
+
+**What gives it teeth: two controls on ONE fixture, driven twice with only the
+horizon moved.** `lag_within_window` and `lag_beyond_window`. A comparator
+taught to ignore everything passes a "clean parity under tolerance" test
+perfectly; only the pair asserts a *discrimination*. Both run on every sampler
+tick, and both were verified **10/10 `expected` in the running pod**.
+
+**Kind validation, on built images.** Flag off: inert, every series pinned at 0,
+61/61 `match`. Async on under a 30× burst: **3,270 `enqueued` + 390
+`enqueued_after_wait` = 3,660 `drained`** — exact conservation, zero loss,
+backpressure engaged and `queue_full_inline` **0**, so the one reordering-capable
+rung was never needed. Settled: **68/68 executions `match` at 61/61/61** (4,148
+events), byte-shape identical, `event_id` and `global_sequence` both strictly
+increasing. Worker serve path unaffected: `parity_mismatch` 0,
+`primary_divergence` 0 across all 3,660. SIGTERM with **174 events in flight**:
+25/25 `match`, tier count equal to authoritative count for every execution.
+
+**Forced *real* divergence, end to end on one execution.** Relay killed mid-run
+so 61 events genuinely never reached the tier: at **t+21 s** (inside a 120 s
+window) `pending_mirror`, 61 held back, **not `match`**; at **t+148 s**
+`divergent` with `missing_execution` + `missing_event` naming all 61 ids. The
+window delays detection by exactly the window and then reports forever.
+
+⚠⚠ **The queue's own first implementation lost events, and every counter still
+read correctly.** The backpressure path used `tx.send(batch)`, which moves the
+batch *into* the future, so the timeout cancellation discarded it — **32 of 60
+records** never reached the relay, while `queue_full_inline` incremented by
+exactly the right amount, because the events were counted at the moment they
+were lost. `tests/mirror_queue.rs` phase 3 caught it; `reserve()` fixed it. That
+failure is also the mutation proof that the test has teeth.
+
+⚠ **The window is not a free parameter.** Driven hard enough that mean lag hit
+**5.76 s against a 5 s window**, the comparator *did* report divergence — 42
+samples — and was right to: the tier really was behind by more than the declared
+bound. The window must be sized from measured `mirror_lag_seconds`, which is why
+the tolerance is **published as a gauge** and
+[ops#262](https://github.com/noetl/ops/pull/262)'s alert compares against it
+rather than a constant.
+
+**Two pre-existing defects surfaced, both of the same family.** The
+[#263](https://github.com/noetl/ai-meta/issues/263) mirror guard
+(`the_chokepoint_mirrors_before_it_forks`) has been **failing on `main`** since
+server#352 hoisted `should_publish` into a `let` for phase timing — and because
+**no `cargo test` runs in CI on any Rust repo**
+([#232](https://github.com/noetl/ai-meta/issues/232)), a red guard and a green
+one were the same observable. And `append_batch` — worker#281's entire premise,
+"async will produce multi-record batches" — was **unfalsifiable from
+`/metrics`**; [worker#282](https://github.com/noetl/worker/pull/282) adds
+`noetl_ehdb_tier_append_records_total{path}`.
+
+⚠ **Three guards caught themselves before catching anything else.** The
+batch-path counter counted **its own search literals** (`4 != 3`) — the same trap
+as the #263 INSERT counter and its doc comment. The batch metric's first version
+rendered inside the `tier_service_up` gate, making it invisible on exactly the
+workers that serve the mirror, while its own doc comment already claimed it
+rendered unconditionally; the second version broke the stronger
+`render_lines()`-must-be-empty invariant and had to become a pin at the
+handler's bind site.
+
+**Alerts.** Six, plus a recording rule, in prod-GMP and kind-VMRule twins with
+byte-identical `spec` blocks. `EhdbMirrorQueueStalled` watches the **pending
+gauge, not the lag histogram**, because a stalled queue emits no observations at
+all and its histogram reads exactly like an idle healthy system.
+[ops#263](https://github.com/noetl/ops/pull/263) adds **promtool unit tests, both
+ways** — a rule that has never fired is indistinguishable from one that cannot,
+and the negative cases (silent at tolerance 0, silent when merely busy) are the
+ones with teeth. ⚠ These alerts currently **page nobody**: prod has zero
+notificationChannels ([#238](https://github.com/noetl/ai-meta/issues/238)).
+
+**Artefacts.** server#353 → **v3.83.0** (`publish-ar` green, in AR at
+`sha256:17a281e8…`); [ops#262](https://github.com/noetl/ops/pull/262) merged;
+ops#263 + worker#282 open; server wiki deployment-spec (Rule 2a); ai-meta
+pointer [#280](https://github.com/noetl/ai-meta/pull/280). #155 added to the
+roadmap board (it was absent) and set **In progress**.
+
 ## 2026-08-18 — Muno turn latency: measured, and the obvious answer was wrong (#155)
 
 **Headline.** A 10-hop probe playbook put **79% of a turn in two command-dispatch
