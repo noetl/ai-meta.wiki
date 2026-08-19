@@ -7,6 +7,60 @@ pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
 
+## 2026-08-19 (evening) — prod's alerting was undeclared, and half of it was inert (#238)
+
+**Headline.** [ops#264](https://github.com/noetl/ops/pull/264) declares prod's
+Cloud Monitoring alerting as code and wires the six async-mirror alerts.
+Applied: **6 created, 8 updated, 14 declared, 0 without a channel.**
+
+⚠⚠ **#238's premise was wrong, and I had repeated it.** The issue says prod has
+"0 GMP rules, 0 alertPolicies, **0 notificationChannels**". Checked rather than
+inherited: prod had **5 Rules objects, 8 alert policies, 2 enabled email
+channels**, and the server *was* being scraped. I quoted the zero-channels claim
+in ops#262 and in two #155 comments before verifying it. The real defect was
+narrower and one layer down — which is the whole lesson of
+`representation-drift.md`: the issue text is a copy, and nothing forced it to
+stay true.
+
+⚠⚠ **The finding that outranks the rules: prod has TWO alerting paths and only
+one delivers.** From inside a repository they are indistinguishable.
+
+| path | state |
+| :-- | :-- |
+| alertPolicies → notificationChannels | **working** — every policy attached and paging |
+| GMP `Rules` → managed Alertmanager | **inert** |
+
+The GMP `OperatorConfig` references `configSecret {name: alertmanager}` in
+namespace `gmp-public`, and **that namespace contains no secrets at all**. Five
+applied `Rules` objects evaluate happily and their alerts go nowhere —
+**including the ones added in ops#262 the same day**, which were written as
+`Rules` on the assumption that applying them would make them page. They would
+not have. Anything that must reach a human belongs in `alertpolicies.json` until
+a receiver credential (SMTP / Slack / PagerDuty) is provisioned, which nobody
+has.
+
+**The undeclared-infrastructure half.** The eight live policies and two channels
+existed only in the running project, in no repository — a rebuild would have
+silently lost prod's entire alerting. Same shape as
+[#267](https://github.com/noetl/ai-meta/issues/267), where the deployment
+manifests omit 84 live env vars. They are now exported and declared, applied by
+an idempotent script that matches on `displayName` and **never deletes**: a
+policy dropped from the JSON stays live and is reported, because silently
+removing a paging rule is worse than leaving a stale one.
+
+⚠ **Unresolved and honest about it: delivery is unconfirmed.**
+`verificationStatus` is absent from the `notificationChannels.get` response and
+the field is not selectable, so the API cannot say whether the email channel is
+verified. **An unverified channel accepts configuration and silently fails to
+deliver** — #238 one layer deeper again. A temporary firing policy is live
+pending inbox confirmation; attachment is not delivery, and the README says so
+rather than assuming.
+
+**Also live today:** server **v3.83.1** confirmed on prod (7h, 0 restarts) with
+the async flags intact (`async_enabled=1`, window 30 s), **`match` 173 /
+`divergent` 0**, conservation **243 = 243**, and the paging-counter fix verified
+by six in-flight probes leaving `divergence_total` **unmoved at 0**.
+
 ## 2026-08-19 (later) — the async mirror is LIVE on prod: measure, then size (#155)
 
 **Headline.** Both stages shipped. `noetl-server` **v3.83.0** + user-pool
