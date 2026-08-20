@@ -7,7 +7,31 @@ pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
 
-## 2026-08-19 (evening) — prod's alerting was undeclared, and half of it was inert (#238)
+## 2026-08-19 (evening) — prod's alerting was undeclared, half of it was inert, and the stale note was MINE (#238)
+
+⚠⚠ **Correction, added after the fact and the most useful thing here: [#238](https://github.com/noetl/ai-meta/issues/238)
+was already CLOSED — on 2026-08-05, two weeks earlier.** It was never open during
+this work. The "ZERO alerting on prod / 0 notificationChannels" text I acted on
+came from the **agent memory index**, which had carried #238's *pre-fix*
+description ever since and was never updated when the issue was fixed. I
+propagated that stale claim into ops#262 and two ai-meta#155 comments before
+checking the live project.
+
+The drifted representation was **the notes about the system, not the system** —
+`representation-drift.md` applied to the very file used to decide what to work
+on. The work itself still stood up (the six async-mirror policies were genuinely
+missing, and all eight pre-existing policies were genuinely undeclared), but the
+framing was wrong for a day. Memory corrected; a topic file now records the
+verified state.
+
+**Delivery is PROVEN, not inferred.** A temporary firing policy produced a real
+email at `shastaratech@gmail.com`; the policy was then deleted (404 on a direct
+get). That test was necessary rather than ceremonial: `verificationStatus` is
+absent from `notificationChannels.get` and not selectable, so an unverified
+channel and a working one are **indistinguishable through every readable
+signal** — both report `enabled: true` and attach to policies happily — and
+Cloud Monitoring does not log incidents to Cloud Logging, so there is nothing to
+grep. **Attachment is not delivery.**
 
 **Headline.** [ops#264](https://github.com/noetl/ops/pull/264) declares prod's
 Cloud Monitoring alerting as code and wires the six async-mirror alerts.
