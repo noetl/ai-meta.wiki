@@ -7,6 +7,55 @@ pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
 
+## 2026-08-23 (later) — the fabrication was never flight-specific: all four remaining surfaces (#290)
+
+Completed what [#289](https://github.com/noetl/ai-meta/issues/289) started.
+Landed [travel#106](https://github.com/noetl/travel/pull/106) (`ab430a9`) +
+ai-meta@25f6d39. Live on prod: `itinerary-planner` **v93**.
+
+The synthetic fallback was a **house pattern**, not a flight bug. Every surface
+invented inventory when its provider returned nothing, and reported
+`COMPLETED`:
+
+| Surface | invented | now |
+| :-- | :-- | :-- |
+| places | `synthetic-miami`, 4.6★ / 1,200 reviews | `error_card` · `no_place_results` |
+| hotels | "Stay in \<city\>", 8.4 score, 4★, EUR 180/night | `no_hotel_results` |
+| activities | "Top experience in \<city\>", EUR 45 | `no_activity_results` |
+| transfers | EUR 44.40 "Shared shuttle" | `no_transfer_results` |
+
+⚠ **They invented the inputs too.** Hotels and activities defaulted dates to
+`today+30` for four nights, pricing a stay nobody asked for. **Activities are
+the subtlest defect found in either session**: the tours returned are *real,
+just real on the wrong dates* — every field genuine, nothing reading as wrong.
+
+⚠⚠ **Transfers fabricated three inputs at once**: the outbound date; the
+**drop-off**, using city-centre coordinates from a five-city hard-coded map
+*even when the user said "to my hotel"*; and outside those five cities the
+**pickup**, using a *city* code as an IATA *airport* code alongside an empty
+destination string. Now gated, with the city-centre drop-off **disclosed**
+rather than implied — a picked hotel stores only its id, so re-quoting against
+a real property is not yet possible.
+
+⚠ **Method note — proving an empty-provider branch.** Asking for a nonsense
+city proves nothing: it gates at region and never reaches the provider, so a
+clean run is a claim about the *gate*, not the render branch. Proved instead
+with a **positive control** — the same code at a throwaway catalog path with
+the provider list forced empty. This is the reachability lens again: existence
+of the branch is what a naive test measures.
+
+One apparent flights regression was **not** one — removing the fabricated
+return leg dropped the fare 86.11 → 38.37, so an "under 50 EUR" cap stopped
+being impossible. Re-verified with `under 10 USD`.
+
+- Follow-up: [#292](https://github.com/noetl/ai-meta/issues/292) — the budget
+  cap is compared **across currencies with no conversion**; it only looks
+  correct because Duffel happens to return USD.
+- ⚠ `muno/playbooks/_probe-empty-results` is still registered on prod;
+  `/api/catalog/delete` returns **403** (protected since the soft-delete
+  incident), so it needs an operator to archive. Nothing calls it.
+- Wiki: [noetl-travel-wiki@67241ba](https://github.com/noetl/travel/wiki/playbook-itinerary-planner)
+
 ## 2026-08-23 — the travel planner was inventing flights, and inventing the search too (#289)
 
 Validated the owner-supplied *Flights Training Use Cases* spec (10 rules,
