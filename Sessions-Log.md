@@ -7,6 +7,61 @@ pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
 
+## 2026-08-23 — the travel planner was inventing flights, and inventing the search too (#289)
+
+Validated the owner-supplied *Flights Training Use Cases* spec (10 rules,
+scenarios F1–F10) against what the planner actually did, then implemented the
+MVP. Landed [travel#105](https://github.com/noetl/travel/pull/105) (`d259981`)
++ ai-meta@912d5da. Registered and verified live: `itinerary-planner` **v88**,
+`flight-planner` **v4**.
+
+⚠⚠ **The headline is a fabrication, not a gap.** When Duffel returned nothing,
+`show_flights` rendered `{"offer_id": "synthetic-offer-1", "price": {"total":
+"220.00"}}` and the UI presented it as bookable inventory. The execution
+reported `COMPLETED`, the widget rendered, and nothing anywhere said the fare
+was invented. It also fabricated the *inputs*: a search missing origin,
+destination or date became `NYC -> PAR` departing today+30 (`SFO -> MIA` on the
+guided branch), so a user who never named a city got a plausible route back.
+
+Implemented per the spec: required-input gating, platform-default origin with
+explicit override, three result groups (**best value ≠ cheapest** — lowest
+price-per-hour over the faster half), the duration→radius heuristic as a
+*ranking hint only*, budget as a post-filter that **empties the set** rather
+than silently dropping the constraint, stale-result invalidation, and
+lap-infant passenger mapping.
+
+⚠ **Two defects only execution found — a read of the playbook missed both.**
+
+1. A single date derives a checkout at **+4 days** (right for a hotel stay),
+   and that derived value was sent as the flight `return_date` — pricing a
+   round trip the user never asked for. On the same query: **86.11 → 38.37
+   USD**. The durable shape is `representation-drift`: `check_out_date` was a
+   copy with **no provenance**, holding two different facts ("the user stated a
+   range" / "we derived an end date") in one field, so every reader downstream
+   had to guess. Fixed by storing the provenance, not by teaching readers a
+   heuristic.
+2. "actually make it business class" carries no flight keyword, so the
+   correction left the flight branch entirely and asked for travellers —
+   abandoning the search being corrected. Only visible on a **second** turn of
+   the same thread.
+
+Proof is real executions on prod against live providers for F1–F9 plus a
+regression pass over places / hotels / activities / transfers — no unit tests.
+The corrected F9 turn is also the clearest evidence the ranking works:
+Cheapest 342.10 (1 stop) · Fastest 475.60 (nonstop 2h25m) · **Best value
+378.59** — neither of the other two.
+
+Not faked: multi-city, baggage-aware filtering and fare-rule semantics are not
+expressible on Duffel's `offer_requests` (no price parameter, no baggage
+filter) and are recorded as roadmap.
+
+- Coverage matrix: `playbooks/travel-slm/flights-use-case-coverage.md`
+- Wiki: [noetl-travel-wiki@94dae43](https://github.com/noetl/travel/wiki/playbook-itinerary-planner)
+- Follow-ups: [#290](https://github.com/noetl/ai-meta/issues/290) (the same
+  synthetic fallback still fabricates places / hotels / activities /
+  transfers — flights were the only surface cleaned),
+  [#291](https://github.com/noetl/ai-meta/issues/291) (flights roadmap).
+
 ## 2026-08-19 (evening) — prod's alerting was undeclared, half of it was inert, and the stale note was MINE (#238)
 
 ⚠⚠ **Correction, added after the fact and the most useful thing here: [#238](https://github.com/noetl/ai-meta/issues/238)
