@@ -7,6 +7,34 @@ pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
 
+## 2026-08-23 (docs) — travel documentation consolidated into four guide pages
+
+Documentation only; no prod, playbook or behaviour change. Four new pages on
+the [travel wiki](https://github.com/noetl/travel/wiki), cross-linked into Home
+and the sidebar rather than duplicating the existing per-page detail:
+
+| Page | Covers |
+| :-- | :-- |
+| `travel-user-guide` | Orientation — the two playbooks (`itinerary-planner` **v93**, `flight-planner` **v4**), the five providers, the Vertex/Gemini extraction pass, deployment incl. guest mode + the keyed build |
+| `anti-fabrication` | The integrity property from [#289](https://github.com/noetl/ai-meta/issues/289)/[#290](https://github.com/noetl/ai-meta/issues/290), the three rules, and where a *disclosed* default is still legitimate |
+| `flight-use-cases` | F1–F10 behaviour + coverage matrices + the Duffel roadmap ([#291](https://github.com/noetl/ai-meta/issues/291)) |
+| `validating-the-travel-flows` | Runnable checks, expected behaviour per prompt, and the known follow-ups |
+
+Two things worth keeping from writing it up:
+
+- ⚠ **The travel wiki's deployment page listed a NATS deployment in a `nats`
+  namespace.** Checked against the prod cluster before "correcting" it — the
+  namespace genuinely does not exist, so the line was stale and is now fixed.
+  Verifying before editing is the point: the same instinct applied to the
+  agent memory index two weeks ago would have caught
+  [#238](https://github.com/noetl/ai-meta/issues/238)'s stale text.
+- The anti-fabrication page documents the **positive-control** method
+  explicitly, because it is the part most likely to be got wrong later: a
+  nonsense city gates before the provider, so a clean run tests the gate, not
+  the render branch.
+
+Wiki: [noetl-travel-wiki@e982b88](https://github.com/noetl/travel/wiki).
+
 ## 2026-08-23 (later) — the fabrication was never flight-specific: all four remaining surfaces (#290)
 
 Completed what [#289](https://github.com/noetl/ai-meta/issues/289) started.
