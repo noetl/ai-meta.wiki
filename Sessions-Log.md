@@ -7,6 +7,44 @@ pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
 
+## 2026-08-24 — travel queue: hotel drop-off coords, currency guard, provider inlining (#293 #292 #286)
+
+Three issues landed on prod, each proved by real executions.
+travel#107/#108/#109 → `itinerary-planner` **v95 → v97**, ai-meta@865e70d.
+
+**[#293](https://github.com/noetl/ai-meta/issues/293) — transfers quote the picked hotel.**
+No extra provider call was needed: HotelBeds already returns per-hotel lat/lng
+and the card already kept them; they just were not carried across the pick.
+⚠⚠ **The bug only execution found** — slot state round-trips through Firestore
+and **stringifies the numbers**, so `isinstance(x, (int, float))` rejected a
+good location on every turn after the pick while `picked_hotel_location` sat in
+state looking correct. Coordinates are **coerced, not type-checked**. Proof:
+`to_code` 48.8566,2.3522 (city centre) → 48.87389793495718,2.347064647742627
+("priced to Peyris Opera").
+
+**[#292](https://github.com/noetl/ai-meta/issues/292) — no cross-currency cap.**
+No FX source exists in the catalog, and inventing a rate would be the same
+defect class as inventing inventory, so the cap is **not applied** when
+currencies differ and the turn **says so**. `budget.currency_explicit` mirrors
+`dates_explicit_range`: a bare "under 300" still filters.
+
+**[#286](https://github.com/noetl/ai-meta/issues/286) — provider hops inlined.**
+A `kind: playbook` hop costs ~9s of orchestration regardless of work.
+hotels 9.3s→**3.0s**, activities ~9s→**1.9s**, transfers ~9s→**1.7s**; hotels
+turn span 24.9s→**17.8s**.
+⚠⚠ Lifted from the **registered catalog content, not `repos/ops`** — the two had
+drifted (`hotelbeds` **47,295** chars live vs **37,945** in the repo), so the
+repo copy would have shipped stale provider code with every test green.
+
+Validated the three **together** end to end, not just individually: hotels →
+pick → transfers still resolves to the hotel's coordinates after inlining.
+
+New follow-up: [#295](https://github.com/noetl/ai-meta/issues/295) — the
+provider code now exists in two places (three counting `repos/ops`); which copy
+is authoritative is an owner decision, filed rather than left implicit.
+
+Wiki: [noetl-travel-wiki@10f539a](https://github.com/noetl/travel/wiki/playbook-itinerary-planner).
+
 ## 2026-08-23 (docs) — travel documentation consolidated into four guide pages
 
 Documentation only; no prod, playbook or behaviour change. Four new pages on
