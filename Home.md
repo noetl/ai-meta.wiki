@@ -41,6 +41,34 @@ Python-era deploy legacy cleanup ([#97](https://github.com/noetl/ai-meta/issues/
 **Opened 2026-08-27/28** — from the IaC-completeness and secret-migration work:
 [#303](https://github.com/noetl/ai-meta/issues/303) the credential API answers **200 with decrypted data and no `Authorization` header**, reachable from the user worker pool (not internet-exposed; a router-level gate now ships in **shadow**, rejecting nothing); [#306](https://github.com/noetl/ai-meta/issues/306) `rbac.yaml` declares an **unapplied** ClusterRole binding the worker SA to cluster-wide delete on namespaces and secrets — so the **DR procedure itself** is the escalation vector (scoped-down proposal in [ops#281](https://github.com/noetl/ops/pull/281), left as a **draft**); [#307](https://github.com/noetl/ai-meta/issues/307) projection recovery coverage is **~0 by construction** — the comparator runs against completed executions and the spine route only holds in-flight ones; [#305](https://github.com/noetl/ai-meta/issues/305) `noetl-cmdbus-writer-1` is 0-replica debris with no IaC holding a bound 20Gi PVC; [#304](https://github.com/noetl/ai-meta/issues/304) the prod Postgres password wants rotating; [#300](https://github.com/noetl/ai-meta/issues/300) `noetl-secret` carries an orphan `POSTGRES_PASSWORD` key nothing binds.
 
+### Also open, not yet folded into an umbrella narrative
+
+Rule 0a asks that **every** open `ai-task` issue appear here, so that comparing
+this table against `gh issue list --label ai-task` is a real check rather than a
+partial one. These were tracked in their own issues but had no row on this page —
+listed 2026-08-28 after the mismatch was found by running exactly that comparison.
+
+| Issue | Title |
+| :-- | :-- |
+| [#227](https://github.com/noetl/ai-meta/issues/227) | In-flight executions do not resume after a writer restart — they stall and the guardrail re-issue loops |
+| [#228](https://github.com/noetl/ai-meta/issues/228) | Re-issue idempotency is state-derived, not key-derived — it fails exactly when state rebuild fails |
+| [#232](https://github.com/noetl/ai-meta/issues/232) | No cargo test runs in CI on any Rust repo — red tests reach main and stay |
+| [#243](https://github.com/noetl/ai-meta/issues/243) | CommandBusMode still defaults to Nats, a transport that no longer exists |
+| [#253](https://github.com/noetl/ai-meta/issues/253) | NOETL_COMMAND_BUS_INGEST_ADDRS is set on the prod server and read by nothing |
+| [#255](https://github.com/noetl/ai-meta/issues/255) | GET /api/executions silently caps at 100 regardless of ?limit= |
+| [#256](https://github.com/noetl/ai-meta/issues/256) | Playbook registration accepts any tool kind; invalid kinds fail only at execute — 6 live paths are dead-since-written |
+| [#258](https://github.com/noetl/ai-meta/issues/258) | EHDB shadow parity never compares against the authoritative log |
+| [#260](https://github.com/noetl/ai-meta/issues/260) | EHDB tier service records no metrics — the serve path's server half is invisible |
+| [#262](https://github.com/noetl/ai-meta/issues/262) | EHDB tier read: decide whether one torn record should fail the whole scan or be skipped and reported |
+| [#266](https://github.com/noetl/ai-meta/issues/266) | Dispose of the unreachable sharding module: NOETL_STATE_AFFINITY_ROUTE is set in prod and steers nothing |
+| [#283](https://github.com/noetl/ai-meta/issues/283) | Apply the noetl.command (event_id) index — blocked on a superuser GRANT |
+| [#284](https://github.com/noetl/ai-meta/issues/284) | Option 2 batch tier-append is landed and measurable but still OFF on prod |
+| [#294](https://github.com/noetl/ai-meta/issues/294) | Archive the _probe-empty-results playbook from the prod catalog |
+| [#296](https://github.com/noetl/ai-meta/issues/296) | Rebuilt WorkflowState embedded fold-time, not event-time: replicas diverge on entered_at/completed_at |
+| [#299](https://github.com/noetl/ai-meta/issues/299) | NOETL_AUTH0_AUDIENCE holds a client id, not an audience |
+| [#301](https://github.com/noetl/ai-meta/issues/301) | Keychain rationalization: migrate, eliminate, or prune the remaining 18 credential aliases |
+
+
 ### Blocked on a human decision (2026-08-05)
 
 Three cutovers were **refused** this session rather than forced. Each is
