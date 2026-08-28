@@ -7,6 +7,93 @@ pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
 
+## 2026-08-27/28 — Secret Manager becomes the sole source; then the IaC sweep finds a login outage waiting to happen
+
+### The migration (complete)
+
+`NOETL_ENCRYPTION_KEY`, `POSTGRES_PASSWORD` and `NOETL_INTERNAL_API_TOKEN` now
+reach prod **only** as CSI-projected Secret Manager files. All four `secretKeyRef`
+bindings removed across `noetl-server-rust` and both system pools.
+server **v3.90.0**, worker **v5.123.0**; ops#275, #276, #277.
+
+Two things made it safe rather than lucky:
+
+- **Rolled inert first.** Each binary went out with no `_FILE` variable set and
+  reported `source="env"` on prod. That is the control: it shows the metric can
+  report either value, so the later `source="file"` is evidence rather than a
+  pinned constant.
+- **Digest-checked before removing the fallback.** Every mounted file was compared
+  by sha256 against the `secretKeyRef` value it replaced, computed inside the pod.
+  All five matched — so removing the env could not change the effective value, and
+  the removal was a change of *plumbing*, not of *content*.
+
+Verified functionally, not by provenance alone: the Postgres pool is created
+**after** the three `source="file"` boot lines, credential decryption returns
+structure on a two-minute-old pod (fetched fresh, not a warm cache), and a real
+execution reached `COMPLETED`. The three variables are now **absent from the
+container environment entirely**, which is the actual proof the file is the only
+source.
+
+### Then the #267 completeness sweep — seven findings, three invisible to `kubectl diff`
+
+| finding | why it survived |
+| :-- | :-- |
+| **the gateway manifest would have deleted 13 live env vars on apply, incl. all three `GATEWAY_AUTH0_*`** — a login outage — and added two `NATS_*` vars for a transport deleted in T5 | **nothing owned it**: the objects are labelled `managed-by: Helm`, but `helm list -A` reports **no releases** |
+| `ServiceAccount/noetl-server-rust` declared **nowhere** — referenced by name everywhere, defined in no manifest | a clean diff says nothing about an object no manifest declares |
+| three EHDB PVCs declared nowhere (the StatefulSet mounts them by static `claimName`) | a DR apply would produce pods that can never schedule, with nothing saying why |
+| the watchdog **script** declared nowhere — CronJob in the repo, its 5,224-byte script only in the cluster | deleting the ConfigMap would have destroyed the only copy |
+| `rbac.yaml` declares an **unapplied** ClusterRole binding the worker SA to cluster-wide delete on namespaces/secrets | the DR procedure *itself* is the escalation vector → **#306** |
+| `rbac.yaml` would also have **stripped** the worker's `iam.gke.io/gcp-service-account` annotation | live and undeclared; three-way merge cannot warn |
+| the secret gate was **blind to CronJobs** — walked `spec.template` only, so it returned clean for every CronJob and printed `env=0` for one with 11 | a fail-closed gate failing open on a whole resource kind |
+
+The durable lesson: **a no-op diff and a completeness check answer different
+questions.** The diff asks "would an apply change anything"; it cannot see an
+object no manifest declares, an annotation absent from `last-applied`, or a
+declared object that was never applied. Verification is now both checks.
+
+### #303 — the token *is* enforced, just not where it matters
+
+Correcting an in-session claim: the internal token **is** enforced —
+`/api/internal/outbox/pending-count` gives 403/403/200 on prod. The mechanism is a
+per-handler **extractor**, so it is opt-in, and the handlers that forgot are
+indistinguishable from ones that decided not to. `/api/credentials/{id}?include_data=true`
+answers **200 with decrypted data and no `Authorization` header**, reachable from
+the user worker pool, with zero NetworkPolicies. Two `/api/internal/*` routes are
+open for the same reason — which makes the prefix **a representation of protection
+that nothing enforces**.
+
+server **v3.91.0** adds a router-level `Layer` (which a handler cannot forget)
+across 14 privileged groups, **in shadow — it rejects nothing**, recording what it
+*would* reject. Mutation-proven: removing the `credential_routes` layer makes the
+structural guard fail.
+
+### #307 — projection recovery has ~zero coverage, and nothing is broken
+
+With `READ_SOURCE=wal` live: every refold refused, `served_tier=0`, and the
+projection comparator has compared **0** events against 8,476 on the eventlog tier.
+
+The reason is `spine_incomplete`, which reads as transient — and is not:
+executions nine hours old refuse identically to ones seconds old. A positive
+control found the mechanism:
+
+```
+t+4s   complete=True   count=6    indexed_executions=1
+t+8s   complete=False  count=0    indexed_executions=0
+```
+
+The spine walk **works**; the window closes when the execution finishes.
+`state_spine_handler` reads the in-memory index and never calls the bounded
+rehydrate path the drive uses — though `REHYDRATE_ON_MISS=true` and the WAL holds
+38,611 events. **2,281 `incomplete` builds against 7 rehydrate attempts.** So the
+comparator asks a structure that holds in-flight executions for completed ones:
+coverage is ~0 *by construction*, not by failure. Owner decision; three options in
+the issue.
+
+### Landed
+
+server#362 #363 #364 · worker#286 · ops#275 #276 #277 #278 #279 #280 · draft ops#281
+· ai-meta pointer bumps · new issues #304 #305 #306 #307.
+
 ## 2026-08-24 — travel queue: hotel drop-off coords, currency guard, provider inlining (#293 #292 #286)
 
 Three issues landed on prod, each proved by real executions.

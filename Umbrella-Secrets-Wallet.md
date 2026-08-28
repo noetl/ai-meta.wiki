@@ -1,5 +1,55 @@
 # Umbrella — Secrets Wallet (Rust)
 
+## Recent activity
+
+### 2026-08-27/28 — the migration is COMPLETE: Secret Manager is the sole source
+
+The three **bootstrap** secrets — `NOETL_ENCRYPTION_KEY`, `POSTGRES_PASSWORD`,
+`NOETL_INTERNAL_API_TOKEN` — now reach prod **only** as CSI-projected Secret
+Manager files. All four `secretKeyRef` bindings removed across
+`noetl-server-rust` and both system pools. server **v3.90.0**, worker
+**v5.123.0**; ops#275, #276, #277.
+
+These three cannot use the wallet, and the reason is structural rather than
+incidental: **the wallet reads the credential table over Postgres, and Postgres
+needs `POSTGRES_PASSWORD`**; `NOETL_ENCRYPTION_KEY` protects that table's
+contents. A credential the credential system depends on cannot live in the
+credential system. They arrive as files instead — present or absent, with nothing
+to hang at startup (unlike an SM client call, cf. #297).
+
+**What made the removal safe.** Every mounted file was compared by sha256 against
+the `secretKeyRef` value it replaced, computed inside the pod so no value transited
+a terminal. All five matched — so removing the env **could not** change the
+effective value, and the removal was a change of *plumbing*, not *content*. Any
+failure afterwards would then be a delivery failure rather than a wrong credential.
+
+**Verified functionally, not by provenance.** The Postgres pool is created *after*
+the three `source="file"` boot lines; credential decryption returns structure on a
+two-minute-old pod (fetched fresh, not a warm cache); a real execution reached
+`COMPLETED`. And the three variables are now **absent from the container
+environment entirely** — which is the actual proof the file is the only source,
+stronger than `source="file"`, which would still be true with a fallback behind it.
+
+Two things bit, both now recorded in the manifests:
+
+1. The GKE add-on registers its driver as **`secrets-store-gke.csi.k8s.io`**, not
+   the upstream name.
+2. **Workload Identity needs both halves** — the IAM grant *and* the
+   `iam.gke.io/gcp-service-account` annotation. One half configured looks exactly
+   like zero halves configured.
+
+### Next concrete steps
+
+- **noetl/ai-meta#304** — rotate the prod Postgres password. Now simpler: Secret
+  Manager is the sole source, so it needs **only a new SM version**; the k8s Secret
+  no longer feeds any running process. Owner's action.
+- **noetl/ai-meta#300** — `noetl-secret` carries an orphan `POSTGRES_PASSWORD` key
+  nothing binds. Safe-removal plan, not a deletion.
+- **noetl/ai-meta#301** — the remaining 18 keychain aliases: migrate / eliminate /
+  prune, not one action ×18.
+- The k8s Secrets stay as the re-add rollback source; do **not** delete them.
+
+
 **Status:** **CLOSED 2026-06-07 — umbrella is feature-complete.**  Every named phase + every queued follow-up + every cloud-specific dynamic-secret provider has shipped.  The platform-side wallet has nothing left to ship; future work would be new product surface (additional providers, additional residency-policy modes) rather than completing the original umbrella scope.
 
 **Downstream follow-ups (post-close, client-side):**

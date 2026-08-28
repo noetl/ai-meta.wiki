@@ -1,5 +1,66 @@
 # Umbrella: EHDB primary serve path — a writer-fronted tier service
 
+## Recent activity
+
+### 2026-08-28 — `READ_SOURCE=wal` is live and serving nothing (noetl/ai-meta#307)
+
+Measured on prod, read-only:
+
+```
+noetl_ehdb_projection_read_total{outcome="served_tier"}          0
+noetl_ehdb_projection_read_total{outcome="spine_refused"}        4
+noetl_ehdb_projection_refold_total{verdict="match"}              0
+noetl_ehdb_crossstore_events_compared_total{tier="projection"}   0     (eventlog: 8476)
+```
+
+Every refold refused; nothing ever served from the tier; zero events compared. The
+refusal reason is `spine_incomplete`, which reads as transient — **and is not**:
+executions nine hours old refuse identically to ones seconds old.
+
+A positive control found the mechanism:
+
+```
+t+4s   complete=True   count=6    indexed_executions=1
+t+8s   complete=False  count=0    indexed_executions=0
+```
+
+**The spine walk works.** The window is a few seconds wide and closes when the
+execution finishes. `state_spine_handler` reads the worker's in-memory index and
+never calls the bounded rehydrate path the drive uses — although
+`NOETL_STATE_INDEX_REHYDRATE_ON_MISS=true` and the retained WAL holds 38,611
+events. The ratio confirms the paths are separate: **2,281 `incomplete` builds
+against 7 rehydrate attempts.**
+
+So the comparator, which by nature runs against *completed* executions, queries a
+structure that by nature holds only *in-flight* ones. **Coverage is ~0 by
+construction, not by failure** — nothing is broken; two components have
+incompatible lifetimes.
+
+Anyone reading "`READ_SOURCE=wal` is live" as "the WAL is serving reads" would be
+wrong, and no counter says so except by being zero.
+
+The mirror side is healthy, for contrast: 8 mirrored, lag well inside the 30s
+window, no divergence on any `kind`.
+
+### Next concrete steps
+
+Three options, all owner decisions (noetl/ai-meta#307):
+
+1. Have the spine route rehydrate on miss — smallest change, reuses the bounded
+   path already gated by a flag that is already `true`. Costs up to `deadline_ms`
+   on a route that currently fails fast.
+2. Point the comparator at the WAL/tier directly — removes the lifetime mismatch at
+   its source rather than papering over it.
+3. Accept and **document** that recovery covers in-flight executions only — and say
+   so where `READ_SOURCE=wal` is described.
+
+Landed meanwhile: server#364 adds
+`noetl_ehdb_projection_refold_refusal_total{reason}` so `spine_refused` stops
+laundering five causes (`no_events` / `spine_incomplete` / `source_unavailable` /
+`unparseable` / `fold_failed`) into one label. The six-verdict fail-closed
+vocabulary is unchanged.
+
+
 **Issue:** [noetl/ai-meta#257](https://github.com/noetl/ai-meta/issues/257) ·
 **Status:** 🟢 **LIVE — the event-log tier is `primary` and serving in prod (2026-08-13)** ·
 **Primary repo:** [`noetl/worker`](https://github.com/noetl/worker)
