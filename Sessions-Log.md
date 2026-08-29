@@ -7,6 +7,68 @@ pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
 
+## 2026-08-29 — #307: the projection fold stops being unmeasurable; prod live in `verify`
+
+**server v3.92.0** ([server#369](https://github.com/noetl/server/pull/369),
+ai-meta pointer `938d92d5`). Option 2 of
+[#307](https://github.com/noetl/ai-meta/issues/307): the recovery fold now falls
+back to the **durable EHDB event-log tier** when the worker's in-memory spine
+cannot answer.
+
+**Why it read as healthy.** Recovery folded only from the state-builder index,
+which holds *in-flight* executions and evicts them on completion — while the
+comparator by its nature asks about *completed* ones. Coverage was ~0 **by
+construction**, not by failure, and nothing said so except a zero, which is
+indistinguishable from quiet.
+
+**The blocker that made it more than a source swap.** `mirror_payload` never
+wrote `context`, and `WorkflowState::apply_event` reads it — it is where
+`workload`, `path` and `version` come from on the start event. A tier-sourced
+fold was therefore guaranteed to digest-differ from the Postgres fold. Simply
+repointing recovery would have reported **divergence on every execution**.
+Records written before the fix now refuse with their own reason
+(`payload_too_old`) rather than folding short and being scored as diverged — a
+false alarm that would have fired hardest immediately after shipping, on the one
+signal the comparator exists to make trustworthy.
+
+**Kind gate** — controls before and after, one variable at a time. Baseline
+(3.91.1) reproduced `spine_refused`; the *same new binary* in `spine` mode
+refused identically, so the binary was not the variable; `verify` folded a
+completed execution from the tier while the verdict and `served_tier` stayed
+put; the equivalence sweep read 4 agreed / 0 disagreed with 9 pre-v2 records
+refusing. Two positive controls proved the gate can fail: an injected phantom
+event gave `equivalent=false`, and an injection at a *lower* event_id (version
+unchanged, digest moved) gave `digest_mismatch`, `is_fault=true`. Plus eight
+unit mutations, each restored.
+
+**Prod** — inert default proven first (v3.92.0 with the mode var unset: mode
+gauge `spine=1`, coverage all-zero, e2e COMPLETED 13 events), then `verify`.
+Coverage moved off zero on completed executions; equivalence **5 agreed / 0
+disagreed** (10 pre-v2 refusing as `payload_too_old`, filling in as new
+executions land); `served_tier` **0**; `READ_SOURCE=wal`, event-log primary and
+mirror source all unchanged; restarts 0; cross-store parity resumed after the
+roll (65 events, 5 executions, all `match`, 0 divergence, all 10 self-test
+controls firing).
+
+**Two things deliberately not claimed.** `served_tier` could not move in kind —
+`projection_read_total` is 0 across *all* outcomes there because
+`load_latest` is never called by those playbooks, so the read path is
+unexercised regardless of the change. And the in-path verdict machinery
+**cannot see tier-vs-Postgres divergence**: by design it never consults
+Postgres, and `wal_projection_state` materialises *then* refolds, so it
+re-materialises from a divergent tier and agrees. Two other layers do catch it,
+both demonstrated: the continuous cross-store parity comparator and the
+equivalence sweep. That is why the flip to `tier` serving is held as a separate
+owner decision.
+
+**Also fixed in passing:** the recovery tier fold ran on a 20s timeout inherited
+from the diagnostic endpoints (now 2s); the tier is append-only behind a
+retrying drain and `apply_event` is not idempotent, so duplicate records are now
+deduped by `event_id` — Postgres cannot produce that, which is why it had to be
+handled on the way out of the tier rather than assumed away; `fold_from_wal_spine`
+removed as now-uncalled; the projection record's `mirror_source` names the source
+that actually answered instead of a constant.
+
 ## 2026-08-27/28 — Secret Manager becomes the sole source; then the IaC sweep finds a login outage waiting to happen
 
 ### The migration (complete)

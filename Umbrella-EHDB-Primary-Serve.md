@@ -2,6 +2,40 @@
 
 ## Recent activity
 
+### 2026-08-29 — the fold is measurable: recovery reads the durable tier (server v3.92.0)
+
+[#307](https://github.com/noetl/ai-meta/issues/307) option 2 shipped
+([server#369](https://github.com/noetl/server/pull/369)); **prod is live in
+`verify`** — the fold is measured and digests compared, and **nothing is
+served**.
+
+```
+noetl_ehdb_recovery_source_info{mode="verify"}                    1
+noetl_ehdb_recovery_fold_total{source="tier",outcome="folded"}    4   <-- was structurally impossible
+noetl_ehdb_projection_read_total{outcome="served_tier"}           0   <-- verify serves nothing
+equivalence sweep: agreed=5  disagreed=0  equivalent=true
+                   tier_refusals={payload_too_old: 10}            <-- pre-v2 records, fills in
+```
+
+The defect was never a failure. Recovery folded only from the worker's
+in-memory spine, which holds **in-flight** executions and evicts them on
+completion, while the comparator by its nature asks about **completed** ones.
+Coverage was ~0 *by construction*, and the only thing saying so was a zero.
+
+**The blocker that made this more than a source swap:** `mirror_payload` never
+wrote `context`, and `WorkflowState::apply_event` reads it. A tier-sourced fold
+was guaranteed to digest-differ, so repointing recovery on its own would have
+reported divergence on **every** execution. Pre-fix records now refuse as
+`payload_too_old` instead of folding short and being scored as diverged.
+
+⚠ **What `verify` does not buy.** The in-path verdict machinery is, by explicit
+design, a *tier-internal* consistency check — it never consults Postgres. And
+`wal_projection_state` materialises *then* refolds, so it re-materialises from a
+divergent tier and agrees with itself. Divergence against Postgres is caught by
+two other layers, both demonstrated in the kind gate: the continuous cross-store
+parity comparator, and the equivalence sweep. **That is the reason the flip to
+`tier` serving is a separate decision rather than a continuation of this one.**
+
 ### 2026-08-28 — `READ_SOURCE=wal` is live and serving nothing (noetl/ai-meta#307)
 
 Measured on prod, read-only:
@@ -166,6 +200,15 @@ assertion that carries the fix is E1's **second wave**, run after the
 cached-negative window has provably lapsed with the service still dead.
 
 ## Next concrete steps
+
+0z. **The `tier` serve-flip — awaiting an owner decision.** Prod is on `verify`
+    (measured, serves nothing). Before flipping `NOETL_EHDB_RECOVERY_SOURCE=tier`:
+    let the equivalence sweep accumulate coverage past the `payload_too_old`
+    backlog (it can only attest to executions completed *after* the v3.92.0
+    deploy), confirm `equivalent=true` on a meaningful denominator, and decide
+    knowingly that the in-path verdict cannot detect tier-vs-Postgres divergence
+    — the cross-store parity comparator and the sweep are the layers that can.
+    Rollback is one env var: unset it, back to pre-#307 behaviour.
 
 0. ✅ **DONE — the flip shipped 2026-08-13.** Both parked decisions resolved by
    the go-live: `replicas: 1` accepted, and the staged changes applied (the
