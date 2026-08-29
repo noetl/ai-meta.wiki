@@ -7,6 +7,49 @@ pick up where the last one ended.
 
 <!-- SESSIONS-LOG-TOP -->
 
+## 2026-08-29 (later) — the catalog gets a log, a relation, and full coverage; #311 closed
+
+**server v3.94.0 · worker v5.124.0 · cli v4.22.0 · gateway guards** (ai-meta
+pointer `bdf2fda1`). Everything **inert by default**.
+
+**#311 — resolved, and then proved.** pgbouncer now seeds its userlist from
+Secret Manager via a CSI mount before the image entrypoint runs, so the stale
+password in `DATABASE_URLS` is never consulted. Hours later Autopilot
+rescheduled the pod again — *the exact trigger of the 12-hour outage* — and the
+new pod re-seeded `"noetl" → 44 chars` with **0 auth failures and 0 workload
+restarts**. The hourly cleanup CronJob's 18:00Z run also succeeded, confirming
+the earlier Error pods were pre-recovery residue.
+
+**Catalog step 2 + 3.** `noetl.catalog` was never event-sourced — `register` is a
+direct `INSERT` — so the relation had nothing to fold. Registration now emits
+into `StoreTier::Catalog`, deliberately **not** the event log: a catalog record
+has no `noetl.event` row, so appending one there would make the cross-store
+parity comparator report `extra_event`, which pages.
+
+**The backfill, and the trap it avoids.** Re-posting the existing catalog through
+`register` would run `MAX(version)+1` and create a second version of all 2,528
+entries — describing the catalog by doubling it. `POST /api/catalog-log/backfill`
+emits each row's **existing** version and never touches `noetl.catalog`. Coverage
+went 4 → **2,528 / 2,528**, `fold_missing` 0, 2,528 digests compared with **0
+mismatched**, and a re-run emits nothing.
+
+**Three truncation defects the gate caught**, each reporting a wrong answer as a
+smaller one: the worker's scan hardcoded `limit=100` so a fold over 2,528 records
+folded a 100-record prefix (and the server's own cap-check could not see it — *a
+cap the requester cannot observe is worse than a small one*); a whole-log scan
+**cannot work at all** against the 1 MiB frame cap on a 6,553,796-byte log, so
+the fold pages **adaptively** because one entry can be 267 KB; and
+`verify_endpoint` did its own unpaged read, becoming a verifier that stopped
+working at exactly the coverage it exists to confirm.
+
+**CLI + gateway.** `noetl catalog load <paths…>` bulk-loads a tree in batches with
+a per-file outcome and **refuses credentials** rather than registering secret
+material as catalog entries. The gateway needed **no routing change** — the proxy
+is generic `/noetl/{*path}` → `/api/{path}` — so the property is now *tested*
+rather than assumed, including that the proxy stays auth-gated. ⚠ The first
+mutation run there proved nothing: `noetl-gateway` is binary-only, so
+`cargo test --lib` runs no tests and the mutations appeared to pass.
+
 ## 2026-08-29 — #307: the projection fold stops being unmeasurable; prod live in `verify`
 
 **server v3.92.0** ([server#369](https://github.com/noetl/server/pull/369),
