@@ -5,6 +5,55 @@ ecosystem.  Each entry links to the durable artefacts (PRs,
 commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
+## 2026-08-30 — the durability window is measured, and it found three things
+
+**Landed.** The EHDB [#324](https://github.com/noetl/ehdb/issues/324) remediation
+set: five inert PRs (ehdb#333–#337) closing F1–F5, plus worker#291/#292/#293
+putting the instrument on prod (**v5.125.0 → v5.125.1 → v5.125.2**).
+
+**⭐ The finding, measured on prod.** First reading of
+`ehdb_l0_unreplicated_age_seconds` on the command-bus engine: **387 → 404 → 451
+→ 497 s, monotonic**, 4 acknowledged records on one disk,
+`replicated_lag_seconds_count 0` — nothing had ever reached the substrate. At the
+same instant `ehdb_feed_total_lag 0` and `ehdb_l0_out_of_order_appends 0`
+reported perfect health. F3 stopped being an argument from reading
+`should_seal()` and became a number.
+
+**⚠⚠ Two of the three findings were in my own work, and both came from deploying
+rather than reading.**
+
+1. **The window shipped on the wrong log.** The writer hosts *two* L0 engines —
+   `/data/cmdbus` (:9102) and `/data/eventbus` (:9106) — and v5.125.0
+   instrumented the command bus while the tier that is `primary` on prod is the
+   event one. Both render `ehdb_l0_*` and share the same helpers, so a grep finds
+   one wiring and stops. Fixed in worker#292.
+2. **Crash-recovered records were invisible.** The tracker was seeded only by
+   `append_record`, and recovery does not go through it — so after an unclean
+   exit a shard reported 0 pending. **The instrument was quietest at the moment
+   of greatest risk.** Fixed in ehdb#338 + worker#293. Notable: `PartWriter`
+   already restarted its age clock on recovery, so the two halves had drifted and
+   one had to be wrong.
+
+⚠ A self-correction worth recording: my first probe of :9106 got `Connection
+refused` and I nearly filed that as the defect. It binds ~37 s after start, after
+the three group resumes — a timing artifact. The real finding was the missing
+families.
+
+**Everything ships inert.** Fencing counts and refuses nothing; the election
+issues tokens without being authoritative; the age-seal trigger is default-off;
+no prod storage changed.
+
+**🔴 Four gates remain, owner-gated**, three touching the live writer path on an
+already-`primary` tier — `playbooks/324-four-gates/`. Two ordering hazards
+recorded: **enforce-before-election is an outage, not a degradation**, and **G4
+would fail on prod as it stands** (the tier dir is nested inside the writer dir
+on one PVC).
+
+**Also:** `playbooks/261-durability-soak/` — ⚠⚠ a saturating soak **cannot
+detect** the defect it is run to measure, so the design mandates a deliberately
+quiet arm; ehdb wiki invariants refreshed (the page claimed "detected by nothing"
+for two invariants that now have detectors).
+
 <!-- SESSIONS-LOG-TOP -->
 
 ## 2026-08-29 (later) — the catalog gets a log, a relation, and full coverage; #311 closed
