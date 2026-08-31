@@ -5,6 +5,85 @@ ecosystem.  Each entry links to the durable artefacts (PRs,
 commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
+## 2026-08-31 — the Python platform is gone, and #307's real blocker turns out to be a mirror gap
+
+**Landed.** The legacy Python platform is retired: `noetl#697` (the macOS fork
+crash fix), `#698` (stop building the `ghcr.io/noetl/noetl` image) and `#699`
+(**523 files, 132,650 deletions**) are all merged. What remains of `noetl/noetl`
+is the thing it was supposed to be — the maturin/PyO3 CLI wrapper
+(`packaging/pypi`, PyPI `noetl` **5.0.0**) plus `schema_ddl.sql`, which the Rust
+deploy still provisions from. The wheel was rebuilt from merged `main` and
+installs clean: `noetl`/`ntl --version` -> 4.21.0, `import noetl` -> 5.0.0.
+
+⚠ **Deleting the source did not close the DR path** — that was the surprise.
+`ghcr.io/noetl/noetl:v2.8.9` and `:latest` are still pullable (verified, HTTP
+200), and the fresh-stack playbook *deploys a published image*; it does not
+build one. So `ops#290` was the thing that actually closed it, with explicit
+refusals rather than silent repointing — the real `deploy_noetl` step body was
+extracted and executed, exit 1. `ci/manifests` stayed **byte-identical**, so
+nothing production applies changed.
+
+**A machine-readable playbook schema exists again** (`cli#82`): `noetl schema
+[--output]`, draft 2020-12, generated from a real Rust document model in
+`noetl-executor` — 22 new types covering the policy/output/loop surface that had
+**no Rust type anywhere**, while `policy:` appears in 61 of 202 real playbooks.
+**279/279 real playbooks validate**; a malformed one fails 11 of 12 mutations. A
+staleness guard regenerates and diffs the artifact, so it cannot silently rot.
+⚠ `Step.next` is **documented, not constrained** — the legacy shorthand forms
+still parse, so a malformed `next:` is not caught.
+
+**The D1 durability window is observed on production, not asserted.** Idle it
+reads 0.000 forever. Under a bounded 180-execution burst it sawtooths and
+resets, peaking at **5.251s** against `SEAL_MAX_AGE_MS=5000`. ⚠ The bound is
+**~5s plus one sweep interval**, not a hard 5.000s ceiling — alert above it, not
+at it. Catalog verify agreed **180/180**. No writer/server/pgbouncer restarts;
+the 12 client timeouts were KEDA scaling the user pool 2 -> ~20 and cold-starting.
+
+### #307 is reframed, and neither fold fix is the blocker
+
+Two content-level fold defects were found and merged, both inert on prod:
+
+* The tier reader disagreed with the Postgres reader on the *same* value —
+  `worker_id` serialised as a JSON number read as `None`, and a jsonb `null`
+  `context` that only one side filtered. Fixed symmetrically.
+* ⚠⚠ **The microsecond normalisation was reversed, against a comment that
+  forbade reversing it.** That comment cited one execution showing truncation
+  and said "re-run the diff endpoint before changing this". It was re-run:
+  across **11 executions / 263 events**, 9 round, 1 truncates, 1 mixed. *Both*
+  observations are correct — `noetl.event.created_at` is written by more than
+  one path and they disagree. Rounding is chosen because it is right for 9 of
+  11, and the minority execution is kept as a live assertion. The earlier sample
+  could not distinguish the rules because every event it examined had a
+  remainder below 500 ns, where the two agree.
+
+⚠⚠ **The real blocker is a mirror gap, not the fold.** ~60% of disagreements are
+missing events — Postgres n=30, tier n=29 — pinned to event `352701148234289152`
+on execution `352701018137436160`, with `pending=0` and
+`unmirrored_by_design=0`, i.e. a genuine drop. Cause: **three `noetl.event`
+INSERT sites never mirror**, and one of them,
+`services::internal::project_events` (the projector sink), had written
+**5,088** events on prod with none reaching the tier. The #263 guard could not
+see it because it counts inserts **only in `events.rs`**.
+
+The durable fix landed (`server#382`): the guard now walks `src/**/*.rs` at test
+time, so a *new file* is caught, and every insert site must be registered as
+mirroring, mirrored-by-a-named-caller, by-design, or pending-fix — with **no
+default**. `UNMIRRORED_BY_DESIGN` is deliberately empty. The actual mirror
+(`server#383`) is **staged and unmerged**: it changes runtime behaviour on a hot
+path, so it wants a human awake. Its deploy runbook is on the PR.
+
+### Also
+
+`ops#292` finished the deprecated-verb sweep in `ci/bootstrap` — ⚠ scope widened
+deliberately, because a verb-only substitution would have shipped commands that
+still do not run: `noetl run` takes no trailing `--host`/`--port` (they are
+global flags before the subcommand) and the adjacent `register` lines were
+broken the same way.
+
+⚠ **`noetl/cli` has a `v4.23.0` tag with no publish.** semantic-release tagged
+it on the `cli#82` merge and `release-cli` (which runs `cargo publish`) failed;
+crates.io is still on 4.22.0. Not retried — left for the owner.
+
 ## 2026-08-30 — the durability window is measured, and it found three things
 
 **Landed.** The EHDB [#324](https://github.com/noetl/ehdb/issues/324) remediation
