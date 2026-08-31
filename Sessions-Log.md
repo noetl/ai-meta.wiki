@@ -5,6 +5,74 @@ ecosystem.  Each entry links to the durable artefacts (PRs,
 commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
+## 2026-08-31 (later) — the archive lands, the truncate parks, and the 4.6% alarm dissolves
+
+**Deployed.** Prod is on **server v3.99.2**. Three fixes landed and one was
+gated back off:
+
+* `worker_id` / `context` reader asymmetry (server#380) — the tier read
+  `worker_id` only as a JSON string and filtered a jsonb `null` `context` that
+  the Postgres side kept. Fixed symmetrically.
+* `created_at` **producer unification** (server#384) — the column is
+  microseconds, a `DateTime<Utc>` is nanoseconds, and the two writers reduced
+  differently: sqlx's binary bind TRUNCATES, the SQL text cast in
+  `project_events` ROUNDS. Now reduced once at construction, so both writers and
+  the mirror carry the identical value and the fold rule is a no-op.
+  ⚠⚠ This reversed a code comment that forbade reversing it — and *both* prior
+  measurements were right; the question simply had two answers.
+* ⚠ **The sink mirror is gated OFF** (`NOETL_EHDB_SINK_MIRROR`, server#385).
+  server#383 closed #307's missing-event class and introduced the opposite
+  defect: on one execution the tier held **45 records against 30 authoritative**
+  — 11 duplicates plus 4 orphans. Mechanism **not pinned**;
+  [#313](https://github.com/noetl/ai-meta/issues/313) tracks it. Post-gate
+  executions verify clean (`auth == tier == matched`, zero divergences).
+  A tier holding *more* than the system of record is the worse failure, so the
+  missing-event fix was traded away deliberately.
+
+### The archive is complete; the truncate is parked
+
+`gs://shastaratech-noetl-prod-eventlog-archive-20260831` — UBLA locked, public
+access prevention enforced, 0 public bindings. **6.95 GB** dump carrying
+**1,020,651** event rows across all partitions, `catalog` 1,469 (cross-checks
+live exactly), plus the three MD5-verified tier stores.
+
+⚠ **The first export reported `DONE` with no error and contained ZERO rows** —
+1,974 bytes. `noetl.event` is `PARTITION BY RANGE`, so `--table=noetl.event`
+dumped the parent definition and none of the data. Trusting the exit status
+would have deleted a million rows against an empty archive.
+
+The **TRUNCATE is owner-run and not executed** — there is no SQL write path from
+an agent session (`/api/postgres/execute` is disabled, `psql` has no password,
+the admin surface offers only report/rehearse). SQL, FK analysis and the
+`projection` vs `projection_snapshot` hazard are in
+`playbooks/event-history-archive/`.
+
+### The "tier holds 4.6% of the log" alarm was not a defect
+
+95.6% of the 1,020,651 events **predate the tier's ~2026-08-13 enablement**.
+Within its own window the tier holds **47,060 against 45,109** authoritative —
+**104%**, a surplus matching #313, not a shortfall. Retention/GC and
+selective-mirroring were both ruled out with evidence.
+
+⚠ Three magnitudes were reported wrong before this landed — "19 days", "78 days"
+and "5,001,000 events" — each from measuring a **copy** (the tier) or a broken
+paginated count whose cursor never advanced. The reliable number came from the
+`pg_dump` output, i.e. the source.
+
+### Also
+
+`noetl` **4.23.1** and `noetl-executor` **0.9.0** published to crates.io — the
+executor needed a version bump because cli#82 added a `json-schema` feature that
+the published 0.8.0 did not have, and the workflow's skip-guard therefore never
+republished it. ⚠ **`v4.23.0` is tagged but never published** and never will be;
+the registry went 4.22.0 → 4.23.1.
+
+`server#382` widened the #263 insert guard to walk `src/**/*.rs` at test time
+rather than one file, and `server#379` brought the platform DDL into the server
+repo behind a drift check. The SAFE-INTERNAL naming pass landed as worker#303
+(42 symbols) with the env-var tier retracted to **zero**, and two dead
+`GCPToken*` types were deleted after a cross-repo reachability check.
+
 ## 2026-08-31 — the Python platform is gone, and #307's real blocker turns out to be a mirror gap
 
 **Landed.** The legacy Python platform is retired: `noetl#697` (the macOS fork
