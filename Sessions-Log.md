@@ -5,6 +5,34 @@ ecosystem.  Each entry links to the durable artefacts (PRs,
 commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
+## 2026-09-01 (later) — worker v5.129.1 published; the writer is NOT yet running it
+
+The owner lifted the publish hold for worker#304 only. Merged as `5e8d006`;
+semantic-release produced **v5.129.1** (`fix(ehdb):` → patch), `verify-version`
+passed, and all seven `release.yml` jobs succeeded including `publish-ar`.
+
+Verified rather than assumed: the tag contains the merge commit, the ehdb pin
+inside the tagged build is `0980183` (both ehdb#346 and ehdb#347), and 11 metric
+render sites are present. The AR image
+`@sha256:a6e578c623dce…` is **linux/amd64**, matching the prod nodes — and the
+current v5.129.0 is single-arch too, so that is the established AR pattern rather
+than a defect (the multi-arch index lives on GHCR).
+
+⚠⚠ **Publishing changed nothing on the running system.** The writer StatefulSet is
+pinned by digest to `@sha256:1c7d5387…` and still reports
+`noetl_worker_build_info{version="5.129.0"}`. The pruning code only executes
+inside the writer process, so `/data/cmdbus` continues to grow at the measured
+~12 GB/day against 18.6 GB free — about **36 hours from 07:00Z**. Until the
+rollout happens the hand-relocation stopgap is still required, and it buys ~36h
+per application.
+
+⚠ Worth recording: the fleet is already split — the three worker *Deployments*
+run digest `42145c01…` (**v5.124.0**) while the writer runs v5.129.0. Rolling the
+writer alone does not widen that.
+
+The rollout itself was NOT performed — it is a separate owner decision. Blast
+radius is one pod; rollback is one `kubectl set image` back to `1c7d5387…`.
+
 ## 2026-09-01 — an 8-hour silent dispatch outage, its cause, and the reason nothing paged
 
 **A prod outage, found and fixed.** Every `POST /api/execute` returned 500:
