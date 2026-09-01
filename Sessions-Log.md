@@ -5,6 +5,115 @@ ecosystem.  Each entry links to the durable artefacts (PRs,
 commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
+## 2026-09-01 — an 8-hour silent dispatch outage, its cause, and the reason nothing paged
+
+**A prod outage, found and fixed.** Every `POST /api/execute` returned 500:
+
+```
+EHDB command publish: EHDB publish failed: ehdb publish connection closed before ack
+```
+
+`/data/cmdbus` was **100% full, 0 bytes free**. The actual command data was
+**71.8 MB**; the manifest was **19.4 GB**. `ehdb-l0` writes a *full* manifest
+snapshot per version, nothing ever reads one (`LATEST` is the only manifest the
+engine loads), and nothing pruned one — so snapshot *size* grows with part count
+while snapshot *count* grows with write count. 6,770 snapshots, 75 KB → 5.0 MB
+each. Quadratic.
+
+⚠⚠ **The reason it took hours: the writer looked perfectly healthy.**
+`serve_ingest` answered `append_batch` failure with a bare `return` — error
+discarded, socket dropped, no log, no metric. Pod `Ready`, `restarts=0`, all
+nine listeners bound, **0 ERROR and 0 WARN lines**. Diagnosis burned rounds
+ruling out DNS, endpoints, selector drift, pod-IP staleness and image mismatch,
+all of which checked out fine, because the one component that knew was silent.
+A full volume and a serde-incompatible record produced byte-identical symptoms.
+
+⚠ **I first told the owner my writer restart caused it. It did not** — the
+manifest growth long predates it. Read the timeline off part/manifest mtimes and
+controllerrevisions, not off "what did I just touch".
+
+**Mitigation** (during the incident): 6,747 superseded snapshots *relocated*, not
+deleted, to `/data/eventbus/cmdbus-manifest-archive-20260901`. 100% → 1%.
+
+**Then a second problem, which the clean-slate truncate caused.** Dispatch worked
+but the system pool sat at lag 78–86 and never drained; a burst degraded to 37/60
+with 23 timeouts at p50 **1997 ms**. **53 pre-truncate executions were in an
+infinite re-drive loop** — `WAL chain incomplete; returning no-op, server
+reconcile will re-drive` — with *freshly issued* command ids each cycle.
+`spawn_orchestrator_reconciler` polls `orch_cache.active_executions()` every 8s
+with no attempt cap, and `OrchStateCache` is an unbounded map whose only removal
+is `evict()` on terminal. Its own doc comment carries the broken assumption:
+*"progress is guaranteed"* — true only while the missing events are still coming.
+Fixed by a server restart after **verifying nothing rehydrates the cache from the
+4,647 surviving `noetl.execution` rows**. Lag 82 → 0; next burst **30/30 at p50
+199 ms**.
+
+**Equivalence on the clean slate — 30 executions, prod v3.99.2:**
+
+| measure | result |
+| :-- | :-- |
+| `same_version` / `applied_count` / input field census | **30/30 (100%)** |
+| input events equal post-normalisation | **30/30 (100%)** |
+| folded state identical / digest equal | **8/30 (26.7%)** |
+
+**Data equivalence is 100%.** All 22 divergent executions diverge at one path,
+`/steps/loop_test/iteration_command_ids/N`, and a multiset compare proves **all
+22 are pure permutations** — same ids, reordered, genuine divergence **zero**.
+The fold digests an order-sensitive array whose order is not deterministic across
+stores ([#314](https://github.com/noetl/ai-meta/issues/314)). Until canonicalised
+the oracle cannot gate a serve-flip: it reports ~73% divergence on identical
+data, and a real divergence would be lost in that noise.
+
+⚠ I nearly reported **0%** — the real keys are `/postgres/*` and `/comparand/*`,
+and `input_event_diffs_post_normalisation` (empty) is distinct from the raw list.
+**Dump the key structure before computing a rate off a nested response.**
+
+**Landed**
+
+- **ehdb#346** — bounded manifest retention. `L0Config::manifest_retain`
+  (default `LATEST` + 32). Growth goes quadratic → linear in part count.
+  ⚠⚠ **A mutation disproved my own design note**: I documented the O(1)
+  per-write delete as what bounds growth and the sweep as "only for backlogs".
+  Removing the sweep leaves **6** snapshots instead of 4 after 40 writes, with
+  stragglers arbitrarily old (v6, v49 among v77–v80) — two producers write
+  versions, so a file can land *after* the delete meant to evict it looked.
+  **The sweep is the guarantee.**
+- **ehdb#347** — `tracing::warn!` + `ingest_append_failed` / `ingest_decode_failed`
+  at both silent `return` sites, counted **separately** because the remedies are
+  unrelated. Logs throttle 1-in-256; **counters never throttle**, with a test.
+- **ops#294** — three alert policies declared (**not applied**: the metrics do
+  not exist in GCM until worker#304 ships, and applying over absent series is the
+  same "absent looks healthy" failure this whole thread is about).
+
+**Held at the merge gate** (each fires a publish)
+
+- **worker#304** — ehdb pin `229ab6a` → `0980183` + four series rendered
+  **unconditionally** so they appear at zero. CI green, 736 tests pass.
+- **server#386** — [#264](https://github.com/noetl/ai-meta/issues/264): the
+  parity endpoint stops writing the counters its own alert reads. Also gates the
+  control counter and the ratio-feeding outcome counter, and the response now
+  says `"metrics_recorded": false`. 968 tests pass.
+
+**Opened:** [#314](https://github.com/noetl/ai-meta/issues/314) fold-digest
+ordering, [#315](https://github.com/noetl/ai-meta/issues/315) unbounded reconcile
+re-drive, [#316](https://github.com/noetl/ai-meta/issues/316) projection-parity
+has **no sampler** — its divergence series only moves when a human queries it, so
+a real divergence there is invisible today.
+
+**Method notes worth keeping**
+
+- ⚠⚠ **A mutation that fails to apply reports a false green.** One
+  LATEST-protection mutation hit a Python `AssertionError` on a wrong indent
+  assumption and the suite returned "5 passed" — the *unmutated* result. Assert
+  the mutation landed in the source before trusting what the tests say.
+- ⚠ **A sanity control caught a broken command**: a repo-wide grep returned 0 for
+  a symbol I knew existed (zsh glob-expanding `--include`), which would otherwise
+  have read as "the codebase is clean".
+- ⚠ **Election/fencing is not the gap it looks like.** `ShardElection` has no
+  call sites — but that is already deliberate and documented, and made legible on
+  the scrape as `ehdb_election_active 0`. Fencing *is* wired in the worker. My
+  first grep missed it by being scoped to the ehdb repo alone.
+
 ## 2026-08-31 (later) — the archive lands, the truncate parks, and the 4.6% alarm dissolves
 
 **Deployed.** Prod is on **server v3.99.2**. Three fixes landed and one was
