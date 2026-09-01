@@ -5,6 +5,46 @@ ecosystem.  Each entry links to the durable artefacts (PRs,
 commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
+## 2026-09-01 (evening) — the writer is rolled; the leak is closed on prod
+
+Owner lifted the hold for the rollout. `statefulset/noetl-cmdbus-writer` moved to
+`@sha256:a6e578c6…` (**v5.129.1**, verified pullable HTTP 200 before rolling —
+never roll to a tag or an unbuilt digest).
+
+| | before | after |
+| :-- | --: | --: |
+| running version | 5.129.0 | **5.129.1** |
+| manifest snapshots | 172 | **32** |
+| manifest bytes | 870.9 MB | **168.8 MB** |
+| `/data/cmdbus` used | 943.8 MB | **242.3 MB** |
+| available | 18.6 GB | **19.3 GB** |
+| `manifest_versions_pruned` | — | **188** |
+| `manifest_versions_retained` | — | **32** (the configured bound) |
+| `ingest_append_failed` | **absent** | **present, 0** |
+
+Space was *reclaimed*, not merely held. `drift-audit.sh volumes` went from 2 DRIFT
+to **all OK** — the same mechanical check, before and after.
+
+Bonus: the eventbus L0 engine pruned too (manifest 356 MB → 28 MB). Both engines
+in the writer process share the retention policy.
+
+⚠⚠ **Pruning is not visible immediately after a roll and that is not a defect.**
+At 1 append it read `pruned 0 / retained 0` and the snapshot count had *risen*
+172 → 173. The sweep runs once per `retain` manifest writes, so it had not fired.
+A 120-execution burst (108/120 at p50 277 ms, no 500s) drove it, and pruning
+completed. Drive traffic before concluding the fix is inert. Note also that
+`retained` is only written by the sweep, so until the first sweep it reads 0 —
+indistinguishable from "0 retained".
+
+⚠ The burst's backlog briefly took system-pool lag to 107 and it *grew* across
+three samples before draining. That reads exactly like the #315 re-drive loop; it
+was not. Only 2 re-drives in 5 minutes, both **old pre-truncate execution ids**.
+It resolved on its own: 100/100 executions terminal, lag **0**.
+
+Dispatch verified before and after the roll. Pod Ready, 0 restarts, all listeners
+bound, 0 errors. Rollback to `@sha256:1c7d5387…` was staged throughout and not
+needed.
+
 ## 2026-09-01 (later) — worker v5.129.1 published; the writer is NOT yet running it
 
 The owner lifted the publish hold for worker#304 only. Merged as `5e8d006`;
