@@ -123,6 +123,38 @@ eliminated. The queue was still pinned at 512 ten minutes after the load stopped
 **So the tail is now cleanly P1-bound.** More drain concurrency cannot help — 8
 parallel POSTs still land behind one writer taking ~4 ms `fsync` per append.
 
+### ⚠⚠⚠ And then the improvement turned out to be partly an artifact
+
+Checking the mirror's **success** counters after the run:
+
+```
+v3.100.3 (serial)         mirrored=3541  unavailable=70    degraded=84     ->  4.2% fail
+v3.100.4 (concurrency 8)  mirrored=101   unavailable=10087 degraded=1882   -> 99.2% fail
+```
+
+The relay is a **single-pod headless service** and does not tolerate 8 concurrent
+POSTs; a direct probe from the server pod succeeds instantly, so it is the
+concurrency rather than the relay being down.
+
+**This is why the drain looked fast.** `queue_full_inline 0` and `emit_mirror
+0.000 s` read as the fix working; the drain was fast because deliveries were
+**erroring out quickly**. A failure path faster than the success path flatters
+every latency metric that measures it — and there was no success-rate series
+beside the latency one, so an improvement and a fault were indistinguishable.
+
+⚠ Compounding it: `deliver` handles a relay error by logging and **dropping the
+batch** — no retry, no re-queue. Pre-existing, but this moved it from 4% to 99%,
+so roughly 12,000 batch deliveries were lost from the tier in that window. That
+matters for anything reading the tier as an oracle ([#258], [#263], [#313],
+[#314]).
+
+Filed as [#320](https://github.com/noetl/ai-meta/issues/320). **Not an active
+incident** — prod idle, queue depth 0, zero deliveries in 60 s, and the tier is
+not serving reads on this server. Mitigation is
+`NOETL_EHDB_EVENTLOG_MIRROR_DRAIN_CONCURRENCY=1` (keeps server#394) or an image
+rollback to v3.100.3; **applying it needs an operator** — the change was blocked
+for this session.
+
 ⚠ Two rig defects surfaced: a **SKIP row reads like a collapse** (`0 0 0` with
 `-` latencies is the only tell), and **levels run back-to-back with no drain
 interval**, so each inherits the last one's backlog — the two best rows both had
