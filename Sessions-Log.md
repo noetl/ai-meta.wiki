@@ -76,7 +76,7 @@ submits go inline → requests slow → more in flight → queue stays full.
 | `queue_full_inline` | 908 (24.6%) | 88 (2.8%) |
 | `emit_mirror` mean | 1.68 s | 0.38 s |
 | mirror lag mean | 170 s | 24 s |
-| rig c=1 p50 / p95 | 510 ms / 14,910 ms | **90–120 ms / 2,820–3,070 ms** |
+| rig c=1 p50 / p95 | 510 ms / 14,910 ms | **120–150 ms** / 2,820 **and 12,050 ms** |
 | rig c=2 p50, ok/err | 5,730 ms, 17/2 | **190 ms, 47/0** |
 
 Mutations, each verified to fail the intended guard: reordering without
@@ -87,6 +87,46 @@ read-cutover.
 
 Live freshness control on prod: 25/25 recent executions resolved
 `test/simple_loop` to the **highest** of its four versions.
+
+### ⚠⚠ The bistability is NOT gone, and my "after" p95 was one rep
+
+Full clean curve, 1/2/4/6/8/10 × 2 reps, nothing probing the server:
+
+```
+rep conc submit ok  err p50ms  p95ms  sched
+1   1    46     46  0   120    2820   5s
+1   2    46     46  0   140    11010  6s
+1   4    20     8   12  30040  30080  6s
+1   6    0      0   0   -      -      64s   <- SKIP, no generator scheduled
+1   8    91     81  10  3430   30040  49s
+1   10   36     7   29  30040  30050  54s
+2   1    19     19  0   150    12050  6s
+2   2    35     34  1   150    8000   6s
+2   4    32     20  12  7550   30150  6s
+2   6    18     0   18  30030  30110  6s
+2   8    24     0   24  30040  30210  5s
+2   10   102    84  18  7230   30030  49s
+```
+
+c=8 goes **81 ok → 0 ok** and c=10 goes **7 ok → 84 ok** between two runs of the
+same configuration. That is the original cliff, not a softened one.
+
+I had reported p95 14,910 → 3,070 ms at c=1 from a **single rep**; the repeat
+read **12,050 ms**. One sample of a bimodal distribution, published as the
+distribution — the same error as §4, one level down. **p50 is the part that is
+genuinely reproducible** (510 → 120/150 ms at c=1; 5,730 → 140/150 ms at c=2).
+
+Run-wide deltas: inline fallback **24.6% → 8.3%**, `emit_mirror` **1.68 → 0.78 s**,
+lag **170 → 67 s**, `publish_deferred` **+0**. Everything ~2-3× better; nothing
+eliminated. The queue was still pinned at 512 ten minutes after the load stopped.
+
+**So the tail is now cleanly P1-bound.** More drain concurrency cannot help — 8
+parallel POSTs still land behind one writer taking ~4 ms `fsync` per append.
+
+⚠ Two rig defects surfaced: a **SKIP row reads like a collapse** (`0 0 0` with
+`-` latencies is the only tell), and **levels run back-to-back with no drain
+interval**, so each inherits the last one's backlog — the two best rows both had
+~50 s of Autopilot scheduling in front of them, which is free drain time.
 
 ### ⚠ Two traps I walked into
 

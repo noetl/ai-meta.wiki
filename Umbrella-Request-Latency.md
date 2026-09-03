@@ -86,10 +86,55 @@ queue stays full. A run stays under the knee or falls through it.
 | 2026-09-03 | P2 shipped — four catalog reads → one, no cache introduced | server#394 |
 | 2026-09-03 | **P0 shipped — concurrent mirror drain** (**v3.100.4**, live) | server#395 |
 
+## The validated curve — and what it says
+
+Clean run on v3.100.4, 1/2/4/6/8/10 × 2 reps, nothing probing the server.
+
+```
+rep conc submit ok  err p50ms  p95ms  sched
+1   1    46     46  0   120    2820   5s
+1   2    46     46  0   140    11010  6s
+1   4    20     8   12  30040  30080  6s
+1   6    0      0   0   -      -      64s   <- SKIP, no generator scheduled
+1   8    91     81  10  3430   30040  49s
+1   10   36     7   29  30040  30050  54s
+2   1    19     19  0   150    12050  6s
+2   2    35     34  1   150    8000   6s
+2   4    32     20  12  7550   30150  6s
+2   6    18     0   18  30030  30110  6s
+2   8    24     0   24  30040  30210  5s
+2   10   102    84  18  7230   30030  49s
+```
+
+### ⚠⚠ Verdict: the bistability is NOT gone
+
+c=8 goes **81 ok → 0 ok** and c=10 goes **7 ok → 84 ok** between two runs of the
+same configuration. That is the original cliff, unchanged in character. Only
+c≤2 is now consistently fast and clean.
+
+### ⚠⚠ And the first "after" p95 was one rep
+
+p95 14,910 → 3,070 ms at c=1 was published from a **single sample**; the repeat
+read **12,050 ms**. One sample of a bimodal distribution reported as the
+distribution — the same mistake as §4, one level down. **p50 is what is
+genuinely reproducible**: 510 → 120/150 ms at c=1, 5,730 → 140/150 ms at c=2.
+
+Run-wide deltas: inline fallback **24.6% → 8.3%**, `emit_mirror`
+**1.68 → 0.78 s**, lag **170 → 67 s**. Everything ~2–3× better; nothing
+eliminated. The queue stayed pinned at depth 512 ten minutes after the load
+stopped, so the backlog outlives the traffic that made it.
+
+**The tail is now cleanly P1-bound.** More drain concurrency cannot help: 8
+parallel POSTs still land behind one writer taking ~4 ms `fsync` per append.
+
 ## Next concrete steps
 
-1. **Full validated curve** at 1/2/4/6/8/10 × 2 reps on v3.100.4, including
-   whether the bistability is *gone* rather than merely improved on average.
+1. **Fix two rig defects before the next capacity measurement.** A SKIP row
+   (`0 0 0` with `-` latencies) reads like a total collapse at a glance; and
+   levels run back-to-back with **no drain interval**, so each inherits the
+   previous one's backlog — the two best rows both had ~50 s of Autopilot
+   scheduling in front of them, which is free drain time. Neither number can be
+   read as steady-state capacity until the queue settles between levels.
 2. **Tune the drain against the writer.** `DRAIN_MAX_BATCHES` (more records
    coalesced per POST, hence fewer `fsync`s) is the likelier lever than more
    concurrency, because the writer is the ceiling — but it risks the tier's page
