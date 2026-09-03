@@ -5,6 +5,115 @@ ecosystem.  Each entry links to the durable artefacts (PRs,
 commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
+## 2026-09-03 — the tail was the mirror, and my published diagnosis was wrong
+
+**Headline:** server **v3.100.4** is LIVE on prod. The p95 tail and the
+run-to-run bistability on `POST /api/execute` were the event-log mirror falling
+back to inline delivery — **not** the command-publish retry budget I had named
+in [#319](https://github.com/noetl/ai-meta/issues/319) §4.
+
+### ⚠⚠ The correction, first, because it is the durable part
+
+§4 identified the 10 s publish retry as the tail. It was assembled from
+**constants read in source** — a 10 s deadline, 32 attempts, an exponential
+backoff. That supports a claim about what *could* happen; it was published as
+what *was* happening, with no instrument that could contradict it.
+
+server#393 shipped the fix (**v3.100.3**) and the counter it added read:
+
+```
+noetl_ehdb_command_publish_deferred_total 0
+```
+
+Zero, across a full load run — the publish always succeeded inside 500 ms — and
+p95 stayed at 14.9 s.
+
+**A hazard visible in the source is not the cost visible in production.** Build
+the instrument before publishing the conclusion. server#393 stays as a correct
+defensive change that fixes nothing that was happening.
+
+### What it actually was
+
+`emit_mirror` measured **1.68 s mean on the request path**; everything else was
+noise (`emit_publish` 50 ms, `emit_should_publish` 2 µs). `MIRROR_ASYNC=true`
+was set and the queue *was* armed — and still:
+
+```
+queue_total{outcome="enqueued"}             2463
+queue_total{outcome="enqueued_after_wait"}   327
+queue_total{outcome="queue_full_inline"}     908    <- 24.6%
+```
+
+**A quarter of all batches went back onto the request path**, at up to 10 s each
+(5 s enqueue timeout + 5 s POST), three events per request. Mean queue lag
+**170 s**; only 56 of 2,790 batches drained inside 10 s.
+
+`deliver_pass` coalesced per execution and then POSTed **strictly one at a
+time** — throughput `1 / relay-round-trip` regardless of how many independent
+executions waited, while its own comment already said different executions are
+independent. It explains the bistability better than §5 did: queue fills →
+submits go inline → requests slow → more in flight → queue stays full.
+
+### What landed
+
+| PR | what | release |
+| :-- | :-- | :-- |
+| server#393 | P3 — on-path publish bounded to 500 ms, background continuation carries the remaining deadline | v3.100.3 |
+| server#394 | P2 — **four** reads of one `noetl.catalog` row collapsed to one | v3.100.4 |
+| server#395 | **P0** — mirror drain delivers independent executions concurrently | v3.100.4 |
+
+- **Ordering is safe by the queue's shape**, not by assuming order does not
+  matter: a pass holds at most one batch per `execution_id` and passes do not
+  overlap. `NOETL_EHDB_EVENTLOG_MIRROR_DRAIN_CONCURRENCY=1` is the rollback.
+- **P2 introduced no cache** — the row is read fresh every request, so a
+  re-registered version is picked up on the next one. A negative control fails
+  the suite if content is ever retained.
+
+### Validation
+
+| | v3.100.3 | v3.100.4 |
+| :-- | :-- | :-- |
+| `queue_full_inline` | 908 (24.6%) | 88 (2.8%) |
+| `emit_mirror` mean | 1.68 s | 0.38 s |
+| mirror lag mean | 170 s | 24 s |
+| rig c=1 p50 / p95 | 510 ms / 14,910 ms | **90–120 ms / 2,820–3,070 ms** |
+| rig c=2 p50, ok/err | 5,730 ms, 17/2 | **190 ms, 47/0** |
+
+Mutations, each verified to fail the intended guard: reordering without
+coalescing (the existing end-to-end ordering test), a silently-serial spawn
+loop, ignoring the concurrency env (the negative control), a re-added snapshot
+catalog read, a request-spelled system-path memo, and an accidental catalog
+read-cutover.
+
+Live freshness control on prod: 25/25 recent executions resolved
+`test/simple_loop` to the **highest** of its four versions.
+
+### ⚠ Two traps I walked into
+
+- **I perturbed my own measurement.** Pulling a **75 MB** catalog listing off the
+  server pod mid-run collapsed that run's c=4 level. Discarded and re-run clean,
+  touching nothing during the run — the harness rig exists to stop exactly this,
+  and the probe was outside it.
+- **`cargo fmt -- <paths>` formats the whole workspace**, not those paths. It
+  rewrote `main.rs` into a shape `auth_gate_wiring` cannot parse — the same
+  failure as server#390. Reverted; touched files were checked against their
+  rustfmt baselines instead, which were already non-zero.
+- Two new scan idioms were **wrong on first run and said so loudly**: a doc
+  comment counted as a SQL query, and `&'static str` matched a search for
+  retained `static` state.
+
+### Still bounded
+
+**P1 — the ~4 ms per-append `fsync`** — is parked behind
+[ehdb#322](https://github.com/noetl/ehdb/issues/322). The drain cannot outrun the
+writer it feeds, so the queue still saturates under sustained load and ~2.8% of
+batches go inline at higher concurrency. `DRAIN_MAX_BATCHES` (more records per
+POST, fewer `fsync`s) is the likelier next lever than more concurrency, but it
+risks the tier's page cap and wants measuring first.
+
+**Pointers:** ai-meta@baae005 (gitlink-only) · server@8b39283 (v3.100.4) ·
+noetl-server-wiki@72f7696 · [Umbrella: Request latency](Umbrella-Request-Latency)
+
 ## 2026-09-01 (evening) — the writer is rolled; the leak is closed on prod
 
 Owner lifted the hold for the rollout. `statefulset/noetl-cmdbus-writer` moved to
