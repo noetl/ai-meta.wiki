@@ -5,6 +5,106 @@ ecosystem.  Each entry links to the durable artefacts (PRs,
 commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
+## 2026-09-04 — the deficit is 318, not ~12k, and the repair tool is inert
+
+**Two things were asked for and both are done, read-only and inert respectively.**
+
+### 1. The measurement — a real number replaces a quoted one
+
+The figure in circulation was "~12k dropped records". That number came from
+**failed batch *deliveries*** during the [#320](https://github.com/noetl/ai-meta/issues/320)
+window, which is not a completeness measurement — a delivery can fail and be
+retried, and a batch is not an event. Measured against the cross-store
+comparator instead, over the 100 executions the parity API exposes:
+
+```
+mirror-expected events:   2432
+tier holds:               2114
+STRUCTURAL gap:           0      <- measured, not assumed
+REAL DEFICIT:             318
+executions affected:      52 of 100 (52%)
+executions with SURPLUS:  0      <- no duplicates
+by day:   2026-09-03: 51 executions / 312 events
+          2026-09-04:  1 execution /   6 events
+04:36 cluster (#320 load-run window): 48 executions / 303 events
+```
+
+The separation the owner asked for holds cleanly: **structural mirror lag is
+0** in this window, so the entire 318 is real loss rather than in-flight
+lateness. **~95% (303/318) sits inside the #320 load-run window**, so the loss
+is #320-attributable rather than ordinary operation.
+
+⚠ **318 is exact for the visible window and a lower bound overall.** The parity
+API caps at 100 executions regardless of `limit`, and the affected set cannot
+be enumerated from logs — the server pod is 4h56m old and the #320 window
+predates it. Anyone quoting a total should quote this bound, not extrapolate
+from it.
+
+### 2. The repair endpoint — built, gated, merged, not run
+
+`POST /api/ehdb/repair/executions/{execution_id}`
+([server#399](https://github.com/noetl/server/pull/399), **v3.101.0**)
+re-mirrors **only** the event IDs the comparator reports absent.
+`CrossStoreReport` gains `missing_event_ids` (`skip_serializing_if` empty, so
+the wire shape is unchanged when nothing is missing) — that list is the
+endpoint's input.
+
+Four properties, each held by a gate that a mutation breaks. All four
+mutations were applied, verified to fail the intended gate, then reverted:
+
+| property | mutation | gate that caught it |
+| :-- | :-- | :-- |
+| scoped | re-mirror the whole execution | scoping gate |
+| non-inflating | `ParityRecording::Record` instead of `Inspect` | inspect gate |
+| honest | subtract unrecoverable from missing | unrecoverable gate |
+| honest | key the outcome on rows delivered | after-count gate |
+
+⚠⚠ **The non-inflating property is the one worth carrying forward.**
+[#264](https://github.com/noetl/ai-meta/issues/264) already recorded that the
+parity *endpoint* writes the counter its own paging alert reads, so
+investigating a divergence inflates it. A repair endpoint that compared under
+`Record` would do that **twice** — the divergence counter would climb during a
+**successful** repair, and the operator watching the alert would read the fix
+as the problem getting worse.
+
+Suite: **1040 passed, 0 failed**; clippy 0 errors; CI green; merged as
+v3.101.0. **Inert**: new route, no caller, no sampler, no change to any
+existing path. **Not run against prod.** Prod stays on **v3.100.4**
+(digest `03cecf3f`, imageID-confirmed on the running pod).
+
+### Traps hit this session
+
+- ⚠⚠ **An in-pod `/metrics` probe reported `build_info lines=0` on four
+  separate ports.** All four zeros were false: **`curl` is not in the
+  container**. `kubectl exec … curl` fails with "executable file not found",
+  and piping that into `grep -c` yields a confident `0` that reads exactly
+  like "the metric is absent". Only the positive control (`-w http=%{http_code}`)
+  surfaced the real error. The prod version was resolved from the Artifact
+  Registry digest instead.
+- ⚠ **`rustfmt` given a *path* recurses into newly-declared modules; given
+  *stdin* it cannot.** A fmt baseline that pipes `git show HEAD:file` and
+  compares against `rustfmt --check file` is not like-for-like — `mod.rs`
+  jumped 28 → 1019 diff lines purely from adding one `pub mod` line. The
+  measurement was wrong, not the code.
+
+### Held / owner-gated (unchanged)
+
+Tier re-aim backfill **run**, further worker rolls beyond those done, the
+cutover flip, C5 election, [#332](https://github.com/noetl/ai-meta/issues/332)
+migration, quorum / replication / double-writes, system-pool autoscaler
+enable, further Cloud SQL changes, IAM / rotation, and the pgbouncer
+duplicate-identity fix.
+
+**Next decision for the owner:** whether to repair the measured 318 (52
+executions), and whether to widen the measurement past the API's 100-execution
+cap first.
+
+Pointers: [server#399](https://github.com/noetl/server/pull/399) ·
+ai-meta@a42b823 (gitlink-only bump to `a0d4278`) ·
+[server wiki `deployment-specification`](https://github.com/noetl/server/wiki/deployment-specification) ·
+[#313](https://github.com/noetl/ai-meta/issues/313) ·
+[#320](https://github.com/noetl/ai-meta/issues/320)
+
 ## 2026-09-03 — the tail was the mirror, and my published diagnosis was wrong
 
 **Headline:** server **v3.100.4** is LIVE on prod. The p95 tail and the
