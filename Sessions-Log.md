@@ -5,6 +5,91 @@ ecosystem.  Each entry links to the durable artefacts (PRs,
 commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
+## 2026-09-04 (evening) — #320 closed: the mirror stops losing events, and the 16 real ones are back
+
+Three releases and a repair. The clean floor the session was aimed at.
+
+### Root cause was two mechanisms, and only one was the obvious one
+
+1. **No retry.** `deliver` POSTed once and returned `()` — structurally unable
+   to report failure — and all three failure arms ended in a `warn!` and a
+   discard. Concurrency was never the mechanism, only a rate multiplier:
+   measured over six hours with the queue **completely idle**
+   (`enqueued 144 = drained 144`, `queue_full_inline 0`), **9 of 144 batches —
+   6.25% — were dropped**.
+2. ⚠⚠ **Stale pooled connections.** `relay_client()` was
+   `reqwest::Client::new()`, which reuses idle keep-alive connections for 90 s.
+   The relay target is a ClusterIP Service in front of a **single** pod killed
+   by liveness several times a day ([#322](https://github.com/noetl/ai-meta/issues/322)),
+   and mirror traffic is bursty — so the pooled socket from the last burst
+   often points at a pod that no longer exists, and **every retry draws another
+   dead one from the same pool**. Retry alone could not fix it: after v3.101.1 a
+   batch still dropped with **all five attempts failing inside four seconds
+   against a pool Ready for 100 minutes**. This is what finally explained the
+   2026-09-03 muno losses, which happened at **light load with no pod churn at
+   all** — a window the earlier diagnosis had to report as unpinned.
+3. A third, upstream: under load the worker's tier append returns
+   `502 … "timed out after 2s"` (`serve_state=no_durable_service`). Absorbed by
+   the retry window, not fixed.
+
+### The observability half — the recurring defect class, closed
+
+`dropped` is now a terminal counter meaning *these events will never reach the
+tier*. It had to exist because discards were filed under `unavailable`, and
+**none of the 18 prod alert policies referenced it**: all four mirror alerts
+watch `..._queue_total` — the enqueue ladder whose own module header says
+*"never a drop"* — and not the delivery step that drops. The queue read
+perfectly healthy for days while events were lost. Drops now log at `error`
+**with the event_ids**, so a loss is repairable rather than only discoverable
+by diffing both stores.
+
+### Validation
+
+| arm | result |
+| :-- | :-- |
+| pre-fix baseline | **6.25%** of batches dropped, at **idle** |
+| v3.101.1, realistic load | 11 dropped, **all** the `502 timed-out` class; **zero** transport drops |
+| **v3.101.3, code defaults, no override** | **42 executions, 1202 mirror-expected, 0 events short**, 131 recovered |
+
+The 131 recoveries are the point: the retry path was **exercised**, not idle —
+a clean run with no failures would have proven nothing.
+
+⚠ **The widened window trades against drain throughput.** With
+`DRAIN_CONCURRENCY=1`, a batch retrying for 80 s blocks the drain for 80 s: a
+42-execution burst backed the queue to 446 batches and pushed 404 to inline
+delivery (rung 3, i.e. back onto the request path). It drained fully with
+**zero** loss — but I first read that backlog as a 468-event regression before
+checking `pending_events`. Widening further without raising drain concurrency
+would make it worse.
+
+⚠ Defaults were raised to the measured values (7 / 500 ms) rather than left
+below what prod ran by hand — a default quietly worse than the deployed value
+is the [#267](https://github.com/noetl/ai-meta/issues/267) shape, where a DR
+re-apply silently reinstates a losing config.
+
+### The 16 real events are repaired
+
+```
+354018056919326720  32/27 short 5  muno/hotel-cards      ->  32/32  short 0
+354008288930570240  32/30 short 2  muno/hotel-cards      ->  32/32  short 0
+354005901364961280  32/30 short 2  muno/hotel-cards      ->  32/32  short 0
+353750965720981504  14/ 7 short 7  system/scheduled_...  ->  14/14  short 0
+TOTAL 16                                                 ->  TOTAL  0
+```
+
+Zero `missing_event` remains; the surviving `order` divergences are the
+[#314](https://github.com/noetl/ai-meta/issues/314) class. A second call returns
+`already_complete / repaired: 0`. The ~5,409 synthetic `test/simple_loop` events
+were deliberately left. ⚠ With the async mirror the endpoint's own after-count
+is taken **before the queue drains**, so it honestly reported `partial` on a
+repair that completed seconds later — the outcome being keyed on the
+post-repair missing count is what made that visible instead of a false success.
+
+**Still open:** [#322](https://github.com/noetl/ai-meta/issues/322) (the liveness
+kills that trigger it), the writer's 2 s append timeout under load, and
+[#267](https://github.com/noetl/ai-meta/issues/267) (neither retry var is
+declared in any ops manifest).
+
 ## 2026-09-04 (later) — the deficit widened past the cap: 5,425, and #320 is mitigated, not fixed
 
 The cap was not a cap. `GET /api/ehdb/executions` accepts **`offset`**, so the
