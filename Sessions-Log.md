@@ -5,6 +5,75 @@ ecosystem.  Each entry links to the durable artefacts (PRs,
 commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
+## 2026-09-04 (later) — the deficit widened past the cap: 5,425, and #320 is mitigated, not fixed
+
+The cap was not a cap. `GET /api/ehdb/executions` accepts **`offset`**, so the
+whole population is reachable read-only. ⚠ It serves **100 per page even when
+`limit=1000`** — the body's `limit` echoes the request, not what was served —
+so a loop that stops on a short page stops at 100. That is the entire reason
+the morning's figure was a bound.
+
+Swept the **real comparator** over **all 2,138 executions**: 434 s serial,
+**0 errors**, every row `controls_ok=true` / `metrics_recorded=false` /
+`tier_query_source=service`. Safe to sweep only because
+[#264](https://github.com/noetl/ai-meta/issues/264) was fixed on that route —
+otherwise 2,138 probes would have inflated the divergence counter they measure.
+
+```
+authoritative_expected  60673      ehdb_count  55256
+pending_tier (STRUCTURAL)    0      surplus          8
+DEFICIT  5425 events / 548 executions   (25.6% of executions, 8.94% of events)
+```
+
+Self-consistency: the newest-100 slice reads **316/51** today vs the **318/52**
+reported this morning — same window, same answer.
+
+### The decomposition is the finding
+
+| class | execs | events short |
+| :-- | --: | --: |
+| clean | 631 | 0 |
+| **order ONLY** (complete, mis-ordered) | 951 | 0 |
+| missing_event (real loss) | 541 | 5412 |
+| extra_event | 8 | 0 |
+| missing_execution | 7 | 13 |
+
+- **99.7% of the loss is `test/simple_loop`** — synthetic load traffic.
+  Non-synthetic loss is **16 events across 4 executions** (three
+  `muno/playbooks/hotel-cards`, one `system/scheduled_cleanup`). Sizing a
+  repair off 5,425 overstates real exposure by ~340×.
+- **951 order-only executions are 100% complete** and 100% `test/simple_loop`,
+  spread evenly across all three days — the
+  [#314](https://github.com/noetl/ai-meta/issues/314) shape, corroborated on a
+  second independent surface. They are what makes the raw "1,507 divergent"
+  look alarming: **any gate keyed on `divergent` is dominated by ordering, not
+  loss** (2.75× false-signal on this population).
+
+### ⚠⚠ The mitigation cut the volume, not the mechanism
+
+`DRAIN_CONCURRENCY=1` is live (rolled 2026-09-03T19:28Z). After that cut,
+**3 of 9 muno executions on prod lost events**, and a run **today at 11:22**
+lost 6 of 30. [#320](https://github.com/noetl/ai-meta/issues/320) should not be
+closed on the mitigation — the 04:00 load hour was 422/422 executions affected
+(4,674 events), but the residue outside it is still happening. n=38 post-cut,
+so the *rate* is not estimable; the *existence* is.
+
+### Correction
+
+The morning reading attributed 6 events to 09-04; that execution is clean now,
+so it was **in-flight lag, not loss** — the "structural gap: 0" was slightly
+optimistic. With a 30 s tolerance and an async mirror, sweep executions that
+are hours old, not minutes. The 318/52 headline was unaffected.
+
+### Also
+
+`MEMORY.md` compacted 28.7 KB → 23.0 KB (it was truncating on load at a
+24.4 KB limit); all 58 topic links preserved, 1 added, 0 broken.
+
+**Held:** the repair **run** stays owner-gated — it is a write into the
+primary-serving tier. The endpoint (v3.101.0) remains inert and unrun; prod
+stays on **v3.100.4**.
+
 ## 2026-09-04 — the deficit is 318, not ~12k, and the repair tool is inert
 
 **Two things were asked for and both are done, read-only and inert respectively.**
