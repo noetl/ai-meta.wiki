@@ -97,6 +97,7 @@ listed 2026-08-28 after the mismatch was found by running exactly that compariso
 | [#313](https://github.com/noetl/ai-meta/issues/313) | Sink-mirror over-mirrors the event-log tier: 11 duplicates + 4 orphans, mechanism unknown |
 | [#320](https://github.com/noetl/ai-meta/issues/320) | Mirror drain concurrency causes ~99% relay connection failures under load, and a failed mirror is dropped silently |
 | [#321](https://github.com/noetl/ai-meta/issues/321) | NOETL_OFFSERVER_ATTACH_TAIL is set on both system-pool workers, where nothing reads it |
+| [#322](https://github.com/noetl/ai-meta/issues/322) | System pool is killed by liveness 14×/day behind a TCP readiness probe that never withdraws the endpoint — the trigger for the #320 mirror loss |
 
 
 ### Blocked on a human decision (2026-08-05)
