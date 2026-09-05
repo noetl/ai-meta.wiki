@@ -5,6 +5,61 @@ ecosystem.  Each entry links to the durable artefacts (PRs,
 commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
+## 2026-09-05 (close) — #326 closed: fixed in the writer that runs, validated on the live path
+
+**server v3.103.5.** `services::internal::project_events` now persists
+`parent_execution_id` and `worker_id` — additive, no schema change; the emitter
+already published both and they survive into the JSONB through the envelope's
+flattened `extra`.
+
+### Which writer ran — measured, not assumed
+
+```
+events_projected_total    0 → 60      (exactly the parent+child's 30 + 30)
+events_materialized_total 0 →  0
+```
+
+Then on a fresh child: widened comparator **`match`**, 0 content divergences;
+fold-diff's own `SELECT` **`diff_paths: 0`**; parent clean as negative control.
+All workloads Ready, **0 restarts**.
+
+### ⚠⚠ The fix exposed a defect that had been invisible
+
+First post-fix run reported
+`authoritative="354748240001769472"  ehdb=354748240001769472` — **the same value
+in two spellings**. My comparator stringified the `i64` while the tier carries a
+JSON number, and it would have flagged **every child as divergent from now on**.
+
+**The absent values had hidden it**: the field was never present on both sides at
+once, so the spelling never came up. A defect that only becomes visible once the
+upstream fix lands — fixed in v3.103.5, with the same accommodation
+`ehdb_projection_fold` already carried for `worker_id`.
+
+### The guard, widened to the property that matters
+
+*No INSERT into `noetl.event` may persist fewer columns than the row carries* —
+mirroring or not. The old invariant was stated in terms of a behaviour the writer
+happens to have, and the live writer did not have it.
+
+Two sites stay truncating as **asserted exclusions** (each must still truncate, so
+a stale entry cannot excuse a future offender): `events_materialize` (10 cols,
+**not live**) and ⚠ `db/queries/event.rs::insert_event`, which drops `error` and
+**`prev_event_id`** — the one-level chain link, so a row written there is **not
+walkable**. New finding → [#327](https://github.com/noetl/ai-meta/issues/327).
+
+⚠⚠ **Which writer is reachable is a configuration question, not a code question.**
+The first fix targeted two writers that genuinely had the defect but are not on
+prod's path; a counter settled it, not reading.
+
+### Scope
+
+**2,370** executions compared, 0 errors: still exactly **15** missing (14 real).
+The count did **not** grow across 18 new executions including three post-fix
+validation children — which is the evidence new children carry it. Backfill held.
+
+[#315](https://github.com/noetl/ai-meta/issues/315) is **unblocked for new
+executions**; the 15 historical ones still read as unparented until backfilled.
+
 ## 2026-09-05 (deploy) — #326 fixed the wrong writer, and a counter is what said so
 
 **server v3.103.3 deployed, healthy, 0 restarts — and the validation failed to
