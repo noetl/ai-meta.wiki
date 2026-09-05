@@ -5,6 +5,70 @@ ecosystem.  Each entry links to the durable artefacts (PRs,
 commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
+## 2026-09-05 (late) — the widened comparator, measured: HOLD at 15%, and none of it is corruption
+
+**server v3.103.0 deployed inert.** It adds `?content=true` on the on-demand
+parity route so the widened comparison can be **measured** without arming the
+sampler — the env flag arms the *process*, the process includes the sampler, the
+sampler **records**, and recording is what pages. There was no way to find out
+what enabling would surface without first paging on it; now there is.
+
+### The number
+
+Newest **200** executions, compared twice each, 0 errors:
+
+```
+narrow  : match 53   divergent 146
+widened : match 23   divergent 176
+MATCH -> DIVERGENT: 30 of 200 = 15.0%
+fields: worker_id 762   context 622   parent_execution_id 5
+```
+
+### ✅ The collapse works — ⚠ and it is not the whole story
+
+**`result` never appears**, so the `reference`-vs-inlined collapse does its job.
+But three other classes do, and **none is corruption**:
+
+- **`context`** — authoritative holds
+  `{"__context_ref__":"noetl://…/__command_context__/…","__context_bytes__":1011}`
+  against the tier's inlined content. **The same pattern under different key
+  names** — the `NOETL_PERMANENT_LOG_LEAN` externalisation, which the collapse
+  does not recognise.
+- **`worker_id`**, **`parent_execution_id`** — authoritative absent, tier populated.
+
+**The proof it is benign is a measurement, not a hope:** the fold's own differ
+reports **exactly these six field diffs** on the same executions and then
+`input_event_diffs_post_normalisation: 0`. The platform already classifies them
+as equivalent; the comparator merely lacks that normalisation.
+
+So the two oracles disagree in a **second** way — not just narrow-vs-wide, but
+different *normalisation*. Enabling today would page on 15% of executions over
+differences the system already knows are equivalent, which is the exact outcome
+the flag exists to prevent. **Held. Alert untouched.**
+
+Fix before it can be enabled: teach the collapse `__context_ref__`; port
+`normalise_null_json` / `normalise_event_precision`; re-run this sweep.
+
+### #315 — already armed; my note was wrong
+
+`NOETL_RECONCILE_MAX_NOOPS` is unset, so the default **225** applies (225 × 8 s ≈
+30 min). ⚠ My earlier "the reconcile bound is OFF on prod" conflated it with
+`NOETL_NONCONVERGENCE_SWEEP_ENABLED`, which is a different, execution-**terminating**
+thing and stays off. `noetl_reconcile_giveup_total{max_noops}` is **present** and 0
+— present matters as much as the value.
+
+The waste shape is not recurring: **8** drive dispatches in ~3 h. There *are* 100
+non-terminal executions up to 97 h old, and they are **not** the
+[#235](https://github.com/noetl/ai-meta/issues/235) frozen-column artefact —
+sampled ones have 3 events, last `command.issued`, last activity 2026-09-01. Inert
+residue of the truncate incident, not an active loop. Clearing them is the
+nonconvergence sweep's job, which terminates executions; not enabled under
+discretion.
+
+### Closed
+
+[#313](https://github.com/noetl/ai-meta/issues/313), [#314](https://github.com/noetl/ai-meta/issues/314).
+
 ## 2026-09-05 (night) — the comparator now compares content, behind a flag that is OFF
 
 **server v3.102.0, merged inert. Not enabled anywhere.**
