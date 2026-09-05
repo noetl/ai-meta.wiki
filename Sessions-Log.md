@@ -5,6 +5,53 @@ ecosystem.  Each entry links to the durable artefacts (PRs,
 commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
+## 2026-09-05 (later still) — 15% → 2.5%: two of the three classes were representation, not divergence
+
+server **v3.103.2**, still inert. Same sweep each time (newest 200, narrow vs
+widened, 0 errors):
+
+| build | flips | fields |
+| :-- | --: | :-- |
+| v3.103.0 | **30 / 200 (15.0%)** | `worker_id` 762, `context` 622, `parent_execution_id` 5 |
+| v3.103.1 | 29 / 200 (14.5%) | `worker_id` 757, `parent_execution_id` 5 |
+| **v3.103.2** | **5 / 200 (2.5%)** | **`parent_execution_id` 5** |
+
+- **`context`** — the `PERMANENT_LOG_LEAN` externalisation: authoritative holds
+  `{"__context_ref__":…,"__context_bytes__":…}`, the tier the inlined object. The
+  same reference-vs-inlined class as `result`, **in a different spelling**, which
+  is why the first collapse missed it.
+- **`worker_id`** — a **location** difference. The column is often NULL while
+  `meta->>'worker_id'` carries the value and the mirror copies it top-level. Read
+  off a prod record, top-level and `meta.worker_id` are **the same string**. A
+  missing value that was never missing.
+
+### ⚠⚠ I had to correct my own previous conclusion
+
+I reported that the fold's differ already classified all six field diffs as
+benign, because `input_event_diffs_post_normalisation` was `0`. It is not that:
+that list compares **`created_at` only** —
+`(a.created_at != b.created_at).then(|| …)` — so it is 0 by construction whenever
+timestamps agree. `normalise_event_precision` truncates timestamps and nothing
+else. **No existing normalisation reconciles those fields.** I read a narrow
+check's zero as a broad claim, which is the exact shape
+`representation-drift.md` exists to catch.
+
+### The residual is real → [#326](https://github.com/noetl/ai-meta/issues/326)
+
+All 5 are `playbook_started` on a **child** execution, where the tier holds a
+`parent_execution_id` and `noetl.event` does not — and it is **not** in `meta` or
+`context`, so it is not another location difference. **The system of record knows
+less than its mirror**, and it is the first genuine thing the widened comparator
+has found.
+
+**Still held**: flag off, alert untouched. 2.5% is not zero, so enabling still
+needs flag + alert to move together.
+
+⚠ Build note: `publish-image` (arm64) failed and `publish-manifest` was skipped
+on this release, so GHCR has no multi-arch image — but `publish-ar` (Cloud Build)
+succeeded independently. The deployed AR image was verified `architecture: amd64`
+against `amd64` prod nodes before rolling, rather than assumed.
+
 ## 2026-09-05 (late) — the widened comparator, measured: HOLD at 15%, and none of it is corruption
 
 **server v3.103.0 deployed inert.** It adds `?content=true` on the on-demand
