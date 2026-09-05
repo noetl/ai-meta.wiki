@@ -5,6 +5,65 @@ ecosystem.  Each entry links to the durable artefacts (PRs,
 commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
+## 2026-09-05 (evening) — which parity oracle to trust, and why the other is blind
+
+**Read-only.** The answer is the fold, and the comparator is not *wrong* — it is
+**narrow by construction**, which is worse, because its verdict reads like a
+guarantee.
+
+### The mechanism
+
+`MirroredEvent` (`ehdb_parity.rs:188`) deserialises **five** fields;
+`payload_divergence` compares **three** — `event_type`, `node_name`/`step`,
+`status`. It never parses `context`, `result`, `meta`, `error`, `worker_id` or
+`parent_execution_id`. So a `match` verdict means *"the identifying projection
+agrees"*, **not** "the tier can stand in for Postgres".
+
+### What actually differs, and it is systematic
+
+`GET /api/ehdb/projection-fold/diff/{id}?source=tier` — a parameter that exists
+precisely because the WAL differ could not diagnose this — returns the **same
+shape on every disagreeing execution**:
+
+```
+/steps/<step>/result/context/result/context    (only in tier)
+/steps/<step>/result/context/result/reference  (only in postgres)
+```
+
+Execution `354320837223915520` shows it across four steps. Reading the tier
+record directly confirms it: the tier holds the **inlined** payload
+(`content`, `control_data`, …) where Postgres holds a **`reference`**.
+`build_result_object` (`events.rs:1560`) selects between the two by
+`result_kind`, so the stores are recording one logical result in two
+representations.
+
+⚠ `input_event_diffs_post_normalisation` is **0** — the differ's own
+normalisation makes the *inputs* equal while the *folded states* still differ,
+so the raw-input diff understates it. The fold is what surfaces this at all.
+
+### Why it matters
+
+The comparator is the **weaker** oracle **and it is the one wired to the paging
+alert** — a tier could diverge in every payload and still report `match`
+everywhere. The event-log tier is `primary`-serving, so a tier-served read
+returns inlined content where Postgres returns a pointer. And it defeats
+`NOETL_PERMANENT_LOG_LEAN=true` inside the tier, which is retaining exactly the
+payloads that policy exists to keep out.
+
+Filed as [#325](https://github.com/noetl/ai-meta/issues/325). The inert fix —
+widen the comparator to cover content — is proposed **with the caveat that it
+converts a large share of `match` into `divergent` and would page on a condition
+that has been true all along**, so it needs a flag or a re-tuned alert in the
+same change set. Whether the mirror should instead capture the
+post-substitution row is a design question about what the tier is *for*:
+surfaced, not proposed.
+
+### Also
+
+`MEMORY.md` compacted **24,900 → 19,973 bytes** (5,013 headroom, was 86). All
+**61** topic links preserved, zero dropped, zero broken; long lines 10 → 3; prod
+state and the owner-gated list refreshed against the cluster rather than copied.
+
 ## 2026-09-05 (later) — #321 closed, and #314's premise corrected before building the wrong thing
 
 ### ⚠⚠ #314: the stated cause was already fixed, and my own earlier comment was wrong
