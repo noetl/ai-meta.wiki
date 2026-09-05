@@ -5,6 +5,70 @@ ecosystem.  Each entry links to the durable artefacts (PRs,
 commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
+## 2026-09-05 (deploy) — #326 fixed the wrong writer, and a counter is what said so
+
+**server v3.103.3 deployed, healthy, 0 restarts — and the validation failed to
+produce the column.** Reporting that plainly, because the deploy itself was clean.
+
+### Validation
+
+`/api/execute` accepts `parent_execution_id`, so a child was made cheaply rather
+than running the planner:
+
+```
+PARENT 354547251244179456
+CHILD  354547308949413888
+event 354547309033299968  parent_execution_id: authoritative=<absent>  ehdb=354547251244179456
+```
+
+**Two independent readers agree** it is absent from Postgres — the widened
+comparator and the fold-diff's own separate `SELECT`. The **parent** execution is
+a clean `match` with 0 content divergences: a proper negative control.
+
+### Why — the live writer is a third path
+
+`emit_events`: *"Gate-off does a single multi-row INSERT; **gate-on publishes each
+row**"*. Prod's bus is EHDB, so the direct INSERT never runs.
+
+```
+noetl_events_projected_total     60   ← exactly the parent+child's 30 + 30
+noetl_events_materialized_total   0
+```
+
+That is **`services::internal::project_events`**, which lists 21 columns and omits
+`parent_execution_id` and `worker_id`. Filed as
+[#327](https://github.com/noetl/ai-meta/issues/327).
+
+⚠⚠ **The method lesson.** I identified writers that *could* drop the column and
+treated the guard-covered ones as the ones that run. The guard's invariant — "a
+writer that **mirrors** must persist what it mirrors" — is sound, and the two sites
+it covers genuinely had the defect. They are simply not the path prod takes;
+`project_events` does not mirror, so it sits outside the invariant exactly as
+`events_materialize` does. **Which writer is reachable is a question about
+configuration, not about code**, and only a runtime counter answered it.
+
+The invariant is too narrow. The real property is *an INSERT should not persist
+fewer columns than the row it is given carries*, mirroring or not — stated that
+way it points at `project_events` immediately.
+
+v3.103.3 is still correct, additive and healthy; it closes the gate-off path and
+the in-tx `command.claimed` site. Not wasted — just not sufficient. Rollback
+(`8a222c8f`) staged and unnecessary.
+
+### Measured scope
+
+All **2,352** executions compared, 0 errors:
+
+```
+missing parent_execution_id in Postgres: 15
+  automation/agents/mcp/hotelbeds  10
+  automation/agents/mcp/firestore   4
+  test/simple_loop                  1   ← the validation child
+```
+
+**14 real**, one event each. A backfill is small — and #325's widened comparator
+is what verifies it, since it is what detects the condition at all.
+
 ## 2026-09-05 (end) — #326: it is loss, and it silently defeats a safety guard
 
 Read-only. The residual [#325](https://github.com/noetl/ai-meta/issues/325) found
