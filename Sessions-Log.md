@@ -5,6 +5,61 @@ ecosystem.  Each entry links to the durable artefacts (PRs,
 commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
+## 2026-09-05 (end) — #326: it is loss, and it silently defeats a safety guard
+
+Read-only. The residual [#325](https://github.com/noetl/ai-meta/issues/325) found
+turns out to matter more than its size suggested.
+
+### Where the column is dropped
+
+`noetl.event` has **three** writers and they do not persist the same columns:
+
+| writer | columns | `parent_execution_id` |
+| :-- | --: | :-- |
+| `event_write::insert_rows` | 17 | ✅ |
+| `events::handle_batch_events` | **12** | ❌ |
+| `internal::events_materialize` | **10** | ❌ |
+
+`handle_batch_events` **also mirrors** — and `mirror_rows` serialises the **full
+`EventRow`**. So it sends 17 fields to the tier and persists 12. **The tier is not
+enriching; it is faithfully copying a row Postgres then truncates.**
+
+⚠ There is already a guard, `every_in_tx_event_insert_is_mirrored`, counting INSERT
+sites against mirror sites so a new writer cannot bypass the mirror. It checks
+*that* each INSERT mirrors — **nothing checks it persists the same columns the
+mirror sends.** That is the gap this fell through.
+
+### ⚠⚠ It is read, and one reader is a safety guard
+
+Not latent: 8 SELECTs in `db/queries/event.rs`, the projection fold
+(`:173/214/377/931`, compared at `:1485`), the orchestrator sets it when spawning
+children — and `nonconvergence_sweep.rs:556` uses it for `skipped_parent_active`:
+
+```sql
+-- `parent_execution_id` is carried on the child's own events, so the parent id
+-- comes from there
+```
+
+**The comment states an assumption the data does not satisfy.** NULL column ⇒
+subselect yields nothing ⇒ `EXISTS` false ⇒ `active` **false**. The guard fails in
+the **unsafe direction**: a child with a live parent reads as having no active
+parent and becomes eligible for termination.
+
+That lands squarely on the pending decision to arm the sweep for the 100 stuck
+executions. Those 100 are `test/simple_loop` (top-level, not at risk), but the
+affected children are `automation/agents/mcp/*` — real agent work. Cross-linked to
+[#315](https://github.com/noetl/ai-meta/issues/315).
+
+### Fix shape
+
+**Surfaced, not built** — persisting the missing columns is a write-path change
+(narrow: values already on the row, column already exists, no schema change).
+**Inert and offered**: a guard asserting every INSERT site persists the column set
+the mirror serialises — the check that would have caught this.
+
+Scope unmeasured: 5 of 200 sampled, but the affected population is *child*
+executions specifically, so the per-child rate is likely far higher.
+
 ## 2026-09-05 (later still) — 15% → 2.5%: two of the three classes were representation, not divergence
 
 server **v3.103.2**, still inert. Same sweep each time (newest 200, narrow vs
