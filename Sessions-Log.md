@@ -5,6 +5,56 @@ ecosystem.  Each entry links to the durable artefacts (PRs,
 commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
+## 2026-09-05 (night) — the comparator now compares content, behind a flag that is OFF
+
+**server v3.102.0, merged inert. Not enabled anywhere.**
+
+[#325](https://github.com/noetl/ai-meta/issues/325) built: `MirroredEvent`
+deserialised **five** fields and `payload_divergence` compared **three**, so
+`match` meant "the identifying projection agrees", not "the tier can stand in for
+Postgres" — and the comparator, not the fold, is what feeds the paging alert.
+
+`NOETL_EHDB_CROSSSTORE_PARITY_CONTENT` (default **off**) widens it to `context`,
+`result`, `meta`, `error`, `worker_id`, `parent_execution_id`. Off, every verdict
+is byte-identical **and the widened columns are not even `SELECT`ed** — an
+unconditionally-widened query would put whole tool payloads on the wire every
+parity tick.
+
+### The correctness core, and why the negative control is the load-bearing one
+
+Postgres stores a result as a **`reference`** where the tier stores the inlined
+**`context`**, systematically. Comparing those raw would report a divergence on
+essentially every execution and mean nothing. `collapse_result_representation`
+collapses an object carrying exactly **one** of the two to a marker — and leaves
+an object carrying **both** alone, because that is not a representation choice.
+`null` / absent / `{}` / `[]` all agree, because the authoritative column is a SQL
+NULL while the mirrored payload carries `{}`.
+
+⚠ The collapse asserts the two forms are **equivalent, not equal** — the pointer
+is never dereferenced. A tier whose inlined payload does not match what its
+reference resolves to is still invisible.
+
+Two controls, `content` and **`result_representation`**, both driven through
+`compare_cross_store_with_content`, which forces the comparison on regardless of
+the env — reading the flag there would make the controls **silently vacuous on
+exactly the deployments that have not armed it**. Five mutations, each caught.
+
+⚠⚠ **Enabling is not merging.** Arming the flag reclassifies a large share of
+today's `match` as `divergent` and pages on a condition that has been true for as
+long as the mirror has existed. Procedure lands in the same change set:
+`playbooks/325-content-parity/ALERT-RETUNE.md` — measure with the `Inspect`-only
+route first, re-point the alert off `kind="content"`, *then* arm the sampler.
+[#325](https://github.com/noetl/ai-meta/issues/325) stays **open** until that has
+run; the `Closes` keyword auto-closed it on merge and it was reopened.
+
+### Closed
+
+[#314](https://github.com/noetl/ai-meta/issues/314) on its stated goal —
+`iteration_command_ids` is already a `BTreeSet`.
+[#313](https://github.com/noetl/ai-meta/issues/313) — the duplicate mechanism is
+structurally prevented by the tier's `event_id` dedupe, with the **8 surplus
+events out of 60,673 written down rather than waved away** as the reopen trigger.
+
 ## 2026-09-05 (evening) — which parity oracle to trust, and why the other is blind
 
 **Read-only.** The answer is the fold, and the comparator is not *wrong* — it is
