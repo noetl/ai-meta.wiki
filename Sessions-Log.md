@@ -5,6 +5,66 @@ ecosystem.  Each entry links to the durable artefacts (PRs,
 commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
+## 2026-09-05 (later) — #321 closed, and #314's premise corrected before building the wrong thing
+
+### ⚠⚠ #314: the stated cause was already fixed, and my own earlier comment was wrong
+
+`iteration_command_ids` is **already a `BTreeSet`** (`orchestrate-core/src/state.rs:198`,
+changed by server#388), so the order-sensitivity this issue was filed for no
+longer exists.
+
+Worse, I had commented on #314 that the ~951 order-only executions from the
+cross-store sweep were "the same shape as this issue". **They are not**, and that
+error propagated into a plan to fix them by canonicalising
+`iteration_command_ids`. Classifying all 1,325 `order` occurrences by their
+detail string across the 2,138-execution sweep:
+
+```
+A: "tier records were not returned in ascending global_sequence order"      0
+B: "shared events differ in order — tier […] vs authoritative […]"       1325
+```
+
+Zero type A. All type B — the tier genuinely holds shared events in a different
+relative order than the authoritative log, most likely via the mirror queue's
+own documented rung 3 (`queue_full_inline` reached **404** in one load run).
+Nothing to do with a set field inside `WorkflowState`.
+
+⚠⚠ **And the live residual is a third thing again.** The fold equivalence on prod
+reports **9 disagreed of 39 comparable**, `n=14` vs `n=14` — same version, same
+event count, different digest, `disagreements_explained_by_missing_context = 0` —
+while the cross-store comparator calls one of those same executions a **`match`**
+with zero payload divergences. **Two parity surfaces disagree with each other**,
+and ordering is already handled on the tier side
+(`ehdb_projection_fold.rs:346` and `:699` both sort by `event_id`). That is a
+real investigation and it should not inherit #314's now-false title.
+
+### ✅ #321 closed — after the premise needed correcting
+
+"Nothing reads it" was true of the **worker** and false in general. The
+**server** reads `NOETL_OFFSERVER_ATTACH_TAIL` through `envy` into
+`AppConfig.offserver_attach_tail` — **no string literal exists to grep**, which
+is exactly why it looked unread — with four readers on the hot path. A blanket
+delete would have removed a live server flag, and the flag it imitates is the
+#156 tail-attach flag, deliberately off **because turning it on broke auth**.
+
+Four worker-side declarations removed (two per manifest — it had been duplicated
+into the `wait-for-api` **initContainer**), server declaration kept, live env
+aligned, both pools rolled and healthy. Inert: the removed value was `false`,
+which is also the serde default.
+
+### #300 — verified, surfaced, not touched
+
+`POSTGRES_PASSWORD` is unbound — **and so is every other key in `noetl-secret`,
+and so is the Secret itself**: zero `secretKeyRef`/`envFrom` bindings across every
+workload in the namespace, consistent with the Secret Manager cutover.
+
+Not acted on: `NOETL_ENCRYPTION_KEY` sits in the same object, and
+[#309](https://github.com/noetl/ai-meta/issues/309) already records that a DR
+apply would replace the live encryption key. **"Unbound" is not "unused"** — a key
+nothing binds today may still be the only surviving copy of something that
+decrypts existing data. Disposition belongs with #309, as a whole-object
+decision, after confirming the key exists *and matches* in Secret Manager.
+
 ## 2026-09-05 — the residuals: IaC declared, #322 re-diagnosed, the append timeout split
 
 Follow-on to the #320 close. Three residuals worked, one of them corrected.
