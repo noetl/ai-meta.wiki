@@ -5,6 +5,92 @@ ecosystem.  Each entry links to the durable artefacts (PRs,
 commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
+## 2026-09-05 — the residuals: IaC declared, #322 re-diagnosed, the append timeout split
+
+Follow-on to the #320 close. Three residuals worked, one of them corrected.
+
+### #267 — six live env vars that no manifest declared
+
+`ehdb-env-drift-check.sh` (which prints its own positive control) found **six**
+variables live on prod and declared nowhere, i.e. a DR re-apply would silently
+**remove** them. The dangerous one: `NOETL_EHDB_EVENTLOG_MIRROR_DRAIN_CONCURRENCY=1`
+— losing it reverts to the code default **8**, the configuration that produced
+~99% relay delivery failures. Next worst: `NOETL_EHDB_SEAL_MAX_AGE_MS=5000`,
+which has an alert on the seal trigger *not* firing, so losing it disarms the
+behaviour **and** the alert watching it.
+
+Declared in [ops#299](https://github.com/noetl/ops/pull/299), verified both
+ways: the `LIVE but NOT declared` class is now empty and three of four workloads
+report `agree`. Placement was checked **structurally** — the first attempt put
+one value into the `wait-for-api` **initContainer**, which a by-eye review would
+have missed.
+
+⚠⚠ **The manifests are still not safe to apply.** Every image pin is behind
+prod: server **v3.90.0** vs v3.101.3, writer **v5.122.2** vs v5.131.0. Applying
+would roll back past the #320 fix *and* past v5.129.1 — reintroducing the
+unbounded cmdbus manifest growth that caused an 8-hour silent dispatch outage.
+Filed as [#323](https://github.com/noetl/ai-meta/issues/323).
+
+### ⚠ #322 — my own "14×/day liveness kills" was wrong
+
+Corrected by separating the classes over all 50 lifecycle events: of 15
+`Killing` events, **5** were preceded by `Unhealthy` on the same pod (genuine
+liveness), **10** were rollouts or evictions. Three causes, only one a probe
+issue:
+
+1. **5 real liveness kills** — and the probe is *not* misconfigured in the
+   obvious way. I expected the classic "idle pool looks wedged" bug;
+   `claim_loop_wedged` is deliberately keyed on **failures**, not claim recency,
+   with the reasoning written out at `metrics.rs:2732`. That trap was already
+   found and fixed.
+2. **Rollouts** — `noetl-state-builder-watchdog` (a 3-minute CronJob with
+   cooldown + flap-stop + `MAX_ATTEMPTS`) doing designed remediation, plus
+   `deployments.patch` by `shastaratech@gmail.com` from outside this session.
+3. ⚠ **Preemption under capacity pressure** — shard1 shows `Preempted` + **24
+   `FailedScheduling`**. That is capacity ([#318](https://github.com/noetl/ai-meta/issues/318)),
+   not configuration. ⚠ Found only after noticing `--limit` is a **cap**: the
+   first query fetched 1000 events that excluded shard1 entirely.
+
+Still real and **surfaced, not applied**: readiness is a `tcpSocket` probe while
+liveness is HTTP, so a listening-but-wedged pod stays `Ready` and keeps
+receiving mirror traffic for the full 90 s before the kill.
+
+### #324 — one 2 s timeout served reads and appends
+
+Its rationale called this "an auxiliary verification path" that must not add
+"latency on the caller's hot path". **Both premises are stale**:
+`NOETL_EHDB_EVENTLOG=primary` makes the tier primary-serving, and the mirror has
+been async since #155. The constant outlived its reasoning.
+
+The two have **opposite** risk — a slow read should give up fast; a slow append
+that gives up early means the record was **not written**. Split in
+[worker#310](https://github.com/noetl/worker/pull/310) (**v5.131.1**, deployed to
+the three Deployments; the writer StatefulSet deliberately not rolled). Four
+mutations, each caught; the behavioural gates measure **on the wire** against a
+listener that accepts and never replies.
+
+### ⚠⚠ Loss is reduced, not eliminated
+
+Over the 11 hours after v3.101.3: **35 events short across 2 real
+`muno/itinerary-planner` executions** at 17:44, with **no pod churn** in the
+window — the writer-slowness class, which is exactly what v5.131.1 targets.
+Repaired 35 → 0, idempotent (`already_complete / repaired: 0`).
+
+So the floor is: **63 executions, 1663 mirror-expected, 2 affected, now 0
+short** — but a sink outage longer than the retry window still loses events, and
+the single-endpoint relay makes such outages routine. That part is
+[#322](https://github.com/noetl/ai-meta/issues/322) / [#318](https://github.com/noetl/ai-meta/issues/318) and owner-gated.
+
+### Audit findings closed against itself
+
+`drift-audit.sh` reported two gaps this session created or exposed: the new
+attempt-label set read `NO-GUARD` (pinned_sets.py cannot read a **computed**
+label — reaching for "the next quoted string" yields `dropped`, a terminal
+outcome, which the first draft of the replacement guard did), and the env-docs
+check demanded the spec document two `NOETL_TEST_*` fixtures. Both closed; the
+fixture filter **prints its count**, because an earlier attempt at that same
+filter had a syntax error that made the comparison emit nothing while printing OK.
+
 ## 2026-09-04 (evening) — #320 closed: the mirror stops losing events, and the 16 real ones are back
 
 Three releases and a repair. The clean floor the session was aimed at.
