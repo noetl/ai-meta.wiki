@@ -5,6 +5,54 @@ ecosystem.  Each entry links to the durable artefacts (PRs,
 commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
+## 2026-09-08 (reorientation) — ⭐⭐ EHDB as embedded state: the networked topology is the root, not the bugs
+
+**[#332](https://github.com/noetl/ai-meta/issues/332)** · design + gap analysis in
+[`docs/rfc/ehdb-embedded-state.md`](https://github.com/noetl/ai-meta/blob/main/docs/rfc/ehdb-embedded-state.md).
+Read-only; nothing built.
+
+We have been hardening EHDB as a **separate networked service**. That topology —
+not a series of unrelated bugs — is the shared root of #320 (relay loss), C5
+(election), ehdb#332 (remote tier on the writer's own PVC), #325/#326 (two stores
+to compare), and the phantom-tier-volume incident earlier the same day.
+
+### ⭐⭐ The headline: EHDB is already a library
+
+All **11** crates are libs; there is **one** binary in the whole workspace. The
+thing running as `noetl-cmdbus-writer` is the **`noetl-worker` binary in writer
+mode** — our own process wrapping a library, not a separate product. Every engine
+has `open(config, substrate)` / `cold_load(...)` over a `DurableSubstrate` seam.
+
+**The gap is one seam.** The server links `ehdb-l0` and never opens an engine —
+`D1EventLog` is only a type parameter to `PublishRouter`, which holds
+`PhantomData` and can only `connect(shard_count, addrs)` over TCP.
+
+### Recommendation: embedded, behind a trait, dedicated storage runtime
+
+Decided on the contention question from two code facts:
+
+- the engine **already** runs replication/manifest/upload on its own named OS
+  thread behind an `mpsc` — *"The append path never does this"* is in the source;
+- the API is **100% sync** (0 async / 236 sync), so placement cannot be
+  accidental — the type system forces the isolation decision rather than leaving
+  it to discipline.
+
+The sidecar's kernel-enforced isolation is a real advantage, stated honestly and
+rejected because it keeps an IPC boundary on the hot path — the same shape that
+produced #320's two mechanisms and #325/#326's two oracles. **The purpose is to
+delete a boundary, not improve one.** Reversibility kept by adding the local
+router as a second impl of the existing seam.
+
+### The fold is real; the recovery driver is not
+
+`ProjectionStore` already describes itself as an append-only log of projection
+snapshots whose latest is the state. ⚠ Two snapshot layers that must not be
+conflated: the **manifest** (which parts exist — the thing that filled the PVC on
+09-01) and the **projection** (`proj_seq`, the Flink-checkpoint analogue).
+`cold_load` is restore; replay-tail and a durable per-shard cursor do **not**
+appear to exist — the piece most likely to be underestimated, because the
+primitives existing makes it look done.
+
 ## 2026-09-08 (incident) — ⚠⚠ 55-minute bus outage from a manifest apply: proving one field and applying the whole object
 
 **What happened.** Applying the reworked prod manifests ([ops#301](https://github.com/noetl/ops/pull/301),
