@@ -5,6 +5,68 @@ ecosystem.  Each entry links to the durable artefacts (PRs,
 commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
+## 2026-09-08 (program) — ⭐⭐ EHDB embedded-state: foundations landed, foca adopted, D8 found already built
+
+**[#332](https://github.com/noetl/ai-meta/issues/332).** Reorientation from
+hardening EHDB-as-a-networked-service to embedding it per shard. Three RFCs, six
+merged PRs, nothing deployed.
+
+### The recurring finding
+
+Three components this program needed were **already built and never wired** —
+the `ehdb-l0` projection engine, D8 `RuntimeDataset`, and the affinity routing
+layer. *EHDB was built ahead of its consumers*, so **"does it exist" and "does it
+work" are independent questions**, and only the second is ever answered by
+shipping. Each was exercised before being built on; all three worked.
+
+### Landed (all inert)
+
+| | |
+| :-- | :-- |
+| server#416 | fail-closed forwarding — a failed forward is a **503**, not a local write that forks the owning shard's log |
+| server#417 | partition table, `P = 4096`, **bit-identical** to the old mapping because it is implemented 3× across 2 repos |
+| ehdb#353 | on-disk `FORMAT_VERSION` gate — the corruption vector the 70-commit git-rev skew creates |
+| ehdb#355 | stored per-shard cursor — recovery reads the **tail** (20 records, cursor 15 → replays 5) |
+| ehdb#356/#357 | D8 exercised, then append-time validation + the `OpOrigin` seam |
+| ehdb#358 | **foca 2.0.0 adopted** — transport only, membership state in D8 |
+| tools#98 | `ToolResult` `#[non_exhaustive]` → **v4.0.0** |
+| cli#86 | member-version guard — a green release that published nothing new, 2 of the last 8 runs |
+
+### Decisions
+
+**Embed, not sidecar** — API and storage are one workload, so shared fate is
+correct. **Topology lives in EHDB** as D8, an event-sourced projection reusing the
+same cursor/snapshot/replay machinery. **Gossip = library**: foca, chosen over
+chitchat because chitchat is Scuttlebutt + phi-accrual and does **not** do SWIM
+indirect probing — the property that distinguishes *"I cannot reach X"* from
+*"X is down"*. **Registry = git-tag semver**, no public crates.io names.
+
+Principle codified: [`self-sufficiency.md`](https://github.com/noetl/ai-meta/blob/main/agents/rules/self-sufficiency.md)
+— *no external **database**, not no dependencies*.
+
+### ⚠⚠ Four guards that caught nothing on first write
+
+Recorded because the pattern is the point — in each case a guard was written to
+prevent a failure class and then exhibited it:
+
+1. the `#[non_exhaustive]` guard matched its own **doc comment** — prose counting
+   as code;
+2. the format guard's blanket `Err(_) => Ok(None)` turned every read failure into
+   *"absent"* → re-initialise, and no test had a substrate whose read **fails**;
+3. the `OpOrigin` seam test called the authorizer **directly**, so deleting the
+   call from the append path stayed green — a seam nothing calls;
+4. a rename-order test asserted the **end state**, which is identical either way.
+
+Plus two redundant checks found by mutations passing (a whitespace rule the
+charset already covered; an unreachable `is_some()`), and ⚠ **a mutation harness
+that misreported six catches as compile errors** because `grep '^error'` matches
+cargo's `error: test failed`.
+
+### Held
+
+foca **bring-up on prod**, step 5's prod checkpoint (server opens a local
+engine). Prod untouched throughout — server **v3.104.3**.
+
 ## 2026-09-08 (reorientation) — ⭐⭐ EHDB as embedded state: the networked topology is the root, not the bugs
 
 **[#332](https://github.com/noetl/ai-meta/issues/332)** · design + gap analysis in
