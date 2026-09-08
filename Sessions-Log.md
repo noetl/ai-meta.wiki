@@ -5,6 +5,71 @@ ecosystem.  Each entry links to the durable artefacts (PRs,
 commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
+## 2026-09-08 (incident) — ⚠⚠ 55-minute bus outage from a manifest apply: proving one field and applying the whole object
+
+**What happened.** Applying the reworked prod manifests ([ops#301](https://github.com/noetl/ops/pull/301),
+[#323](https://github.com/noetl/ai-meta/issues/323)) left `noetl-cmdbus-writer-0`
+unschedulable for ~55 minutes:
+
+```
+FailedScheduling: persistentvolumeclaim "noetl-ehdb-tier-0-data" not found
+```
+
+That pod hosts **both** the command bus and the event bus, so every worker pool
+sat in `EHDB claim connect failed` and dispatch stopped.
+
+**Root cause.** The manifest declared a **fourth volume** for a PVC that has
+never existed in prod. The live StatefulSet had three. The volume was cruft: the
+tier writes to `/data/eventbus/ehdb-tier`, a subdirectory *inside* the existing
+`eventbus-data` volume, so the storage was already there and the extra claim
+duplicated a path that needed nothing.
+
+### The two errors, both in the pre-apply reasoning
+
+⚠⚠ **1. Proved one field, applied the whole object.** The gate was a server-side
+dry-run across five workloads showing the image digest preserved — with a
+negative control proving the method could detect a change. Genuine evidence,
+about **`image`**. It was generalised to the object. `kubectl diff` against live
+would have shown the added volume outright, in the same second, at no cost.
+
+> A dry-run answers only the question you ask it. The gap between what you
+> verified and what you changed is where the incident lives.
+
+⚠ **2. Predicted a shape-only apply would be restart-free.** Three of five
+workloads rolled. `restartedAt` and the watchdog annotations live under
+`spec.template.metadata`, so removing them changes the pod-template hash and
+rolls the workload **by construction**. The mechanism was visible; it was
+asserted away rather than checked.
+
+### Recovery
+
+Owner patched the live StatefulSet to drop the phantom volume and mount. Writer
+scheduled and went `1/1` in ~50 s. The system pools showed `CrashLoopBackOff`
+with 11 and 17 restarts — **not crashes**: `exitCode=0`, `SIGTERM received`,
+liveness kills accumulated *during* the outage (the [#322](https://github.com/noetl/ai-meta/issues/322)
+pattern), with log timestamps predating the writer's recovery. They drained
+their backoff and reached `1/1` unaided within ~6 minutes.
+
+**No data lost, no rollback.** All three real PVCs stayed `Bound`; all five
+image digests matched pre-apply exactly. Dispatch verified end to end afterwards
+(probe execution COMPLETED in ~18 s), 0 ERROR lines, 0 5xx.
+
+### What was institutionalised
+
+- **[`agents/rules/apply-safety.md`](https://github.com/noetl/ai-meta/blob/main/agents/rules/apply-safety.md)** —
+  a gate: diff the **full rendered object** against live before any prod apply,
+  never the field you changed. Plus: if the diff touches `spec.template` at all,
+  the workload rolls — state what will restart, and check it.
+- **`drift-audit.sh manifest-vs-live`** — flags anything declared in a prod
+  manifest and absent from live (volume, claim, mount, container), and checks
+  that claimed PVCs exist. Verified **both ways**: it fires on the pre-fix
+  manifest with three findings naming the phantom volume, and passes clean on
+  corrected `main` with 5 workloads compared. It also prints the rollout
+  prediction, so error 2 is detected too.
+- **[ops#302](https://github.com/noetl/ops/pull/302)** — `main` corrected to
+  prod's actual three-volume shape, verified field-by-field with a YAML parse.
+  Until it merged, anyone applying from `main` reproduced the outage.
+
 ## 2026-09-05 (close) — #326 closed: fixed in the writer that runs, validated on the live path
 
 **server v3.103.5.** `services::internal::project_events` now persists
