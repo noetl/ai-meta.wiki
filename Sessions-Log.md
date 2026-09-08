@@ -5,6 +5,40 @@ ecosystem.  Each entry links to the durable artefacts (PRs,
 commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
+## 2026-09-08 (step 5) — ✅ the engine is embedded on prod, in shadow, flag off
+
+**server v3.106.0.** The server opens an `ehdb-l0` event-log engine
+**in-process**, appends what Postgres accepted, and compares counts. It **serves
+nothing** — Postgres remains the system of record. The serve flip is a later
+checkpoint.
+
+**Dependency moved rev → TAG** (`ehdb v0.2.0`): the first git-tag-semver pin,
+closing the 70-commit skew between consumers. `FORMAT_VERSION` fires at this open.
+
+| | |
+| :-- | :-- |
+| **kind, flag ON** | `opened=1`, **`agreed=24`, `diverged=0`**, `append_failed=0`; dispatch still COMPLETED in ~5 s |
+| **prod, flag OFF** | all six pinned series **0** — engine never opened; dispatch COMPLETED; 0 ERROR lines; 0 unexpected restarts |
+| **the gate** | full-spec `kubectl diff --server-side` was **two lines**: image digest + server-assigned `generation`. Nothing else. |
+
+### Notes worth keeping
+
+⚠ **A `kubectl diff --server-side` appears in the audit log as a
+`deployments.patch`** — it is a dry-run apply. I nearly read my own diff calls as
+an outside actor.
+
+⚠ **A test that cannot tell "disabled" from "broken" is not testing the flag.**
+The flag-off test first pointed at the `/data` default, where the open fails
+anyway — `None` came back for the wrong reason and a mutation deleting the flag
+check **passed**. Fixed with a writable temp dir *and a positive control*.
+
+⚠ System-pool restarts (2 and 26) are the known **#322 liveness-kill** pattern —
+`exit=0 reason=Completed`, last kill 92 min before the deploy, both Ready since.
+Pre-existing, unrelated, not caused by this.
+
+Docs: server wiki [Embedded EHDB Shadow], ehdb wiki [first consumer], memory
+topic updated — per the new `change-documentation.md` mandate.
+
 ## 2026-09-08 (program) — ⭐⭐ EHDB embedded-state: foundations landed, foca adopted, D8 found already built
 
 **[#332](https://github.com/noetl/ai-meta/issues/332).** Reorientation from
