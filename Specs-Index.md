@@ -15,7 +15,7 @@ Convention: `agents/rules/spec-locations.md` (noetl/ai-meta#337).
 
 | Spec | Purpose | Status | Issue |
 | :-- | :-- | :-- | :-- |
-| [`2026-09-11-ehdb-resilient-core`](https://github.com/noetl/ai-meta/blob/main/specs/active/2026-09-11-ehdb-resilient-core/spec.md) | EHDB as a resilient KV core for event sourcing, projections and context — CockroachDB's layers 5→2, **no SQL layer** | draft | [#339](https://github.com/noetl/ai-meta/issues/339) |
+| [`2026-09-11-ehdb-resilient-core`](https://github.com/noetl/ai-meta/blob/main/specs/active/2026-09-11-ehdb-resilient-core/spec.md) | EHDB as a resilient KV core — CockroachDB's layers 5→2, **no SQL layer**. ⚠ The **architecture overview is repo-owned** and lives on the EHDB wiki: [Architecture — resilient KV core](https://github.com/noetl/ehdb/wiki/Architecture-Resilient-KV-Core). This ai-meta spec carries the cross-repo framing. | draft | [#339](https://github.com/noetl/ai-meta/issues/339) |
 | [`2026-09-11-d3-projection-serve-flip`](https://github.com/noetl/ai-meta/blob/main/specs/active/2026-09-11-d3-projection-serve-flip/spec.md) | Let a behind snapshot serve; make an ahead snapshot unserveable | draft | [#336](https://github.com/noetl/ai-meta/issues/336) |
 
 ## Archived
