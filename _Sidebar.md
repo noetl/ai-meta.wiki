@@ -43,6 +43,10 @@
 - [Data Access Boundary](Data-Access-Boundary)
 - [Observability](Observability)
 
+### Specs
+
+- [Specs Index](Specs-Index) — cross-repo + architectural specs
+
 ### Per-repo wikis
 
 - [noetl/noetl wiki](https://github.com/noetl/noetl/wiki) — app + DSL
