@@ -5,6 +5,72 @@ ecosystem.  Each entry links to the durable artefacts (PRs,
 commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
+## 2026-09-21 — 🧩 signal-mesh split out of ehdb, wiki populated, registered in the ecosystem
+
+The A2A/ReAct signal-mesh POC and its two design documents left
+`noetl/ehdb` for **<https://github.com/noetl/signal-mesh>** (public,
+Apache-2.0, `main`). It was a *consumer* of EHDB, never part of it — it
+folds an EHDB-shaped log and uses `ehdb_core::plan::ReadConsistency`, and
+no EHDB crate uses it back. In-workspace, every EHDB build compiled a POC
+nothing there depended on, and every EHDB release tagged a component with
+its own lifecycle.
+
+| | |
+| :-- | :-- |
+| **history** | preserved with `git filter-repo` — 6 commits, original authorship and dates, not a squashed import |
+| **crate** | renamed `ehdb-signal-mesh` → `signal-mesh`, at the repo root (one crate, one repo) |
+| **the pin** | `ehdb-core = { git = …, tag = "v0.3.0" }` — not a branch. A `ReadConsistency` change now breaks the mesh at a deliberate tag bump instead of silently |
+| **ehdb side** | [noetl/ehdb#367](https://github.com/noetl/ehdb/pull/367) merged, CI green — member removed, `docs/moved/signal-mesh.md` + README line left as the pointer |
+| **new repo CI** | fmt · target hygiene · test · clippy `-D warnings` · a run of the demo. Green, and verified from a **fresh clone** |
+| **wiki** | 6 pages at <https://github.com/noetl/signal-mesh/wiki> — front door, links into the repo docs rather than forking them |
+| **tracked** | [#349](https://github.com/noetl/ai-meta/issues/349) (closed), board 3 = Done |
+
+### Notes worth keeping
+
+⚠⚠ **A ported guard can go vacuous on a layout change without failing.**
+ehdb's hygiene guard tests `src_path.contains("/src/bin/")`. In a
+single-crate repo the relative path is `src/bin/demo.rs` with **no
+leading slash** — the `src/bin` control would have passed over an empty
+set. Replaced with an `is_src_bin` predicate plus a test pinning it
+against both layouts and the near-misses. The population floors also had
+to drop 20/100 → 3/10; borrowed floors fail for the wrong reason. The
+guard then fired for real, reporting its own file as untracked before it
+was staged.
+
+⚠ **The `src/bin` control that stayed behind in ehdb survives only
+because `crates/ehdb-reference/src/bin/` still exists** — confirmed by
+running it, not assumed.
+
+⚠⚠ **Three mermaid defects the source could not show.** GitHub accepted
+all seven fences as mermaid, so every source-level signal was green.
+Rendering the pages found: a **hard failure** (periods inside a
+`-.label.->` dotted-link terminate it early — the blueprint's dotted
+labels survive only because they happen to contain none); a diagram that
+**rendered and was illegible** (two wide subgraphs scaled to micro-text);
+and two overlapping edge labels. *"It rendered"* and *"a reader can use
+it"* are independent questions.
+
+⚠ **And a near-miss in my own instrument:** I first measured all five
+blueprint diagrams stuck at the iframe's 180px floor and nearly rewrote
+five working diagrams. The heights were read **before** the cross-origin
+resize completed; a control against the same diagrams on repo markdown
+showed 971/261/388/624/180. The measurement was wrong, not the diagrams.
+
+⚠ **`gh project item-add` returned rc=0 printing nothing, and
+`gh project item-list --limit 500` then did not list the item it had just
+added** (285 scanned). A GraphQL query on the issue's `projectItems`
+showed it present with Status `Done`. Same shape as the `gh issue list
+--limit N` cap: **the listing was the lying instrument.**
+
+⚠ **`git push` over HTTPS is refused for `.github/workflows/*` when the
+`gh` OAuth token lacks `workflow` scope.** SSH pushes fine. There is no
+GitHub PAT in any of the 8 GCP projects' Secret Manager.
+
+⚠ **[Repo Map](Repo-Map) had no `noetl/ehdb` row at all**, despite ehdb
+being a production repo since 2026-07 — found while registering
+signal-mesh, fixed in the same change set. The page is a representation,
+and nothing forced it to agree.
+
 ## 2026-09-08 (step 5) — ✅ the engine is embedded on prod, in shadow, flag off
 
 **server v3.106.0.** The server opens an `ehdb-l0` event-log engine

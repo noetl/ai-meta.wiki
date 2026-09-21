@@ -57,6 +57,17 @@ ecosystem.  Use this when you don't know which repo to open.
 |---|---|---|---|
 | [`noetl/apt`](https://github.com/noetl/apt) | Debian package repository for CLI binaries | [wiki](https://github.com/noetl/apt/wiki) | — |
 
+### Storage and agent architecture
+
+⚠ `noetl/ehdb` was missing from this page entirely until 2026-09-21,
+despite being a production repo since 2026-07 — the page is a
+representation, and it had drifted.
+
+| Repo | Language | Role | Wiki | Version | Last commit |
+|---|---|---|---|---|---|
+| [`noetl/ehdb`](https://github.com/noetl/ehdb) | Rust | Event Horizon DB — the Arrow-native storage substrate; command bus + event bus in prod since 2026-07-27 | [wiki](https://github.com/noetl/ehdb/wiki) | **v0.3.0** | (rolling) |
+| [`noetl/signal-mesh`](https://github.com/noetl/signal-mesh) | Rust | Tiered A2A/ReAct agent mesh over the EHDB event log. ⚠ Design + POC — nothing deployed, nothing enabled. Consumes `ehdb-core` as a library pinned at `v0.3.0` | [wiki](https://github.com/noetl/signal-mesh/wiki) | v0.1.0 (untagged) | 2026-09-21 |
+
 ## Meta / orchestration
 
 | Repo | Role |
@@ -84,6 +95,8 @@ Wiki submodules tracked here:
 - `repos/noetl-e2e-wiki/` → e2e harness
 - `repos/noetl-gui-wiki/` → operator GUI
 - `repos/noetl-apt-wiki/` → APT repo
+- `repos/ehdb-wiki/` → EHDB design docs
+- `repos/signal-mesh-wiki/` → A2A signal mesh (front door to the repo docs)
 - `repos/ai-meta-wiki/` → **this wiki** (the dashboard)
 
 [r-wiki]: https://github.com/noetl/ai-meta/blob/main/agents/rules/wiki-maintenance.md
