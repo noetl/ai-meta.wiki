@@ -5,6 +5,57 @@ ecosystem.  Each entry links to the durable artefacts (PRs,
 commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
+## 2026-09-24 — ⚠⚠ The #315 give-up cap shipped inert a THIRD time: the budget is reset by event arrival
+
+`noetl/server` **v3.112.7** ([#462](https://github.com/noetl/ai-meta/issues/315))
+reached prod by digest at 06:32:24Z and was measured **inert**, exactly as
+v3.112.6 (#461) had been. The reconcile give-up cap has still never fired in
+production.
+
+**Measured 34 minutes after the deploy**, against a pre-deploy baseline taken on
+an 80-minute-old pod (not a restart):
+
+| | pre-deploy | +34 min |
+| :-- | :-- | :-- |
+| `reconcile_giveup{max_noops}` | 0 | **0** — and no `tombstone_*` series exists at all |
+| `orchestrate_drive{offserver_retry}` | 24.0/min | **24.7/min** — no decay |
+| `orchestrate_in_flight_executions` | 101 | 101 |
+
+**Root cause.** `dispatch_offserver_stateless_drive` calls
+`DriveTombstones::clear()` as the `else if` **condition**, so it runs for every
+real event whether or not a tombstone exists — and `clear()` removed the budget
+along with the tombstone. `retrigger_recorded` ran at **79.6/min** across ~101
+in-flight executions: **one real event per execution every ~76 s**, against a
+budget needing **1800 s** of uninterrupted no-ops. Unreachable by construction.
+
+This is the same defect three times — **the budget living somewhere another path
+resets it**. #461 moved the give-up *record* out of the evictable `orch_cache`
+slot; #462 moved the *budget* out of it; both were necessary and neither was
+sufficient.
+
+**Fix:** [noetl/server#463](https://github.com/noetl/server/pull/463) — `clear()`
+drops the tombstone and leaves the budget alone. A real event is not progress; an
+applied drive is, and that already zeroes the budget via
+`reconcile_decision(advanced = true)`. **PR open, not merged** — the standing
+authorization covered #462 only.
+
+⭐ **What made this round catchable:** the new guard was run against the
+**unfixed** code first and failed with `after 901 polls (90 real events) the
+execution is STILL being driven`. That negative control is what the two previous
+rounds never ran. A positive control is included so "preserve the budget" cannot
+be satisfied by making `clear()` a no-op. Suite 1213/0.
+
+⚠⚠ **Tooling trap worth keeping:** a podman `COPY --from=builder` was served from
+**cache while the builder stage genuinely recompiled for 2m44s**, so a rebuilt
+binary never entered the image and two gate arms were byte-identical to a
+45-hour-old build. Fixed with an `ARG CACHEBUST` before the COPY, plus a content
+control asserting the arms differ *in the right way*.
+
+Wiki: [noetl/server `reconcile-give-up`](https://github.com/noetl/server/wiki/reconcile-give-up)
+(new) + the `NOETL_RECONCILE_MAX_NOOPS` row on `deployment-specification`, which
+now warns that a `giveup` of 0 with `offserver_retry` climbing means the cap is
+inert rather than idle.
+
 ## 2026-09-21 — 🧩 signal-mesh split out of ehdb, wiki populated, registered in the ecosystem
 
 The A2A/ReAct signal-mesh POC and its two design documents left
