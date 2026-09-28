@@ -5,6 +5,72 @@ ecosystem.  Each entry links to the durable artefacts (PRs,
 commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
+
+## 2026-09-28 — the chain-store populator is proven; the repoint is not
+
+**Headline.** The populator call site landed and was kind-proven, and the same
+proof blocked the step it was meant to unblock. Two defects make a reader of the
+chain store wrong on a **running** execution — the exact cliff the authorized
+sequence existed to avoid — so the repoint is on hold
+([#357](https://github.com/noetl/ai-meta/issues/357)). Nothing was flipped in
+prod.
+
+**Landed.**
+
+| what | where |
+| :-- | :-- |
+| populator watermark ordering — *never create authority out of a failure* | [ehdb#372](https://github.com/noetl/ehdb/pull/372), merged `13b54fe` |
+| tags `v0.4.1` (**do not adopt**) and **`v0.4.2`** | annotated, on CI-green commits |
+| the emit-chokepoint call site, shadow, default OFF | [server#471](https://github.com/noetl/server/pull/471) — open |
+| the guarded read refuses on a marker/content disagreement | [ehdb#374](https://github.com/noetl/ehdb/pull/374) — open |
+| env vars + what a zero on each series means | server wiki `deployment-specification` |
+| the chain store's design, and why it cannot serve yet | ehdb wiki `Design-Execution-Chain-Store` |
+
+**Kind proof.** Real `noetl-control-plane` against the kind cluster's Postgres,
+kind server scaled to 0 so exactly one writer existed, forward identity proved by
+matching `count(*)` against an in-cluster query, probe carrying its own negative
+control, and the forward killed at the end to confirm the probe died with it.
+
+- flag off → **0 files written**. Inert, measured rather than asserted.
+- all seven metric labels pinned at `0` before anything fired.
+- fresh execution → Postgres 6 events correctly chained; store 6, seqs
+  `[1..6]`, watermark `1:6`, guarded read all six, root correctly `prev=None`.
+  **Exact agreement with the independent oracle.**
+
+**What it found.** Shared cause: `prev_event_id` is stamped from an **in-memory**
+head map with no DB hydration (`server/src/state.rs:260`), so after a restart a
+still-running execution's next event carries `prev = NULL` and the store cannot
+tell that pseudo-root from a real one. **534 of 595 kind executions already carry
+more than one null-prev root.**
+
+- **mid-flight arming truncates, confidently** — Postgres 3, store 1,
+  `authoritative first=1 through=1`, guarded read `Some(1)` with
+  `root_prev=None`. `first=1` is true of the *store* and false of the
+  *execution*, and the answer is indistinguishable from a complete chain.
+  **Open.**
+- **a restart freezes the chain while the watermark advances** — Postgres 7,
+  store 6, watermark `1:7`. Every later event is rejected for the same
+  not-the-head reason, so the prefix is permanently stale and still
+  authoritative. **Fixed** in ehdb#374: that disagreement is the only evidence
+  the store has that the log moved on without it.
+
+**Lessons worth keeping.**
+
+- ⚠ **The root marker cannot key off `playbook_started`** — measured, only **62
+  of 595** executions start with it; **533** start with `playbook.initialized`.
+  Building on the first guess would have been inert for 90% of executions.
+- ⚠ **Two pins that depend on each other are one decision.** Bumping `ehdb-l0`
+  alone put two `ehdb-l0` versions in the graph. The compile error was the lucky
+  outcome; the unlucky one is two engine versions opening one on-disk layout.
+- ⚠ **A doc comment that contradicts its code is worse than none** — `populate`'s
+  doc still described the pre-fix ordering after the fix landed, and is now
+  source-guarded.
+- ⚠ **`cargo test --lib <filter>` returned a green `0 passed` for an integration
+  test** — the populator's tests live in `tests/`, so the filter measured nothing
+  and reported ok.
+- ⚠ **`gh project item-list --limit 200` returns exactly 200 as a CAP**, so "not
+  on the board" was an unreliable zero; at `--limit 1000` the item was there.
+
 ## 2026-09-24 — ⚠⚠ The #315 give-up cap shipped inert a THIRD time: the budget is reset by event arrival
 
 `noetl/server` **v3.112.7** ([#462](https://github.com/noetl/ai-meta/issues/315))
