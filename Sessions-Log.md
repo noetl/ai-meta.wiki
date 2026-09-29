@@ -7,6 +7,55 @@ pick up where the last one ended.
 
 
 
+
+## 2026-09-29 (later) — the #357 stack is merged and green on main
+
+**Headline.** All four PRs merged in order, `ehdb v0.4.3` cut, both pins moved
+together, and CI verified the **tagged** combination. The only remaining step is
+the prod flag flip, which is owner-gated because it is the one step that touches
+live `decide()`.
+
+| repo | PR | merge commit |
+| :-- | :-- | :-- |
+| ehdb | #374 guarded read refuses on marker/content disagreement | `b2c6e01` |
+| ehdb | #375 `populate_from_log` + coverage record | `c1b78e9` |
+| server | #471 emit-chokepoint call site, shadow, default-off | `72e4941` |
+| server | #472 chain-head hydration + log-sourced source + repoint proof | `78c055a` |
+
+**Tag `v0.4.3` → `c1b78e91`**, annotated, on the CI-green main tip, verified **by
+object**: `populate_from_log`, the coverage gate, the watermark tripwire,
+`ChainError: Display`, `LogEvent` carrying **no** prev field, and
+`FORMAT_VERSION` still `1` so the on-disk layout gate does not refuse an existing
+store.
+
+**Both pins together.** `ehdb-feed` and `ehdb-l0` → `v0.4.3` in one commit
+(`3bd3289`). A split pin puts two `ehdb-l0` versions in one graph; the compile
+error is the lucky outcome, two engine versions on one layout is the unlucky one.
+
+⭐ **The local `paths` override was removed before that commit**, so #472's CI
+went green against the published tag rather than a local source tree — the one
+gap the kind proof could not close. The kind suites reproduce against the tag
+too (11/11 + 15/15), as do 1170 lib tests.
+
+**Prod is untouched and the code is inert there.** Swept all 6 prod workloads for
+the four chain env vars: 0 set. The ops IaC does not set them either.
+
+**Two records worth keeping.**
+
+- ⚠ **`noetl/server`'s tag and `Cargo.toml` disagree as steady state** —
+  `v3.113.0`→`v3.116.0` all carry `version = "3.112.3"`, and every
+  `release-server` run passed anyway. Pre-existing by five releases. Do **not**
+  "fix" it with a manual bump; that is the 2026-08-03 incident. Read the tag.
+- ⚠⚠ **Three false-greens from one `gh` family**, all caught before they mattered.
+  `--json conclusion` yields `""` not `null` while a run is in flight;
+  `--limit N` spans several pushes so a `success` can belong to an earlier commit;
+  and **`--commit <sha>` can return 0 rows while `--limit` shows runs with that
+  `headSha`** — an empty list satisfies "0 not completed", so an `until` loop
+  exits instantly and prints a blank that reads exactly like a pass. Every green
+  reported was re-verified by pulling `--limit`, filtering `headSha`
+  client-side, and requiring a **non-empty** match set. The merges and the tag
+  were each re-checked this way after the fact, and all held.
+
 ## 2026-09-29 — the chain-store root problem, both halves
 
 **Headline.** The owner chose "both" for [#357](https://github.com/noetl/ai-meta/issues/357).
