@@ -6,6 +6,65 @@ commits, wiki updates, ai-task issues) so future sessions can
 pick up where the last one ended.
 
 
+
+## 2026-09-29 — the chain-store root problem, both halves
+
+**Headline.** The owner chose "both" for [#357](https://github.com/noetl/ai-meta/issues/357).
+Both halves are implemented and kind-proven; the repoint holds for the explicit
+prod-canary go. Four stacked PRs, none self-merged. Nothing flipped in prod.
+
+| PR | what |
+| :-- | :-- |
+| [ehdb#374](https://github.com/noetl/ehdb/pull/374) | guarded read refuses on a marker/content disagreement |
+| [ehdb#375](https://github.com/noetl/ehdb/pull/375) | `populate_from_log` + the **coverage** record |
+| [server#471](https://github.com/noetl/server/pull/471) | the emit-chokepoint call site, shadow, default-off |
+| [server#472](https://github.com/noetl/server/pull/472) | chain-head hydration + the log-sourced source + the repoint proof |
+
+**The fix, in one line.** Recompute the chain edge from **log order** — the log's
+own `prev_event_id` is never an input, because it is NULL on **643,420 of 645,677**
+kind rows — plus a **coverage** record that makes *populated from the beginning*
+distinguishable from *populated from the middle*, plus **chain-head hydration** so
+a cold in-memory map stops stamping `prev = NULL` on running executions.
+
+**Kind proof.** 11/11 in the new suite, 15/15 in the pre-existing one. RED control
+(revert the edge recomputation) fails 5 of 9. ehdb battery 8/8, server battery
+6/6. Flag-off writes 0 files. The poller path proven with all three gates on:
+`chain_source_from_env` yields `log_sourced_chain_store` and `poller_action`
+advances the post-restart execution that used to freeze.
+
+**Live-path RED→GREEN**, twin fixtures, identical scenario: without the hydrator a
+running execution's next event is stamped `prev=NULL` → **2 null-prev roots**; with
+it, `prev=2053` → one root and `hydrate{head}=1`.
+
+**Lessons worth keeping.**
+
+- ⚠ **The root signal cannot be an event-type name** — only 62 of 595 executions
+  start with `playbook_started`; **533 use `playbook.initialized`**. The first
+  guess would have been inert for 90% of them. The root is "position 0 in the log".
+- ⭐ **Two mutants survived first, and each named a missing test.** M7: nothing
+  exercised the log path's failure case. S5: the Pg hydrator mapping a read error
+  to `Empty` changed no test — the G4 lesson, documented in a comment and never
+  tested. Both closed, S5 against a real database lacking the table, with a
+  positive control that it really is absent.
+- ⚠⚠ **Six metric labels were not pinned**, found by reading `/metrics` on a
+  running server rather than the code. A guard now computes the recorded set from
+  the source and prints the denominator (13 recorded, 16 pinned).
+- ⚠ **Two pins that depend on each other are one decision.** `ehdb-feed` pulls
+  `ehdb-l0`; bumping one put two `ehdb-l0` versions in the graph. The compile
+  error was the lucky outcome.
+- ⚠ **A proof I could not re-run.** The fixture was hand-built in a scratch
+  database that was later deleted, leaving `chain_source_pg.rs` with no fixture —
+  its failures then read like a code regression. Now committed as
+  `tests/fixtures/chain_fixture.sql`, with 1002's deliberate hole documented.
+- ⚠ **I nearly shipped a second copy of one error message** as a new `Display`
+  impl beside the existing `message()` — the drift this repo's rules are about,
+  self-inflicted. And the **module-level** doc still asserted the pre-fix watermark
+  ordering, one level above the guard that already pinned the function doc.
+- ⚠ **A wiki row I wrote yesterday was wrong**: `NOETL_CHAIN_POPULATE` is not
+  strict `== "true"` (it accepts `1|true|yes|on`), unlike `NOETL_EHDB_EMBEDDED`
+  one row above, which is. Corrected — the divergence matters exactly when reading
+  an armed state off a manifest.
+
 ## 2026-09-28 — the chain-store populator is proven; the repoint is not
 
 **Headline.** The populator call site landed and was kind-proven, and the same
