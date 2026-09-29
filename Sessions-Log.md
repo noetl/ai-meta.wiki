@@ -8,6 +8,115 @@ pick up where the last one ended.
 
 
 
+## 2026-09-29 (latest) — the chain store is ARMED ON PROD and the comparator agrees 772/772
+
+⭐ **The ramp that failed at 6.3% now reads 100.00%.** Two defects behind the
+false divergence, each proven by its own RED control, and prod re-ramped with all
+three gates armed.
+
+**What was wrong.** The earlier ramp reported **5 divergences in 79 comparisons**
+and was rolled back — with nothing actually wrong: 60 partitions, 0 persistent
+mismatches, 24/24 executions COMPLETED. Two causes:
+
+1. `populate_from_log` classed *"the store holds more than my snapshot"* as
+   `Diverged`. Under concurrent reads of one execution the task that reads first
+   can reach the store lock second and find a fresher snapshot already applied;
+   the extra events are real, committed, and the better answer. New
+   `FromLog::StaleLog` — benign, partition stays servable.
+2. Coverage was not monotonic, so a stale snapshot could record a **smaller**
+   total and make the partition unservable through the guarded read — a false
+   divergence becoming a false **refusal**. Fixing only the classification would
+   have moved the bug, not removed it.
+
+**⚠⚠ My first fix weakened the [#358](https://github.com/noetl/ai-meta/issues/358)
+alarm.** "Store longer than my snapshot" is *also* exactly how a second writer
+looks, and my reasoning — *"`populate_from_log` is the sole writer"* — assumes
+that case away. The #358 regression test failed on the first run with
+`Got StaleLog { stored_len: 4, log_len: 3 }`. From one snapshot the two causes are
+genuinely indistinguishable, so the verdict moved to where a **second read** is
+possible: `chain_for` re-reads the log and escalates to `diverged` when the log
+does not catch up. The populator now reports `StaleLog` as *unresolved* rather
+than deciding.
+
+**⚠ And the escalation introduced a new false alarm of its own** — releasing the
+store lock between populate and the guarded read let another reader advance the
+store, so the chain came back longer than the terminal-flag vector: **2
+`length_disagreement` refusals in 800** concurrent reads. Safe (it declines
+rather than answering wrongly) but the same false alarm one step downstream.
+Fixed by holding one lock across both. Diagnosing it needed refusals counted **by
+reason** — a bare `refused == 0` gave no way to tell a transient DB error from a
+residual symptom.
+
+**Mechanism CONFIRMED**, on the intermediate non-atomic build:
+
+| build | stale_log | diverged | refused | result |
+| :-- | --: | --: | --: | :-- |
+| pre-fix classification | 0 | **10** | 12 | **FAILS** |
+| fixed | 9 | 0 | 0 | passes |
+
+10 false divergences in 800 — same mechanism and direction as prod's 5 in 79.
+
+⭐⭐ **And then the shipped build stopped exhibiting it at all** — `stale_log=0`,
+*and* the pre-fix classification also passes the burst. Making populate and the
+guarded read one lock hold lengthens the critical section enough that readers
+queue in read order, so the reordering largely stops happening. A real
+improvement, and precisely why that test can no longer discriminate: it is
+documented as a **soak**, with the discriminating evidence in deterministic tests.
+
+**⚠⚠ An INERT test found in the very path being ramped.**
+`tests/chain_advance.rs::with_the_flag_on_and_a_source_the_chain_decision_is_used`
+ended `});` instead of `}).await;`, so the async block was built and dropped —
+**the one test asserting the chain decision is actually used, the entire
+reachability claim, asserted nothing.** rustc emitted `unused implementer of
+Future that must be used` on every build and it went unread. Armed (it passes),
+plus a guard that fails on an unawaited block, with a RED control proving the
+mutant *compiles* — a non-compiling mutant reads as caught. Two further tests
+carrying no `#[test]` at all →
+[#361](https://github.com/noetl/ai-meta/issues/361).
+
+**⚠ Gate 1 is now INERT on its own.** Since the #358 emit-path call site was
+removed, the populator's only caller sits behind the source gate, so the old
+"arm populate, measure, then arm source" sequence has no measurable first stage.
+Verified on prod at 17:25Z: populate armed, source off, every `chain_populate`
+outcome stayed 0. The order still matters — `NOETL_CHAIN_SOURCE=chain` resolves
+to OFF without populate, deliberately.
+
+**⚠ And this issue postdates the commits that cite it.** "noetl/ai-meta#360" was
+written into a merged ehdb commit, a merged PR body and the pushed `v0.4.4` tag
+before the issue existed; `gh issue create` revealed it by handing me #360 for
+something else. The issue was written to match the immutable history, and the
+other one re-homed to #361. A straight violation of
+[Issue Tracking](Issue-Tracking) Rule 1.
+
+**PROD RE-RAMP** — all three gates armed 17:30Z on server **v3.117.2**:
+
+| | |
+| :-- | :-- |
+| comparisons | **772** |
+| failures (any kind) | **0** |
+| agreement | **100.00%** |
+| concurrency | up to 6 concurrent executions |
+| executions | **80/80 COMPLETED** |
+| pod | ready, restarts=0, 0 ERROR in 2549 log lines |
+
+versus 5/79 (6.3%) on the rolled-back ramp. Postgres authoritative throughout;
+rollback is a ~17s three-gate env flip, cheaper than an image roll — and *safer*,
+since v3.117.1 predates this fix and rolling to it restores the false-divergence
+behaviour.
+
+**Landed.** ehdb [#376](https://github.com/noetl/ehdb/pull/376) → `720c1d2`,
+**v0.4.4**. server [#476](https://github.com/noetl/server/pull/476) → `f630e9a6`,
+**v3.117.2**, both ehdb pins moved together. ops
+[#317](https://github.com/noetl/ops/pull/317) records the armed gates as-built
+(env 64 → 67, verified against live in both directions, volumes and PVC compared
+because that is the [#323](https://github.com/noetl/ai-meta/issues/323) outage
+shape) and **admits a ledger gap** rather than backfilling rows it cannot verify —
+the ledger had not moved since v3.109.3 on 2026-09-16. **Not applied**; prod was
+changed with `set env` / `set image`, single-field edits, per
+[Deployment Validation](Deployment-Validation) and `apply-safety`.
+
+1304 DB-free tests + 14 + 15 DB-gated against a real Postgres fixture.
+
 ## 2026-09-29 (later) — the #357 stack is merged and green on main
 
 **Headline.** All four PRs merged in order, `ehdb v0.4.3` cut, both pins moved
