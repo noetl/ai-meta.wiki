@@ -8,6 +8,81 @@ pick up where the last one ended.
 
 
 
+## 2026-09-30 (later) — #362: the chain is ordered by LINKS, prod armed, gate pending
+
+⚙️ **Shipped:** ehdb **v0.4.5** ([#377](https://github.com/noetl/ehdb/pull/377)) +
+server **v3.118.0** ([#477](https://github.com/noetl/server/pull/477)) +
+ops [#317](https://github.com/noetl/ops/pull/317). Pointers bumped.
+
+**The defect.** `event_id` is a snowflake minted BEFORE the insert, so commit order is
+not id order. An event can commit into the **middle** of an `ORDER BY event_id` read
+and shift every position after it. `order_by_links` never compares two event_ids: it
+indexes the set, finds the single root, and walks successors — so an interior insert is
+just a link.
+
+Every failure mode is its own variant (`MultipleRoots`, `NoRoot`, `Fork`, `Dangling`,
+`Unreachable`), because they need different responses and collapsing them into one
+"cannot answer" is how the previous two divergence classes went unexplained.
+
+**(b)** hydrator off `max(event_id)` onto the link **tip**; new `HeadAmbiguous`, which
+still returns a head because stamping NULL on ambiguity adds *another* root.
+**(c)** `events_materialize` stamps the link it never had — it wrote 10 columns and
+`prev_event_id` was not among them, so every row became a root. `project_events`
+deliberately unchanged: it is a replication path and re-stamping would make the
+projection disagree with its source.
+**(d)** one-root invariant as a metric + gated endpoint + a **sampler**, because a
+gauge only written when a human calls an endpoint sits at 0 — the shape of a healthy
+system. It ships with `sampled_at`, pinned at 0 = never.
+
+### ⭐ The forced-restart gate PASSED
+
+| | prev stamped | roots |
+| :-- | :-- | --: |
+| RED — no hydrator, restart mid-emit | `None` | **2** |
+| GREEN — link-tip hydrator | the real tip | **1** |
+
+It **forces** the condition by constructing a fresh `ChainHeads`, because a restart's
+only effect on this path is an empty in-memory map. The pod-delete version is weaker:
+it only fires if an execution happens to be emitting across the window, and
+[#227](https://github.com/noetl/ai-meta/issues/227) records that in-flight executions
+often stall. That is the same "wait for it instead of forcing it" failure that let
+#472 ship and never fire — prod recorded `head=0` across 4,270 hydration decisions.
+
+### ⚠⚠ A capability is removed, and the cost is real
+
+[#357](https://github.com/noetl/ai-meta/issues/357) could serve a post-restart
+execution with several NULL-prev rows by recomputing the edge from log order. That
+worked — and it was the same trusting of id-order that caused the false divergence. A
+forked execution is now **refused** and falls through to Postgres. Safe, but the store
+covers **fewer** executions until the write path stops producing forks: 2 of 63 recent
+plus the whole legacy era.
+
+⚠ **So comparator-green is not sufficient on its own — a source that refuses
+everything also reports zero divergence.** The gate is green **and** coverage.
+
+### ⏳ Prod: armed, gate NOT yet met
+
+Rolled 05:41:15Z, armed 05:48:45Z. First reading **16 engagements / 0 divergence / 0
+refusals**, so it is engaging. The **duration-sized** re-ramp is running and must span
+several ~hourly cycles before anything is called green — the last time a
+772-comparison ten-minute window was called green it failed an hour later. Rollback
+is a ~17s three-gate flip, and is preferred over an image roll because every build
+below v3.118.0 orders the chain by `event_id`.
+
+### Found along the way
+
+- ⚠ `/api/events/batch` returns `{"status":"ok","event_ids":[…]}` while persisting
+  nothing — the insert 500s on `event_catalog_id_fkey`
+  ([#363](https://github.com/noetl/ai-meta/issues/363)).
+- ⚠⚠ Two of my own guards were **decorative on first write**: one matched `link_batch`
+  in the *comment* above the call; the other matched a bare route path, so
+  `…invariant-DISABLED` still contained it.
+- ⚠ A fixture bug (a terminal event with `prev = NULL`, a two-root execution by
+  accident) and four tests seeding **unlinked** events, which made them measure the
+  refusal path instead of what they were named for.
+- ⚠ `cargo fmt -p <pkg> -- <one file>` reformatted **39 files and broke a test**. The
+  path argument does not scope it.
+
 ## 2026-09-30 — the chain store ramp is ROLLED BACK: a third mechanism, and my window was too short
 
 ⚠⚠⚠ **CORRECTION 2026-09-30 00:15Z — THE GREEN DID NOT HOLD AND THE GATES ARE ROLLED BACK.** The 772/0 reading was real but the WINDOW was too short: an hour later the same deployment read **13 divergences over 839 engagements (98.45%)** and the three gates were removed (~16s env flip, env 67 → 64). The prod cause is a **THIRD mechanism** — an event committing into the MIDDLE of an `ORDER BY event_id` read, because a snowflake `event_id` is minted before insert so commit order is not id order ([#362](https://github.com/noetl/ai-meta/issues/362)). The store was missing one *interior* row, proven by position arithmetic (store held at position 72 what the log holds at 73). So #360's two defects were real and its fix stands, but it was **not what was breaking prod**, and the earlier 5-in-79 was most likely this too. A large denominator over a short window is not a sustained result. #360 is REOPENED. 
