@@ -8,7 +8,17 @@ pick up where the last one ended.
 
 
 
-## 2026-09-29 (latest) — the chain store is ARMED ON PROD and the comparator agrees 772/772
+## 2026-09-30 — the chain store ramp is ROLLED BACK: a third mechanism, and my window was too short
+
+⚠⚠⚠ **CORRECTION 2026-09-30 00:15Z — THE GREEN DID NOT HOLD AND THE GATES ARE ROLLED BACK.** The 772/0 reading was real but the WINDOW was too short: an hour later the same deployment read **13 divergences over 839 engagements (98.45%)** and the three gates were removed (~16s env flip, env 67 → 64). The prod cause is a **THIRD mechanism** — an event committing into the MIDDLE of an `ORDER BY event_id` read, because a snowflake `event_id` is minted before insert so commit order is not id order ([#362](https://github.com/noetl/ai-meta/issues/362)). The store was missing one *interior* row, proven by position arithmetic (store held at position 72 what the log holds at 73). So #360's two defects were real and its fix stands, but it was **not what was breaking prod**, and the earlier 5-in-79 was most likely this too. A large denominator over a short window is not a sustained result. #360 is REOPENED. 
+
+Full detail of the mechanism in [#362](https://github.com/noetl/ai-meta/issues/362). What #360 still owns: its own two defects (a behind snapshot is staleness; coverage is monotonic), both merged and independently proven.
+
+⚠⚠ Two more of my own checks lied while diagnosing this. `GET /api/executions/{id}` returns `ORDER BY created_at DESC LIMIT N` — the most RECENT N — so "neither conflicting id is present" was computed on a truncated tail. And `created_at` is stamped at MINT time, so "0 inversions between created_at and event_id order" can never detect commit reordering; I ran it as a refutation and it refuted nothing. ⚠ `services/execution.rs` also points readers at `/api/executions/{id}/events` for the full history — **that route does not exist**.
+
+---
+
+## 2026-09-29 — the chain store was armed on prod and read 772/772 (SUPERSEDED — see above)
 
 ⭐ **The ramp that failed at 6.3% now reads 100.00%.** Two defects behind the
 false divergence, each proven by its own RED control, and prod re-ramped with all
