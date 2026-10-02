@@ -159,6 +159,22 @@ or rewrites** the submodule — it moves backwards, or onto a rewritten history:
 If the *old* pointer is itself unfetchable, this is reported unprovable rather
 than failed — that is pre-existing, not something your change introduced.
 
+**One exception, added after the check deadlocked itself**
+([#379](https://github.com/noetl/ai-meta/pull/379)). Moving a pointer **off** a side
+branch and back **onto** the tracked branch — exactly the fix CHECK 2 demands — is
+never a fast-forward, so CHECK 3 blocked it. CHECK 2 reported a defect CHECK 3
+forbade correcting, which is where [#372](https://github.com/noetl/ai-meta/issues/372)
+sat. A non-fast-forward is now allowed when the **new** pointer is on the tracked
+branch and the **old** one was **not**, reported and counted separately:
+
+```
+✓ corrective re-point: 04d2ebffff04 was OFF main, 05d190b145db is ON it (not a fast-forward, allowed)
+check 3 fast-forward : 0/1 confirmed, 0 unprovable (old pointer gone), 1 corrective re-point(s)
+```
+
+It keys on the **old** pointer being off-branch, which a genuine regression never
+is — a backwards move with both pointers on the branch still fails.
+
 ## The docs gate
 
 On **changed markdown only**, so it stays fast and cannot be reddened by the
@@ -235,7 +251,7 @@ Then, by failure:
 | failure | what it means | fix |
 | :-- | :-- | :-- |
 | `reachable from NO ref` | the commit is not on the submodule's remote | **push the submodule branch first**, then re-point. Usually you bumped to a local-only commit. |
-| `NEITHER an ancestor NOR a descendant` | the pointer is on an unmerged side branch | merge the submodule PR, then bump to a `main` commit — or bump to a `main` commit now and re-bump after it lands |
+| `NEITHER an ancestor NOR a descendant` | the pointer is on an unmerged side branch | bump to a `main` commit now and re-bump after the submodule PR lands — the gate allows this as a *corrective re-point*. Worked example: [#381](https://github.com/noetl/ai-meta/pull/381) / [#380](https://github.com/noetl/ai-meta/issues/380) |
 | `NOT a fast-forward` | the pointer moves backwards or onto rewritten history | confirm the direction is intended. If you are deliberately rolling a submodule back, say so in the PR body — the check is doing its job |
 | `changed to mode 100644` | the submodule became a file/directory | you deleted the submodule and committed its contents. Restore the gitlink: `git rm -r --cached <path>` then re-add the submodule |
 | `remote not reachable from CI` | **not a failure** — private repo or no credentials | nothing to do |
@@ -294,12 +310,12 @@ that run only on a tag or a push to main, which gates nothing before a merge.
 | repo | PR gate before | status now |
 | :-- | :-- | :-- |
 | **ai-meta** | none | **added** — [#371](https://github.com/noetl/ai-meta/pull/371) + [#373](https://github.com/noetl/ai-meta/pull/373), merged |
-| **docs** | deploy on push to main only | **added** — [noetl/docs#195](https://github.com/noetl/docs/pull/195) (`npm ci` + typecheck + build) |
-| **doctor** | release/tag only | **added** — [noetl/doctor#9](https://github.com/noetl/doctor/pull/9) (`cargo test` + `clippy -D warnings`) |
+| **docs** | deploy on push to main only | **added + MERGED** — [noetl/docs#195](https://github.com/noetl/docs/pull/195) (`npm ci` + typecheck + build) |
+| **doctor** | release/tag only | **added + MERGED** — [noetl/doctor#9](https://github.com/noetl/doctor/pull/9) (`cargo test` + `clippy -D warnings`); recorded on the [doctor wiki](https://github.com/noetl/doctor/wiki) |
 | ehdb | `ci.yml` — fmt + test + clippy `-D warnings` | has — **the shape to copy** |
 | signal-mesh | `ci.yml` — same shape | has |
-| server | `test.yml` — `cargo test --all-targets` | has, **clippy inert** → [#374](https://github.com/noetl/ai-meta/issues/374) |
-| worker | `test.yml` | has, **clippy inert** → #374 |
+| server | `test.yml` — `cargo test --all-targets` | has; **clippy now GATES** ([noetl/server#491](https://github.com/noetl/server/pull/491)) with 14 debt lints allow-listed → [#378](https://github.com/noetl/ai-meta/issues/378) |
+| worker | `test.yml` | has; **clippy now GATES** ([noetl/worker#346](https://github.com/noetl/worker/pull/346)) with 7 debt lints allow-listed → [#378](https://github.com/noetl/ai-meta/issues/378) |
 | cli | `test.yml` | has, **clippy inert** → #374 |
 | tools | `test.yml` | has, **clippy inert** → #374 |
 | gateway | `test.yml` | has, **clippy inert** → #374 |
@@ -313,11 +329,20 @@ that run only on a tag or a push to main, which gates nothing before a merge.
 
 ### Three findings from that audit
 
-**clippy cannot fail on five Rust repos.** server, worker, cli, tools and gateway
-all run `cargo clippy … || true`. The step appears in every PR log, passes any
-"do we run clippy?" grep, costs its full runtime — and cannot ever fail. This is
-reachability-vs-existence exactly. ehdb and signal-mesh use `-D warnings`.
-[#374](https://github.com/noetl/ai-meta/issues/374).
+**clippy could not fail on five Rust repos.** server, worker, cli, tools and gateway
+all ran `cargo clippy … || true` — the step appeared in every PR log, passed any
+"do we run clippy?" grep, cost its full runtime, and could not ever fail.
+Reachability-vs-existence exactly. [#374](https://github.com/noetl/ai-meta/issues/374).
+
+**Fixed on server and worker; three repos remain.** Measuring first explained the
+`|| true`: a bare `-D warnings` gives **22 errors / 14 lint kinds** on server and
+**15 / 7** on worker, so an outright flip would have landed red on arrival. Both now
+gate with the existing kinds allow-listed **by name** — a new lint of any other kind
+fails — and the debt sweep is [#378](https://github.com/noetl/ai-meta/issues/378).
+Proven by planting a non-allow-listed `clippy::len_zero`: the clippy step went red
+while `cargo test` stayed green, isolating the lint gate. `cli`, `tools` and
+`gateway` are deliberately untouched until each is measured, since flipping without
+measuring is what produced this in the first place.
 
 **Wiki repos cannot run GitHub Actions at all.** `*.wiki.git` has no runner, so
 "add CI to the wikis" is not achievable as stated. The option on the table is a

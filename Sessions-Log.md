@@ -8,6 +8,100 @@ pick up where the last one ended.
 
 
 
+## 2026-10-02 (later) — closing out the CI arc: the gate had to be fixed twice, once by itself
+
+Follow-on to the entry below. Everything here is the gate being made trustworthy
+rather than merely present.
+
+### ⚠⚠ The worst finding: CHECK 3 forbade correcting a CHECK 2 violation
+
+The gate deadlocked itself. CHECK 2 reports a pointer sitting on an unmerged side
+branch. The fix is to move it back onto the tracked branch — which is **never a
+fast-forward**, so CHECK 3 blocked it. The gate reported a defect and then refused
+to let anyone fix it. That is precisely where
+[#372](https://github.com/noetl/ai-meta/issues/372) sat for a day.
+
+Fixed in [#379](https://github.com/noetl/ai-meta/pull/379): a non-fast-forward is
+allowed when the **new** pointer is on the tracked branch and the **old** one was
+**not**, reported as a *corrective re-point* and counted separately. It keys on the
+old pointer being off-branch, which a genuine regression never is — so the case
+CHECK 3 exists for still fails. All four controls re-run: corrective **pass**,
+regression **FAIL**, normal fast-forward **pass**, detached bump **FAIL**.
+
+The general shape is worth keeping: **a check that reports a defect must leave the
+correction reachable.** Two checks can each be individually right and jointly
+produce a trap.
+
+### What landed
+
+| PR | repo | outcome |
+| :-- | :-- | :-- |
+| [#377](https://github.com/noetl/ai-meta/pull/377) → `5bd14bdb` | ai-meta | removed the two **private** submodules; coverage **31 of 31, zero unverifiable** |
+| [#379](https://github.com/noetl/ai-meta/pull/379) → `37530b0e` | ai-meta | the corrective-re-point exception above |
+| [#381](https://github.com/noetl/ai-meta/pull/381) → `cda1f371` | ai-meta | re-pointed `repos/docs` onto docs `main`; **closes #372** |
+| [#376](https://github.com/noetl/ai-meta/pull/376) → `4f932527` | ai-meta | docs gate printed every failure twice |
+| [noetl/docs#195](https://github.com/noetl/docs/pull/195) → `05d190b1` | docs | PR build gate (`npm ci` + typecheck + build) |
+| [noetl/doctor#9](https://github.com/noetl/doctor/pull/9) → `52041d10` | doctor | PR gate; recorded on the doctor wiki |
+| [noetl/server#491](https://github.com/noetl/server/pull/491) → `446882ae` | server | **clippy can now fail** |
+| [noetl/worker#346](https://github.com/noetl/worker/pull/346) → `36275e5b` | worker | **clippy can now fail** |
+
+### Coverage is full, and the token question is moot
+
+`repos/noetl.io` and `references/chatui` are both **private**, so an unauthenticated
+runner could never fetch a SHA from either — they sat permanently `unverifiable (no
+CI access)`, holding coverage at 31 of 33. Neither carried a live dependency
+(checked **before** removing: one dated memory-archive mention, and `AGENTS.md`,
+updated in the same change). Removed. Measured on `main` **by the runner itself**:
+`declared 31`, `examined=31 of 31`, `check 1 31/31`, `unverifiable 0`.
+
+### ⚠ Measuring first explained the `|| true`
+
+clippy ran as `cargo clippy … || true` on five Rust repos — present in every log,
+costing full runtime, **unable to fail**. The obvious fix was refused by the
+evidence: a bare `-D warnings` gives **22 errors across 14 lint kinds** on server
+and **15 across 7** on worker. An outright flip would have landed red on arrival,
+which is how a gate becomes something people skip — and is almost certainly why
+`|| true` was written.
+
+Both now gate with the existing kinds allow-listed **by name**, so a *new* lint of
+any other kind fails. Proven by planting a non-allow-listed `clippy::len_zero`: the
+clippy step went red while `cargo test` stayed **green**, isolating the lint gate.
+Sweep: [#378](https://github.com/noetl/ai-meta/issues/378). `cli`, `tools` and
+`gateway` deliberately left alone until each is measured.
+
+Two things the inert step had been hiding: an unused `std::sync::Arc` import in
+server's `tests/chain_log_sourced.rs`, introduced by this repo's own recent chain
+work; and the step's **name**, `clippy (visible, non-gating)`, which stayed accurate
+right up to the moment it started gating. Both fixed.
+
+### Decisions recorded rather than escalated
+
+- **Re-point `repos/docs` rather than merge noetl/docs#188.** #188 has **no CI
+  checks at all** — the docs build gate did not exist when it was pushed (it is what
+  #195 added). Merging an unverified RFC to make a pointer valid is the larger, less
+  reversible action, and four docs PRs are open at once, so merging one out of band
+  inverts the dependency. The RFC reference is dropped until #188 lands; re-bump is
+  [#380](https://github.com/noetl/ai-meta/issues/380) and will be an ordinary
+  fast-forward.
+- **`ci:` released nothing** on server and worker, as `release-versioning.md` says.
+  Verified rather than assumed: both newest tags (`v3.122.1`, `v6.2.1`) **predate**
+  the merge commits.
+
+### ⚠ A stale pointer in my own memory
+
+`playbooks/332-embedded-cutover/STATUS.md` does **not exist** — checked every local
+and remote branch and the working tree. That index entry was always wrong. The live
+status surface is this wiki: Home, Sessions-Log, and
+[Continuous Integration](Continuous-Integration).
+
+### Wiki
+
+Home's *Also open* table reconciled again: **1** closed row dropped, **5** open
+issues added, now 58 rows with **0** gap and **0** closed-listed-as-open. Five of
+those had been referenced only in the previous *Last refreshed* prose — replacing
+that header turned them into durable table rows, which is the more robust place for
+them.
+
 ## 2026-10-02 — ai-meta gets its first CI, and the gate's first sweep catches the gate
 
 **ai-meta had zero workflow files.** That is how
