@@ -8,6 +8,118 @@ pick up where the last one ended.
 
 
 
+## 2026-10-02 — ai-meta gets its first CI, and the gate's first sweep catches the gate
+
+**ai-meta had zero workflow files.** That is how
+[#370](https://github.com/noetl/ai-meta/issues/370) merged five submodule pointer
+bumps with nothing checking them. A gitlink is a 40-hex string and git validates
+nothing about it, so a typo or a never-pushed SHA produces a repository that
+cannot be cloned — and nothing anywhere says so.
+
+### What landed
+
+| PR | repo | what |
+| :-- | :-- | :-- |
+| [#371](https://github.com/noetl/ai-meta/pull/371) → `a7d4b08e` | ai-meta | pointer gate + docs sanity, two jobs, on PR and push-to-main |
+| [#373](https://github.com/noetl/ai-meta/pull/373) → `90f10022` | ai-meta | calibration — prove access before blaming the pointer |
+| [noetl/docs#195](https://github.com/noetl/docs/pull/195) | docs | `npm ci` + typecheck + `npm run build` on PRs (open) |
+| [noetl/doctor#9](https://github.com/noetl/doctor/pull/9) | doctor | `cargo test` + `clippy -D warnings` on PRs (open) |
+
+The ai-meta gate: CHECK 0 remote reachable → CHECK 1 commit reachable from some
+ref → CHECK 2 ancestor-or-descendant of the tracked branch tip → CHECK 3
+fast-forward. Treeless fetches (`--filter=blob:none`) — ancestry needs the commit
+graph and nothing else.
+
+### ⚠⚠ The first real sweep produced three findings; two were the gate's own false alarms
+
+| flagged | truth |
+| :-- | :-- |
+| `repos/docs` detached | **REAL** — [#372](https://github.com/noetl/ai-meta/issues/372); the commit exists only on the unmerged branch of noetl/docs#188, and docs `main` does not contain that file at all |
+| `repos/noetl.io` "dangling" | **FALSE** — the repo is **private**; an unauthenticated runner cannot fetch any SHA from it |
+| `references/chatui` "dangling" | **FALSE** — also **private** |
+
+The gate asserted *"dangling, unpushed, or wrong SHA"* for a cause it had never
+established. **Prove access before blaming the pointer.**
+
+⚠ I compounded it: I called chatui *public* because `gh api repos/mlflowio/chatui`
+returned the repo — **that call carries my token**. The probe that matches an
+unauthenticated runner is an anonymous `git ls-remote`, which fails. *An
+authenticated probe cannot answer a question about an unauthenticated runner.*
+
+**Verification coverage on `main` is 31 of 33, not 33.** Two private submodules
+are permanently unverifiable without a secret, so the gate prints that count on
+every run rather than leaving the gap implied.
+
+### Blocking shape, so main cannot sit permanently red
+
+PRs **and** pushes to main block on pointers that **change**; the full 33-pointer
+sweep **reports**, non-blocking. Failing main on legacy drift a push did not
+introduce would park main red, which is how a gate gets ignored — the exact
+failure this gate exists to prevent.
+
+### Proven green → RED on a real defect → green, in Actions
+
+Not only locally. ai-meta: an all-`f` pointer plus a broken-link/unbalanced-fence
+markdown file turned **both** jobs red (`check 1 0/1`; `files=1, links=1, 2
+problems`), then reverted — by `git revert`, no force-push, so the proof stays in
+the branch history. docs: reintroducing the real **#364** MDX `{#custom-id}`
+produced `Could not parse expression with acorn` /
+`micromark-extension-mdx-expression`. doctor: a clippy lint failed the **clippy**
+step while `cargo test` stayed green, isolating the gated step.
+
+### Fleet CI audit — reachability, not existence
+
+The question asked was *"does anything trigger on `pull_request`?"*, not "are
+there workflow files". **16 repos examined.**
+
+- ⚠⚠ **clippy is `|| true` on server, worker, cli, tools, gateway** — it *cannot
+  fail*, while costing its full runtime on every PR. It passes any "do we run
+  clippy?" grep. ehdb and signal-mesh gate it with `-D warnings`.
+  [#374](https://github.com/noetl/ai-meta/issues/374)
+- **No `pull_request` trigger at all:** doctor, ops, e2e, apt, docs, ai-meta.
+  [#375](https://github.com/noetl/ai-meta/issues/375)
+- ⚠ **`noetl/noetl` runs no pytest anywhere**, and `check-pr.disabled` sits on its
+  default branch — a check deliberately switched off, reason unrecorded.
+- ⚠⚠ **`*.wiki.git` repos cannot host Actions.** Platform constraint, so "add CI
+  to the wikis" is not achievable as stated; the option is a scheduled ai-meta job
+  running `check-docs.sh` over the wiki submodules.
+- ✅ [#232](https://github.com/noetl/ai-meta/issues/232) is **stale-corrected**:
+  `cargo test --all-targets` does run on PRs on all seven Rust repos. My memory
+  index had asserted the opposite for months.
+
+### ⚠ Measure the baseline before gating
+
+`doctor`: test exit 0 and clippy `-D warnings` exit 0, but **`cargo fmt --all
+--check` exits 1 with 396 diff lines**. Copying ehdb's `ci.yml` wholesale would
+have landed a job that was red on arrival. fmt ships report-only and announces
+itself when clean. Same discipline for docs — typecheck and build were verified
+exit 0 on the base first.
+
+### Self-traps worth keeping
+
+- The first script printed unbound-variable errors and **still exited 0** — a
+  vacuous pass in the gate meant to prevent vacuous passes. Fixed with a
+  `COMPLETED` marker and an `EXIT` trap that turns any abort into a failure.
+- **Three separate counts were wrong while the verdict was right.** My harness
+  grepped `✓ on main` and reported "ancestry 3 of 5", missing the two wikis that
+  track `master`. A `workflows=0` column was broken by a failed zsh glob. And the
+  wiki reconciliation first reported 84 stale rows / 67 missing — both wrong,
+  because the measurement crossed into *Recently closed* and could not see the
+  prose links in *Active umbrellas*. The real numbers were 12 and 19.
+- `comm` silently produced garbage in **both** directions because I fed it
+  `sort -n` when it requires lexicographic input.
+- ⚠ **CHECK 2 needs deliberate isolation**: a side-branch bump also trips CHECK 3,
+  so the old pointer must be the side branch's **merge-base** — then the
+  fast-forward check passes and only CHECK 2 can fail.
+- ⚠ **A false-alarm fix can weaken the alarm.** Every control was re-run after the
+  ref fallback went in, to confirm an all-`f` SHA still fails.
+
+### Wiki
+
+Home's *Also open* table was reconciled against `gh issue list --label ai-task`:
+**12 closed issues were listed as open, and 19 open issues appeared nowhere**.
+Both fixed; the table is now 54 rows and matches the query exactly.
+
 ## 2026-09-30 (later) — #362: the chain is ordered by LINKS, prod armed, gate pending
 
 ⚙️ **Shipped:** ehdb **v0.4.5** ([#377](https://github.com/noetl/ehdb/pull/377)) +
