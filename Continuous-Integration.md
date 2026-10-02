@@ -38,7 +38,7 @@ Workflow `ci`, two jobs, both on **pull requests** and on **pushes to `main`**.
 The checkout uses `fetch-depth: 0` (ancestry needs real history on both sides of
 the diff) and `submodules: false` — the pointer script fetches what it needs
 **treelessly** (`--filter=blob:none`), pulling the commit graph without file
-contents. Ancestry needs the graph and nothing else, so the whole 33-pointer
+contents. Ancestry needs the graph and nothing else, so the whole 31-pointer
 sweep costs ~20 seconds.
 
 ### Blocking vs reporting — read this before you panic at a warning
@@ -46,7 +46,7 @@ sweep costs ~20 seconds.
 | step | runs on | blocks? |
 | :-- | :-- | :-- |
 | validate changed pointers | PRs, and pushes to main | **YES — blocks** |
-| report pre-existing pointer drift (all 33) | every run | **no — reports only** |
+| report pre-existing pointer drift (all 31) | every run | **no — reports only** |
 | docs checks | PRs, and pushes to main | **YES — blocks** |
 
 Only pointers your change **touches** can fail the build. The full sweep is
@@ -87,12 +87,32 @@ neither pass nor fail:
 
 This check exists because the gate's first run got it wrong. It reported
 `repos/noetl.io` and `references/chatui` as *"dangling, unpushed, or wrong SHA"*
-when both repos are simply **private** — an unauthenticated runner cannot fetch
+when both repos were simply **private** — an unauthenticated runner cannot fetch
 any SHA from them. The gate asserted a cause it had never established.
 
-**Consequence worth knowing:** verification coverage on `main` is **31 of 33**,
-not 33. Two private submodules can never be checked without giving CI a token.
-The count prints on every run so the gap stays visible instead of implied.
+Both submodules have since been removed ([#377](https://github.com/noetl/ai-meta/pull/377)),
+so **no declared pointer takes this branch today**. It is kept for the next
+private submodule someone adds.
+
+**Coverage is now full: 31 of 31, zero unverifiable.** It was 31 of 33 — the two
+private submodules (`repos/noetl.io`, `references/chatui`) could never be checked
+by an unauthenticated runner. Both were **removed** in
+[#377](https://github.com/noetl/ai-meta/pull/377) (merge `5bd14bdb`), since
+neither carried a live dependency, and the hole closed with them. Measured on
+`main` by the runner itself, not locally:
+
+```
+submodules declared in .gitmodules: 31
+RESULT: pass (examined=31 of 31 declared, 0 problem(s))
+  check 1 fetchable+is-commit : 31/31 confirmed
+  unverifiable (no CI access) : 0  <- NOT counted as pass or fail
+```
+
+So the **token decision is moot** — there is nothing left for a token to unlock.
+CHECK 0 stays anyway: adding one private submodule would silently reintroduce the
+false *"dangling"* verdict without it, and the `unverifiable` count going above
+zero is the signal that it happened. Either submodule can be re-added with
+`git submodule add <url> <path>` at the cost of reintroducing that pointer.
 
 ### CHECK 1 — the commit actually exists upstream
 
@@ -206,7 +226,7 @@ Run the same script locally — it is the same code CI runs, and it works on mac
 # what a PR would check: changed pointers against the base
 ./.github/scripts/check-submodule-pointers.sh origin/main
 
-# what the non-blocking sweep checks: all 33 declared pointers
+# what the non-blocking sweep checks: all declared pointers (31 today)
 ./.github/scripts/check-submodule-pointers.sh
 ```
 
@@ -249,6 +269,7 @@ GitHub Actions**, not only locally.
 | control | expected | observed |
 | :-- | :-- | :-- |
 | replay #370's 5 real bumps | examine 5, pass | `pass (examined=5 of 33)`, checks **5/5, 5/5, 5/5** |
+| | | *(the `of 33` in these rows is the declared count at the time those controls ran; it is 31 since [#377](https://github.com/noetl/ai-meta/pull/377))* |
 | pointer `ffff…ffff` | fail CHECK 1 | `FAIL`, check 1 **0/1** |
 | bump onto an unmerged side branch | fail **CHECK 2 only** | `FAIL`, check 2 `0/1`, checks 1 and 3 both **1/1** |
 | pointer moved backwards | fail CHECK 3 | `FAIL`, check 3 **0/1** |
