@@ -321,7 +321,7 @@ that run only on a tag or a push to main, which gates nothing before a merge.
 | gateway | `test.yml` | has, **clippy inert** → #374 |
 | gui | `validate.yml` | has |
 | travel | `cloudflare-pages.yml`, `adiona-postgres19.yml` | has |
-| noetl | `forbid-client-term.yml`, `pypi.yml` | partial — **no pytest anywhere** → [#375](https://github.com/noetl/ai-meta/issues/375) |
+| noetl | `forbid-client-term.yml`, `pypi.yml`, **`ci.yml`** | ✅ gated — DDL contract + release prereqs ([noetl/noetl#701](https://github.com/noetl/noetl/pull/701)). **"No pytest" is correct by design**: this repo is a thin Rust-CLI wrapper, see below |
 | ops | none | **issue filed** → #375 |
 | e2e | publish-only | **issue filed** → #375 |
 | apt | none | **issue filed** → #375 |
@@ -343,6 +343,23 @@ Proven by planting a non-allow-listed `clippy::len_zero`: the clippy step went r
 while `cargo test` stayed green, isolating the lint gate. `cli`, `tools` and
 `gateway` are deliberately untouched until each is measured, since flipping without
 measuring is what produced this in the first place.
+
+**`noetl/noetl` needed no test suite — it needed less Python.** The audit listed it as
+"no pytest anywhere" as though that were a gap. The intended state is a **thin
+wrapper around the Rust `noetl` CLI** (`packaging/pypi/`, maturin/PyO3, published as
+the PyPI `noetl` package), so there is almost nothing left to test.
+[#382](https://github.com/noetl/ai-meta/issues/382) removed the residue — **77 Python
+files, 90 → 9, −16,961 lines** — keeping only the wrapper, the live
+`schema_ddl.sql` that `repos/ops` provisions from **by path**, and the test that
+guards that DDL. Its gate is scoped accordingly: the DDL contract, plus release
+prerequisites (`uv version` exits 0; the wrapper still declares `noetl`/`ntl`; and
+`noetl/` contains no Python).
+
+⚠ That last guard set exists because **the removal itself broke the release
+pipeline**: dropping the setuptools package config made `uv version` exit 1 *while
+still rewriting the version*, so the output looked right and only the exit code
+showed it. The next release would have failed at prepare. A guard written from a
+mistake you actually made is the kind most likely to fire again.
 
 **Wiki repos cannot run GitHub Actions at all.** `*.wiki.git` has no runner, so
 "add CI to the wikis" is not achievable as stated. The option on the table is a
