@@ -1,0 +1,341 @@
+# Continuous Integration
+
+How CI works in `noetl/ai-meta`, what each check means, and **what to do when it
+goes red**. Also the fleet-wide record of which repos have a pull-request gate at
+all.
+
+Source of truth is the repo, not this page:
+[`.github/workflows/ci.yml`](https://github.com/noetl/ai-meta/blob/main/.github/workflows/ci.yml),
+[`.github/scripts/check-submodule-pointers.sh`](https://github.com/noetl/ai-meta/blob/main/.github/scripts/check-submodule-pointers.sh),
+[`.github/scripts/check-docs.sh`](https://github.com/noetl/ai-meta/blob/main/.github/scripts/check-docs.sh).
+
+## The gap this closes
+
+**ai-meta had zero workflow files.** Not a weak gate — *none*. That is how
+[#370](https://github.com/noetl/ai-meta/issues/370) merged **five submodule
+pointer bumps with nothing checking them**.
+
+A submodule pointer is a 40-hex string in a tree entry, and **git validates
+nothing about it**. It does not have to exist. It does not have to be pushed. It
+does not have to be on any branch. A typo, a stale local commit, or a bump to a
+never-pushed SHA all produce a repository that **cannot be cloned** —
+`git submodule update --init` fails for everyone, and nothing anywhere warns you
+at commit time.
+
+Landed by [#371](https://github.com/noetl/ai-meta/pull/371) (merge `a7d4b08e`) and
+calibrated by [#373](https://github.com/noetl/ai-meta/pull/373) (merge
+`90f10022`).
+
+## When it runs
+
+Workflow `ci`, two jobs, both on **pull requests** and on **pushes to `main`**.
+
+| job | timeout | what it looks at |
+| :-- | :-- | :-- |
+| `submodule pointers resolve` | 10 min | submodule gitlinks |
+| `docs sanity` | 5 min | changed markdown |
+
+The checkout uses `fetch-depth: 0` (ancestry needs real history on both sides of
+the diff) and `submodules: false` — the pointer script fetches what it needs
+**treelessly** (`--filter=blob:none`), pulling the commit graph without file
+contents. Ancestry needs the graph and nothing else, so the whole 33-pointer
+sweep costs ~20 seconds.
+
+### Blocking vs reporting — read this before you panic at a warning
+
+| step | runs on | blocks? |
+| :-- | :-- | :-- |
+| validate changed pointers | PRs, and pushes to main | **YES — blocks** |
+| report pre-existing pointer drift (all 33) | every run | **no — reports only** |
+| docs checks | PRs, and pushes to main | **YES — blocks** |
+
+Only pointers your change **touches** can fail the build. The full sweep is
+informational.
+
+This split is deliberate. `main` already carries legacy drift
+([#372](https://github.com/noetl/ai-meta/issues/372)), and failing every unrelated
+PR on a pre-existing problem would park `main` permanently red — which is how a
+gate gets ignored, the exact failure the gate exists to prevent.
+
+## The pointer checks, in plain terms
+
+For each submodule path your change touches, in order. The first one that fails
+stops that pointer's remaining checks.
+
+### Pre-check — the path is still a gitlink (`160000`)
+
+A submodule directory must stay mode `160000`. If it becomes a regular file or a
+plain directory, someone deleted the submodule and committed its contents, or a
+bad merge flattened it.
+
+```
+::error::repos/server: submodule path changed to mode 100644 (expected 160000) — replaced by a file or directory
+```
+
+Deletion (`000000`) is allowed — removing a submodule is legitimate.
+
+### CHECK 0 — can CI reach this remote at all?
+
+`git ls-remote` against the submodule's URL, **before** judging the pointer.
+
+If the remote is unreachable the pointer is reported **unverifiable**, counted as
+neither pass nor fail:
+
+```
+⚠ remote not reachable from CI (private, renamed, or no credentials) — pointer UNVERIFIABLE here, not a failure
+```
+
+This check exists because the gate's first run got it wrong. It reported
+`repos/noetl.io` and `references/chatui` as *"dangling, unpushed, or wrong SHA"*
+when both repos are simply **private** — an unauthenticated runner cannot fetch
+any SHA from them. The gate asserted a cause it had never established.
+
+**Consequence worth knowing:** verification coverage on `main` is **31 of 33**,
+not 33. Two private submodules can never be checked without giving CI a token.
+The count prints on every run so the gap stays visible instead of implied.
+
+### CHECK 1 — the commit actually exists upstream
+
+The pointer must name a commit **reachable from some ref** on the submodule's
+remote. This is the core bug class: a dangling, never-pushed, or mistyped SHA.
+
+```
+::error::repos/server: pointer 42e9276… is reachable from NO ref on git@github.com:noetl/server.git — dangling, unpushed, or wrong SHA
+```
+
+It first tries fetching the SHA directly; if the server refuses to serve a bare
+SHA (`uploadpack.allowReachableSHA1InWant`), it falls back to fetching refs and
+resolving the commit from them. Only *reachable from no ref* is a defect.
+
+### CHECK 2 — the pointer sits on the tracked branch (the detached-bump flag)
+
+The pointer must be an **ancestor of** the submodule's `main`/`master` tip (already
+merged) **or a descendant of** it (ahead, not yet merged — allowed).
+
+Neither means a **detached bump onto a side branch**:
+
+```
+::error::repos/docs: 04d2ebff… is NEITHER an ancestor NOR a descendant of main tip 61e742d3f9c2 — detached bump onto a side branch
+```
+
+This is the subtlest of the four and the one that found a real defect on `main`.
+ai-meta pointed `repos/docs` at a commit that exists **only on the branch of open
+PR noetl/docs#188** — so a fresh clone resolved to content that is not shipped and
+that would cease to exist if that PR were rebased or squashed. The file it
+introduces is not on docs `main` at all. Tracked in
+[#372](https://github.com/noetl/ai-meta/issues/372).
+
+Both `main` and `master` are tried, because the wiki submodules track `master`.
+
+### CHECK 3 — the bump is a fast-forward
+
+The old pointer must be an ancestor of the new one. If not, the bump **regresses
+or rewrites** the submodule — it moves backwards, or onto a rewritten history:
+
+```
+::error::repos/server: b512ed6cbd34 -> 492818ec532a is NOT a fast-forward — this REGRESSES or rewrites the submodule
+```
+
+If the *old* pointer is itself unfetchable, this is reported unprovable rather
+than failed — that is pre-existing, not something your change introduced.
+
+## The docs gate
+
+On **changed markdown only**, so it stays fast and cannot be reddened by the
+existing corpus:
+
+- **Balanced code fences.** An odd number of ` ``` ` markers means an unclosed
+  fence, which swallows the rest of the document when rendered.
+- **Relative links resolve.** A link to a path that does not exist is reported.
+  Bare page names with no slash or extension are skipped — those are legitimate
+  inter-wiki links under this repo's conventions. External `http(s)` links are
+  **not** checked, deliberately: network link-checking is the flaky kind.
+
+Real output from a file carrying both defects:
+
+```
+  mode: markdown changed against 27330e2db734
+  markdown files in scope: 1   <- the denominator
+::error file=CI-RED-CONTROL.md::odd number of code-fence markers (1) — an unclosed fence swallows the rest of the document
+::error file=CI-RED-CONTROL.md::broken relative link -> agents/rules/no-such-rule.md (resolved to ./agents/rules/no-such-rule.md)
+
+  relative links checked: 1
+RESULT: FAIL (files=1, links=1, 2 problem(s))
+```
+
+Errors are emitted as `::error file=…::`, so they appear inline on the PR diff as
+well as in the job log.
+
+## Reading the output: both checks print their denominator
+
+Per [`representation-drift.md`](https://github.com/noetl/ai-meta/blob/main/agents/rules/representation-drift.md)
+("print the denominator"), each check publishes **the population it measured**,
+not only its findings:
+
+```
+RESULT: pass (examined=5 of 33 declared, 0 problem(s))
+  check 1 fetchable+is-commit : 5/5 confirmed
+  check 2 ancestry vs tip     : 5/5 confirmed, 0 skipped (no tip)
+  check 3 fast-forward        : 5/5 confirmed, 0 unprovable (old pointer gone)
+  unverifiable (no CI access) : 0  <- NOT counted as pass or fail
+  mode                        : changed pointers, BLOCKING
+```
+
+A pass over nothing says so outright:
+
+```
+RESULT: pass (examined=0 of 33 declared)
+  no check executed — this pass measured nothing
+```
+
+That line matters. A green result over **zero** pointers otherwise reads exactly
+like a green result over five — and a PR that changes no pointers legitimately
+produces the first one. If you want to know whether the gate actually checked
+your bump, read `examined=`, not the green tick.
+
+An abort is a failure, never a silent pass: the script carries a `COMPLETED`
+marker and an `EXIT` trap, because its first version printed unbound-variable
+errors and **still exited 0**.
+
+## How to fix a red pointer check
+
+Run the same script locally — it is the same code CI runs, and it works on macOS
+(no `mapfile`, which is bash 4+):
+
+```bash
+# what a PR would check: changed pointers against the base
+./.github/scripts/check-submodule-pointers.sh origin/main
+
+# what the non-blocking sweep checks: all 33 declared pointers
+./.github/scripts/check-submodule-pointers.sh
+```
+
+Then, by failure:
+
+| failure | what it means | fix |
+| :-- | :-- | :-- |
+| `reachable from NO ref` | the commit is not on the submodule's remote | **push the submodule branch first**, then re-point. Usually you bumped to a local-only commit. |
+| `NEITHER an ancestor NOR a descendant` | the pointer is on an unmerged side branch | merge the submodule PR, then bump to a `main` commit — or bump to a `main` commit now and re-bump after it lands |
+| `NOT a fast-forward` | the pointer moves backwards or onto rewritten history | confirm the direction is intended. If you are deliberately rolling a submodule back, say so in the PR body — the check is doing its job |
+| `changed to mode 100644` | the submodule became a file/directory | you deleted the submodule and committed its contents. Restore the gitlink: `git rm -r --cached <path>` then re-add the submodule |
+| `remote not reachable from CI` | **not a failure** — private repo or no credentials | nothing to do |
+| a `::warning::` in the sweep | pre-existing drift your change did not cause | nothing to do; see [#372](https://github.com/noetl/ai-meta/issues/372) |
+
+### The correct way to bump a pointer in this repo
+
+Per the standing constraint: **gitlink-only, and never sweep sibling dirty
+`repos/*`.** The shared checkout usually has many modified submodules, so
+committing with `git add -A` would drag unrelated pointers in. Use a fresh
+worktree off `origin/main` and set the single gitlink by object SHA:
+
+```bash
+git worktree add --detach /tmp/bump-wt origin/main
+cd /tmp/bump-wt
+git update-index --cacheinfo 160000,<new-sha>,repos/<name>
+git diff --cached --raw          # MUST be exactly one :160000 160000 line
+git commit -m "chore(sync): bump <name> to <short-sha>"
+git push origin HEAD:main
+cd - && git worktree remove --force /tmp/bump-wt
+```
+
+`--cacheinfo` needs the **full 40-hex** SHA; a 12-char abbreviation is rejected.
+
+## Is the gate real? Proven green → red → green
+
+A check that has never been seen to fail is indistinguishable from one that
+*cannot* fail. Every control below ran as a real commit, and the red ones ran **in
+GitHub Actions**, not only locally.
+
+| control | expected | observed |
+| :-- | :-- | :-- |
+| replay #370's 5 real bumps | examine 5, pass | `pass (examined=5 of 33)`, checks **5/5, 5/5, 5/5** |
+| pointer `ffff…ffff` | fail CHECK 1 | `FAIL`, check 1 **0/1** |
+| bump onto an unmerged side branch | fail **CHECK 2 only** | `FAIL`, check 2 `0/1`, checks 1 and 3 both **1/1** |
+| pointer moved backwards | fail CHECK 3 | `FAIL`, check 3 **0/1** |
+| gitlink → regular file | fail pre-check | `FAIL`, `expected 160000` |
+| unreachable remote | pass, uncounted | `pass`, `unverifiable: 1` |
+| unbalanced fence + broken link | fail docs | `FAIL (files=1, links=1, 2 problems)` |
+| **in Actions:** bad pointer + broken markdown pushed to the PR | both jobs red | both red, then green again after `git revert` |
+| **in Actions:** the first real bump through the gate (`27330e2d`) | pass, examined=1 | `examined=1`, all three checks `1/1`, on `master` |
+
+CHECK 2 needs deliberate isolation: a side-branch bump also trips CHECK 3, so the
+control uses the side branch's **merge-base** as the old pointer. Then the
+fast-forward check passes and only ancestry can fail. Without that, CHECK 2 stays
+unproven while appearing covered.
+
+## Fleet CI status
+
+Audited 2026-10-02. The question asked was **"does anything trigger on
+`pull_request`?"** — not "are there workflow files". Several repos had workflows
+that run only on a tag or a push to main, which gates nothing before a merge.
+**16 repos examined.**
+
+| repo | PR gate before | status now |
+| :-- | :-- | :-- |
+| **ai-meta** | none | **added** — [#371](https://github.com/noetl/ai-meta/pull/371) + [#373](https://github.com/noetl/ai-meta/pull/373), merged |
+| **docs** | deploy on push to main only | **added** — [noetl/docs#195](https://github.com/noetl/docs/pull/195) (`npm ci` + typecheck + build) |
+| **doctor** | release/tag only | **added** — [noetl/doctor#9](https://github.com/noetl/doctor/pull/9) (`cargo test` + `clippy -D warnings`) |
+| ehdb | `ci.yml` — fmt + test + clippy `-D warnings` | has — **the shape to copy** |
+| signal-mesh | `ci.yml` — same shape | has |
+| server | `test.yml` — `cargo test --all-targets` | has, **clippy inert** → [#374](https://github.com/noetl/ai-meta/issues/374) |
+| worker | `test.yml` | has, **clippy inert** → #374 |
+| cli | `test.yml` | has, **clippy inert** → #374 |
+| tools | `test.yml` | has, **clippy inert** → #374 |
+| gateway | `test.yml` | has, **clippy inert** → #374 |
+| gui | `validate.yml` | has |
+| travel | `cloudflare-pages.yml`, `adiona-postgres19.yml` | has |
+| noetl | `forbid-client-term.yml`, `pypi.yml` | partial — **no pytest anywhere** → [#375](https://github.com/noetl/ai-meta/issues/375) |
+| ops | none | **issue filed** → #375 |
+| e2e | publish-only | **issue filed** → #375 |
+| apt | none | **issue filed** → #375 |
+| `*-wiki` (13 submodules) | n/a | **cannot host Actions** → #375 |
+
+### Three findings from that audit
+
+**clippy cannot fail on five Rust repos.** server, worker, cli, tools and gateway
+all run `cargo clippy … || true`. The step appears in every PR log, passes any
+"do we run clippy?" grep, costs its full runtime — and cannot ever fail. This is
+reachability-vs-existence exactly. ehdb and signal-mesh use `-D warnings`.
+[#374](https://github.com/noetl/ai-meta/issues/374).
+
+**Wiki repos cannot run GitHub Actions at all.** `*.wiki.git` has no runner, so
+"add CI to the wikis" is not achievable as stated. The option on the table is a
+scheduled job in ai-meta that clones the wiki submodules and runs
+`check-docs.sh` over them — same checks, one day late rather than pre-merge.
+[#375](https://github.com/noetl/ai-meta/issues/375).
+
+**[#232](https://github.com/noetl/ai-meta/issues/232) is stale-corrected.** It
+recorded that no `cargo test` ran in CI on any Rust repo. That is no longer true:
+all seven run `cargo test --all-targets` on `pull_request`. `--all-targets`
+matters — plain `cargo test` skips targets it compiles, which is how a test that
+does not even compile can sit on `main` looking fine.
+
+## Measure the baseline before adding a gate
+
+A gate that is red the day it lands is a gate people learn to skip. Every check
+added above was measured against the target repo's `main` **first**:
+
+| repo | check | baseline | decision |
+| :-- | :-- | :-- | :-- |
+| doctor | `cargo test --all-targets --locked` | exit 0 | gated |
+| doctor | `cargo clippy --all-targets -- -D warnings` | exit 0, 0 warnings | gated |
+| doctor | `cargo fmt --all --check` | **exit 1, 396 diff lines** | **report only** |
+| docs | `npm run typecheck` | exit 0 | gated |
+| docs | `npm run build` | exit 0 | gated |
+| docs | broken-anchor warnings | 1 (the #364 residue) | report only |
+
+Copying ehdb's `ci.yml` into doctor unchanged would have produced a job that was
+red on arrival, purely from formatting.
+
+⚠ Do **not** clear a Rust fmt backlog with `cargo fmt --all` on these crates:
+rustfmt 1.9.0 reformats far beyond the intended file — one attempt rewrote 39
+files and broke a test. Format single paths with `rustfmt <path>`.
+
+## Related
+
+- [Issue Tracking](Issue-Tracking) — pointer bumps reconcile code, wiki and issue
+  in one change set
+- [Deployment Validation](Deployment-Validation) — kind validation before prod
+- [Wiki Convention](Wiki-Convention) — which wiki a page belongs on
+- [`agents/rules/representation-drift.md`](https://github.com/noetl/ai-meta/blob/main/agents/rules/representation-drift.md)
+  — print the denominator; reachability vs existence

@@ -917,6 +917,12 @@ ecosystem — pointers into the rule files in
   pointer commits, prod image, kind) + append-only session board.
 - [Issue tracking](Issue-Tracking) — when + how to open an
   ai-task issue ([rule][r-issue]).
+- **[Continuous Integration](Continuous-Integration)** — what the
+  ai-meta CI gate checks (submodule pointers + docs), **how to read
+  a red pointer check and fix a bad bump**, and the per-repo
+  PR-gate status table.  This repo had **zero** workflows until
+  2026-10-02, which is how [#370](https://github.com/noetl/ai-meta/issues/370)
+  merged five pointer bumps unchecked.
 - **[Specs Index](Specs-Index)** — the browsable map of general +
   cross-repo specs.  Pointer list only: **file = truth, issue =
   tracking, wiki = reading room**, so a spec's acceptance criteria

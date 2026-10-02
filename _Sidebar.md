@@ -36,6 +36,7 @@
 
 - **[Agent Coordination](Agent-Coordination)** — Claude ⇄ Codex lanes + shared-surface deconfliction
 - [Issue Tracking](Issue-Tracking)
+- **[Continuous Integration](Continuous-Integration)** — the ai-meta pointer + docs gate, and every repo's PR-gate status
 - [Wiki Convention](Wiki-Convention)
 - [Handoffs](Handoffs)
 - [Deployment Validation](Deployment-Validation)
