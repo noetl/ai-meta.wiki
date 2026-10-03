@@ -312,6 +312,7 @@ stopped, is a useful worked example of the difference between *refreshing a lock
 | after the wrapper-only cleanup + `uv lock` refresh | **31** | the retired platform's 241-package tree went to 36; 164 packages vanished outright, 19 fixed by version |
 | after `npm audit fix` on the UI e2e suite | **7** | all 24 npm, inside compatible ranges |
 | after embedding the 5.x CLI | **7** | **nothing** — see below |
+| after the upstream crate bumps + re-lock | **0** | tools 4.0.6 + noetl 5.0.1, measured against the rebuilt lock ([noetl/noetl#704](https://github.com/noetl/noetl/pull/704)) |
 
 ### ⚠ Two measurements that contradicted the obvious guess
 
@@ -344,17 +345,59 @@ and "this dependency's feature was retired" are different claims, and a doc comm
 is not a dependency.** Check the Cargo.toml and the registry before proposing a
 removal — [#385](https://github.com/noetl/ai-meta/issues/385).
 
-### The 7 that remain, with their upstream path
+### The 7, and how each was actually closed
 
-| crate | in tree | patched | needs |
+None were fixable in the wrapper: it has exactly two direct dependencies (`noetl`,
+`pyo3`), so every one was transitive and every patch a breaking bump in a repo one
+or two levels up. All seven are now cleared
+([#385](https://github.com/noetl/ai-meta/issues/385)).
+
+| crate | was | now | the upstream change |
 | :-- | :-- | :-- | :-- |
-| `rustls-webpki` ×4 | 0.102.8 | 0.103.10–13 | `noetl/tools`: async-nats 0.38 → 0.47+ |
-| `jsonwebtoken` | 9.3.1 | 10.3.0 | `noetl/tools`: `"9"` → `"10"` |
-| `rpassword` | 3.0.2 | 7.5.0 | `noetl/cli`: 3 → 7 |
-| `lru` | 0.12.5 | 0.16.3 | `noetl/cli`: ratatui off 0.26 |
+| `rustls-webpki` ×4 | 0.102.8 | **0.103.13** | `noetl/tools` async-nats 0.38 → 0.47 ([tools#107](https://github.com/noetl/tools/pull/107)) |
+| `jsonwebtoken` | 9.3.1 | **10.4.0** | `noetl/tools` 9 → 10 ([tools#108](https://github.com/noetl/tools/pull/108)) |
+| `rpassword` | 3.0.2 | **7.5.4** | `noetl/cli` 3 → 7 ([cli#90](https://github.com/noetl/cli/pull/90)) |
+| `lru` | 0.12.5 | **0.18.5** | `noetl/cli` ratatui 0.26 → 0.30 (same PR) |
 
-None are fixable in the wrapper: it has exactly two direct dependencies (`noetl`,
-`pyo3`), so every one is transitive and every patch is a breaking bump.
+#### What each breaking bump actually cost
+
+Measured before changing anything, in every case:
+
+- **async-nats 0.38 → 0.47** — *one* break, at `src/tools/nats.rs:639`:
+  `ObjectMetadata` gained fields, so the struct literal needed
+  `chunk_size: None`, `metadata: Default::default()`, `headers: None`. It also
+  required `rustls-webpki ^0.103.10`, which is the whole point. A `time` pin came
+  out with the reason recorded.
+- **jsonwebtoken 9 → 10** — ⚠ **broke at runtime, not compile time.** Version 10
+  requires an explicit `CryptoProvider`; the code compiled clean and failed when
+  exercised. One existing test caught it. Fixed with
+  `features = ["rust_crypto"]`. A green `cargo build` would have shipped it.
+- **rpassword 3 → 7** — clean drop-in across four major versions; the
+  `read_password()` signature in use was unchanged.
+- **ratatui 0.26 → 0.30** — 2 errors at one line plus one deprecation. `Backend`
+  gained an associated `Error` type, so `run_app<B: Backend>` needs
+  `where <B as Backend>::Error: Send + Sync + 'static`; `Frame::size()` →
+  `Frame::area()`. It also exposed a **duplicated crossterm** (ratatui on 0.29,
+  cli declaring 0.27 directly) — two independent copies of raw-mode state on the
+  same tty. Collapsed to one.
+
+#### ⚠ `lru` is still in the tree, and that is correct
+
+ratatui 0.30 does **not** drop `lru` — the new `ratatui-core 0.1.2` still depends
+on it. The advisory clears on **version** (0.18.5 is above the vulnerable
+`< 0.16.3`), not on removal. Anyone checking "did lru go away?" will find it
+present and should not treat that as a failed fix.
+
+#### The control on the final count
+
+"All 7 cleared" was verified by parsing both locks with `tomllib` and comparing
+each alert's `first_patched_version` against the resolved version — **and** by
+running the identical logic against the *previous* lock, which reports **4 cleared
+/ 3 residual**. That control is load-bearing: a parser that silently loses
+packages treats "not found" as "cleared" and produces a clean sweep for the wrong
+reason, which is exactly how an earlier count in this arc came out wrong. Parsed
+package counts (456 → 524) are published alongside the result, because "7 cleared"
+is also consistent with a scan that examined seven things.
 
 ## Fleet CI status
 
@@ -372,9 +415,9 @@ that run only on a tag or a push to main, which gates nothing before a merge.
 | signal-mesh | `ci.yml` — same shape | has |
 | server | `test.yml` — `cargo test --all-targets` | has; **clippy now GATES** ([noetl/server#491](https://github.com/noetl/server/pull/491)) with 14 debt lints allow-listed → [#378](https://github.com/noetl/ai-meta/issues/378) |
 | worker | `test.yml` | has; **clippy now GATES** ([noetl/worker#346](https://github.com/noetl/worker/pull/346)) with 7 debt lints allow-listed → [#378](https://github.com/noetl/ai-meta/issues/378) |
-| cli | `test.yml` | has, **clippy inert** → #374 |
-| tools | `test.yml` | has, **clippy inert** → #374 |
-| gateway | `test.yml` | has, **clippy inert** → #374 |
+| cli | `test.yml` | has; **clippy now GATES** ([noetl/cli#91](https://github.com/noetl/cli/pull/91)) — 39 lints, 35 cleared, 2 `-A` with reasons |
+| tools | `test.yml` | has; **clippy now GATES, no allow-list** ([noetl/tools#109](https://github.com/noetl/tools/pull/109), merged) |
+| gateway | `test.yml` | has; **clippy now GATES, no allow-list** ([noetl/gateway#52](https://github.com/noetl/gateway/pull/52), merged) |
 | gui | `validate.yml` | has |
 | travel | `cloudflare-pages.yml`, `adiona-postgres19.yml` | has |
 | noetl | `forbid-client-term.yml`, `pypi.yml`, **`ci.yml`** | ✅ gated — DDL contract + release prereqs ([noetl/noetl#701](https://github.com/noetl/noetl/pull/701)). **"No pytest" is correct by design**: this repo is a thin Rust-CLI wrapper, see below |
@@ -390,15 +433,17 @@ all ran `cargo clippy … || true` — the step appeared in every PR log, passed
 "do we run clippy?" grep, cost its full runtime, and could not ever fail.
 Reachability-vs-existence exactly. [#374](https://github.com/noetl/ai-meta/issues/374).
 
-**Fixed on server and worker; three repos remain.** Measuring first explained the
+**All five now gate (closed 2026-10-03).** Measuring first explained the
 `|| true`: a bare `-D warnings` gives **22 errors / 14 lint kinds** on server and
 **15 / 7** on worker, so an outright flip would have landed red on arrival. Both now
 gate with the existing kinds allow-listed **by name** — a new lint of any other kind
 fails — and the debt sweep is [#378](https://github.com/noetl/ai-meta/issues/378).
 Proven by planting a non-allow-listed `clippy::len_zero`: the clippy step went red
-while `cargo test` stayed green, isolating the lint gate. `cli`, `tools` and
-`gateway` are deliberately untouched until each is measured, since flipping without
-measuring is what produced this in the first place.
+while `cargo test` stayed green, isolating the lint gate.
+
+`tools`, `gateway` and `cli` were then measured and flipped in turn — see
+**Paying down the inert clippy gates** below for what each cost and the four
+measurement errors the work surfaced.
 
 **`noetl/noetl` needed no test suite — it needed less Python.** The audit listed it as
 "no pytest anywhere" as though that were a gap. The intended state is a **thin
@@ -438,6 +483,95 @@ recorded that no `cargo test` ran in CI on any Rust repo. That is no longer true
 all seven run `cargo test --all-targets` on `pull_request`. `--all-targets`
 matters — plain `cargo test` skips targets it compiles, which is how a test that
 does not even compile can sit on `main` looking fine.
+
+## Paying down the inert clippy gates
+
+[#374](https://github.com/noetl/ai-meta/issues/374) closed 2026-10-03. Each repo
+was measured before being flipped, because flipping without measuring is what
+produced `|| true` in the first place.
+
+| repo | lints found | how cleared | exceptions left |
+| :-- | :-- | :-- | :-- |
+| tools | 3 | 3 × `question_mark` fixed in `arrow_codec.rs` | **none** |
+| gateway | 4 | `derivable_impls`, `let_and_return`, 2 × `map_clone` fixed | **none** |
+| cli | **39** | 22 by `clippy --fix`, 11 by hand, 2 by a raised threshold | **2**, each with its reason |
+
+cli's two exceptions are `large_enum_variant` (boxing `Tool`'s variants would change
+the **published DSL schema**, since it is also derived under the `json-schema`
+feature — a downstream contract change, not a cleanup) and `result_large_err` (the
+large `Err` is `tonic::Status`, upstream, at a test-helper site).
+
+`too-many-arguments-threshold = 8` in a new `clippy.toml` covers cli's two 8-arg
+functions. That is deliberately a **threshold rather than an `-A`**: a function
+growing to 9 arguments still fails, verified with a 9-arg probe that fired `(9/8)`.
+
+### Why each `-A` must carry a reason
+
+An unexplained `-A` is how a gate quietly stops gating — it reads as configuration
+rather than as debt, and nothing ever revisits it. Every exception in these
+workflows states what it is and why it cannot simply be fixed, so the next reader
+can tell a real constraint from an abandoned one.
+
+### Five ways these measurements lied
+
+Worth recording, because every one produced a confident number that was wrong:
+
+1. **A `-D warnings` run is not an inventory.** On cli it reports **15** errors;
+   the real count is **39**. `-D warnings` promotes warnings to errors, so
+   compilation aborts at the first failing crate — `noetl-executor` failed first
+   and the main `noetl` crate, holding 23 of the lints, was never linted at all.
+   Sizing the work off the gating run understates it by more than half.
+2. **clippy serves cached warnings.** A "39 → 6" reading kept printing `(8/7)`
+   *after* `clippy.toml` raised the ceiling to 8. The control run on a recompiled
+   crate printed `(9/8)`, which is the only reason it was caught. The true figure
+   after touching every `.rs` file is **39 → 4**.
+3. **`clippy --fix` introduced a hazard worse than the lint it removed.** Its
+   `manual_flatten` fix turned `if let Ok(line)` into `reader.lines().flatten()`,
+   which is `lines_filter_map_ok`: **`flatten()` loops forever if the reader
+   repeatedly returns `Err`**. An auto-fix is a suggestion, not a correctness
+   proof. Both sites are now `map_while(Result::ok)`.
+4. **A local RED proof returned `exit=127` three times and looked like a pass.**
+   The gate command was held in a shell variable and run as `$CMD`; zsh does not
+   word-split, so the whole string became one command name and clippy never ran.
+   Clean, planted and restored all looked identical — gating on "0 errors in the
+   log" instead of the exit code would have recorded a clean proof from three runs
+   that invoked nothing.
+5. **`git checkout -- <file>` to remove a probe reverted four real fixes** in the
+   same file. The assertion only checked that the probe was gone, so it passed.
+
+### The toolchain under the gate floats on three repos
+
+A gating clippy is only as stable as its lint set, and the lint set comes from the
+toolchain:
+
+| repo | `rust-toolchain` pin | CI installs |
+| :-- | :-- | :-- |
+| gateway, cli | **1.91.1** | `@stable` (the pin wins) |
+| tools, server, worker | *none* | `@stable` |
+
+Without a pin, a Rust release can add a lint and turn `main` red with no code
+change. Not hypothetical: the tools RED-proof run logged
+`stable-x86_64-unknown-linux-gnu updated - rustc 1.99.0 (from rustc 1.98.1)`
+*during the run*.
+
+It also means a local green is not evidence about CI — the local toolchain here was
+**1.97.1** while CI ran **1.99.0**, two minor versions apart and a different lint
+set. The CI run is the measurement. Pin decision tracked on
+[#378](https://github.com/noetl/ai-meta/issues/378).
+
+### A guard that fired correctly, and masked what it was not
+
+cli's first gate PR reported a red `test` workflow that looked like a clippy
+failure and was not. `ci/check-member-versions.sh`
+([#331](https://github.com/noetl/ai-meta/issues/331)) refused the head because the
+PR changed `executor/` while leaving `executor/Cargo.toml` at 0.10.0 — the release
+would have cut a tag and published a `noetl-executor` **without the change**.
+
+It runs *before* the toolchain install, so build, test and clippy were all reported
+`skipped`. Two lessons: the guard works, and a pre-toolchain gate makes every later
+step's result unavailable rather than green. The companion RED-proof branch failed
+at the same step and therefore proved nothing about clippy until it was rebuilt on
+the fixed head.
 
 ## Measure the baseline before adding a gate
 

@@ -8,6 +8,101 @@ pick up where the last one ended.
 
 
 
+## 2026-10-03 — the Rust advisory backlog hit 0, and clippy gates everywhere
+
+Picks up the CI arc from the entry below. Two tracked issues closed; the headline
+is that every number here was checked against a control, because several of the
+obvious measurements were wrong.
+
+### ✅ [#385](https://github.com/noetl/ai-meta/issues/385) — all 7 Rust advisories cleared
+
+The wrapper has exactly two direct dependencies (`noetl`, `pyo3`), so all seven were
+transitive and each needed a breaking bump one or two repos up.
+
+| crate | was → now | upstream |
+| :-- | :-- | :-- |
+| `rustls-webpki` ×4 | 0.102.8 → **0.103.13** | async-nats 0.38 → 0.47 ([tools#107](https://github.com/noetl/tools/pull/107)) |
+| `jsonwebtoken` | 9.3.1 → **10.4.0** | [tools#108](https://github.com/noetl/tools/pull/108) |
+| `rpassword` | 3.0.2 → **7.5.4** | [cli#90](https://github.com/noetl/cli/pull/90) |
+| `lru` | 0.12.5 → **0.18.5** | ratatui 0.26 → 0.30, same PR |
+
+Re-locked in [noetl#704](https://github.com/noetl/noetl/pull/704). Arc across the
+whole effort: **214 → 31 → 7 → 0**. The 24 npm alerts were already gone with the
+e2e suite removed in #701.
+
+**⚠⚠ jsonwebtoken 10 broke at runtime, not compile time.** It requires an explicit
+`CryptoProvider`; the code compiled clean and failed only when exercised. One
+existing test caught it — a green `cargo build` would have shipped it. Fixed with
+`features = ["rust_crypto"]`.
+
+**⚠ `lru` is still in the tree and that is correct.** ratatui 0.30 does not drop it;
+`ratatui-core 0.1.2` still depends on it. The advisory clears on *version*, not
+removal — so "did lru go away?" answers no, and that is not a failed fix.
+
+**⚠ ratatui 0.30 exposed a duplicated crossterm** — ratatui on 0.29 while cli
+declared 0.27 directly, i.e. two independent copies of raw-mode/alternate-screen
+state driving the same tty. It compiled and tested fine because the types never
+cross. Collapsed to one version.
+
+### ✅ [#374](https://github.com/noetl/ai-meta/issues/374) CLOSED — clippy gates on all five
+
+| repo | lints | cleared by | exceptions |
+| :-- | --: | :-- | :-- |
+| tools ([#109](https://github.com/noetl/tools/pull/109)) | 3 | `question_mark` ×3 fixed | none |
+| gateway ([#52](https://github.com/noetl/gateway/pull/52)) | 4 | `derivable_impls`, `let_and_return`, `map_clone` ×2 | none |
+| cli ([#91](https://github.com/noetl/cli/pull/91)) | **39** | 22 auto, 11 by hand, 2 by threshold | 2, each with a stated reason |
+
+Every RED proof was done **in Actions**, not locally — a gate seen only green is
+indistinguishable from one that cannot fail, which is the defect being fixed.
+
+### Three cli findings that were not style
+
+- **`extract_auth0_tenant_from_domain` was dead** — 7 passing assertions, zero
+  callers. First read was that the Auth0 region fix had been left unreachable; it
+  had not. This was the superseded region-**dropping** wrapper, and the live path is
+  correctly wired. But deleting it naively would have cost real coverage: one of its
+  tests was the **only** check of the domain-side trim/lowercase, so it was
+  re-pointed at the live function rather than removed.
+- **Two stale doc comments had drifted onto the wrong items** — one described a
+  function deleted in R-1.1 PR-2c-3 and had landed on `resolve_duckdb_path`.
+- **`if_same_then_else` was a dead branch** — `contains("kind: Playbook")` returned
+  the same value as the default, so the check never changed the outcome.
+
+### ⚠⚠ Five ways these measurements lied
+
+1. **A `-D warnings` run is not an inventory.** On cli it reports **15**; the truth
+   is **39**. Warnings-as-errors aborts compilation at the first failing crate, so
+   the main `noetl` crate — holding 23 of them — was never linted.
+2. **clippy served cached warnings.** A "39 → 6" reading still printed `(8/7)` after
+   the threshold was raised to 8. The control on a recompiled crate said `(9/8)`.
+   True figure: **39 → 4**.
+3. **`clippy --fix` introduced a hazard worse than the lint.** `manual_flatten` →
+   `reader.lines().flatten()` is `lines_filter_map_ok`: **loops forever** on
+   repeated `Err`. An auto-fix is a suggestion, not a proof.
+4. **A local RED proof returned `exit=127` three times and looked clean** — the
+   command sat in a shell variable and zsh does not word-split, so clippy never ran.
+   Gating on "0 errors in the log" would have recorded a passing proof of nothing.
+5. **`git checkout -- <file>` to drop a probe reverted four real fixes** in the same
+   file; the assertion only checked the probe was gone.
+
+### ⚠ A local green is not evidence about CI
+
+Local cargo was **1.97.1**, CI ran **1.99.0** — two minor versions, a different lint
+set. And **tools, server and worker have no `rust-toolchain` pin** while CI installs
+`@stable`, so their lint set floats: the tools proof run logged
+`stable … updated - rustc 1.99.0 (from rustc 1.98.1)` *mid-run*. gateway and cli pin
+1.91.1. Pin decision tracked on [#378](https://github.com/noetl/ai-meta/issues/378).
+
+### A guard that fired correctly and hid what it was not
+
+cli's first gate PR looked like a clippy failure and was not:
+`ci/check-member-versions.sh` ([#331](https://github.com/noetl/ai-meta/issues/331))
+refused it because the PR changed `executor/` while leaving `executor/Cargo.toml` at
+0.10.0 — the release would have published a `noetl-executor` without the change. It
+runs *before* the toolchain install, so build/test/clippy all reported `skipped`.
+The companion RED-proof branch died at the same step and proved nothing until it was
+rebuilt.
+
 ## 2026-10-02 (later) — closing out the CI arc: the gate had to be fixed twice, once by itself
 
 Follow-on to the entry below. Everything here is the gate being made trustworthy
