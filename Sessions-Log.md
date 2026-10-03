@@ -8,6 +8,87 @@ pick up where the last one ended.
 
 
 
+## 2026-10-03 (evening) — the allow-lists came down, and one of them was hiding a finding
+
+[#378](https://github.com/noetl/ai-meta/issues/378): fleet clippy `-A` entries
+**23 → 2**. server 14→**0** ([#492](https://github.com/noetl/server/pull/492)),
+worker 7→**0** ([#347](https://github.com/noetl/worker/pull/347)), tools pinned
+([#111](https://github.com/noetl/tools/pull/111)), pointers bumped in
+[#396](https://github.com/noetl/ai-meta/pull/396).
+
+⚠ The count was previously reported here as 27. It was **23** — that grep matched
+`-A below`, `-A entries` and `-A is` from comment *prose* rather than the command.
+
+### ⚠⚠ server's `-A dead-code` was hiding [#361](https://github.com/noetl/ai-meta/issues/361)
+
+Two tests carried no `#[test]` and had never run: `labels_are_a_closed_set` and
+`insert_column_and_bind_counts_agree`. Both now armed, both pass, **#361 closed**.
+
+The mechanism in both files: a stray `#[test]` sat **above** a doc block with a second
+`#[test]` below it, so both attributes bound to the *earlier* function — reported as
+`duplicate_macro_attributes`, **also allow-listed** — while the next function was left
+unmarked and inert. The two entries that hid it sat adjacent in the list.
+
+A second gap came out with it: `unused_variables` covered `high`, a member of a
+deliberate `up`(500 ns)/`down`(499)/`nearly`(999)/`high`(798) family in which every
+other member is asserted. The lint's own suggested fix — rename to `_high` — would have
+preserved the gap **and** marked it intentional.
+
+**The lesson is sharper than "pay down debt": an allow-list hides the next finding of
+the same kind, not just the ones it was created for.**
+
+### How to tell a justified allow from an inherited one
+
+Mechanically: remove it and see whether the gate fails. Each surviving allow was
+removed individually — all produced exit 101; all restored, exit 0.
+
+Three classes survived, each scoped with its reason: `dead_code` on two worker statics
+that are read only from a `#[cfg(not(test))]` arm (so `--all-targets`, which compiles
+the test cfg, sees them as dead while production uses them); `non_snake_case` on three
+server test names whose capital *is* the verdict; and cli's `large_enum_variant` —
+where the documented claim "boxing changes the published DSL schema" was then **tested**
+and confirmed, because boxing `ToolSpecDoc::One` makes `schema_guard` fail despite
+`Box<T>` being transparent to serde.
+
+### ⚠⚠ Two of my own suppressions were themselves inert
+
+In an issue about inert gates:
+
+1. `#[allow(clippy::assertions_on_constants)]` placed **directly on an `assert!`
+   invocation is silently ignored** — rustc says so explicitly. The lint still fired
+   while my comment claimed a scoped suppression that did not exist. Attributes belong
+   on **items**.
+2. The first load-bearing battery reported **2 of 4 as decorative**. Wrong — the shell
+   split cases on `:`, which also appears inside `#[allow(clippy::...)]`, so the wrong
+   text was removed and the label printed empty.
+
+### Smaller corrections worth keeping
+
+- **`const { assert!(..) }` fails `cargo build`, not `cargo check`.** Check is
+  metadata-only and skips const evaluation of function-body inline consts — a first
+  mutation test of this read as a pass.
+- **`cargo test <bare_fn_name>` matches nothing** and still exits 0 (`0 passed; 1178
+  filtered out`). My first verification of the two armed tests ran nothing and looked
+  green.
+- **The toolchain action's banner is not the toolchain cargo used.** It prints what it
+  *installed*; the pin still wins. Reading the banner briefly convinced me pinning did
+  not work, and that claim had to be retracted — the lint's own URL
+  (`rust-clippy/rust-1.91.0` on pinned cli vs `rust-1.99.0` on unpinned tools) is
+  authoritative.
+
+### Advisories: 0, but not where it counts
+
+[#385](https://github.com/noetl/ai-meta/issues/385) closed — open alerts on
+noetl/noetl are **0**, control-verified (`state=fixed` returns 290). Arc **214 → 31 →
+7 → 0**.
+
+⚠ The **published wheel still embeds all seven**: `pypi.yml` publishes only on a
+`pypi-v*` tag and none was cut, so the artifact users `pip install` is `noetl 5.0.0`
+from 2026-07-26 with the 4.21 CLI and every vulnerable crate. Dependabot reads the
+lockfile in the repo; users install the artifact. Opened as
+[#395](https://github.com/noetl/ai-meta/issues/395), with the version line left for
+the owner because `pyproject` on main (4.26.1) sits *below* the published 5.0.0.
+
 ## 2026-10-03 (later still) — the wiki sweep, and a gate that printed FAIL and exited 0
 
 [#375](https://github.com/noetl/ai-meta/issues/375) **CLOSED**. Every repo that can

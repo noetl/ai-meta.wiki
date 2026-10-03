@@ -413,8 +413,8 @@ that run only on a tag or a push to main, which gates nothing before a merge.
 | **doctor** | release/tag only | **added + MERGED** — [noetl/doctor#9](https://github.com/noetl/doctor/pull/9) (`cargo test` + `clippy -D warnings`); recorded on the [doctor wiki](https://github.com/noetl/doctor/wiki) |
 | ehdb | `ci.yml` — fmt + test + clippy `-D warnings` | has — **the shape to copy** |
 | signal-mesh | `ci.yml` — same shape | has |
-| server | `test.yml` — `cargo test --all-targets` | has; **clippy now GATES** ([noetl/server#491](https://github.com/noetl/server/pull/491)) with 14 debt lints allow-listed → [#378](https://github.com/noetl/ai-meta/issues/378) |
-| worker | `test.yml` | has; **clippy now GATES** ([noetl/worker#346](https://github.com/noetl/worker/pull/346)) with 7 debt lints allow-listed → [#378](https://github.com/noetl/ai-meta/issues/378) |
+| server | `test.yml` — `cargo test --all-targets` | **clippy gates with NO allow-list** ([#492](https://github.com/noetl/server/pull/492)); toolchain pinned 1.99.0 |
+| worker | `test.yml` | **clippy gates with NO allow-list** ([#347](https://github.com/noetl/worker/pull/347)); toolchain pinned 1.99.0 |
 | cli | `test.yml` | has; **clippy now GATES** ([noetl/cli#91](https://github.com/noetl/cli/pull/91)) — 39 lints, 35 cleared, 2 `-A` with reasons |
 | tools | `test.yml` | has; **clippy now GATES, no allow-list** ([noetl/tools#109](https://github.com/noetl/tools/pull/109), merged) |
 | gateway | `test.yml` | has; **clippy now GATES, no allow-list** ([noetl/gateway#52](https://github.com/noetl/gateway/pull/52), merged) |
@@ -701,6 +701,107 @@ grepping the output. Had they grepped for "FAIL" they would have passed, and a
 permanently-green sweep would have shipped looking like thorough work.
 
 The general form: **when testing a gate, assert the thing CI actually consumes.**
+
+## Paying the allow-lists down to (almost) zero
+
+[#378](https://github.com/noetl/ai-meta/issues/378), 2026-10-03. Fleet `-A` entries
+**23 → 2**.
+
+| repo | before | after | pin |
+| :-- | --: | --: | :-- |
+| server | 14 | **0** | 1.99.0 |
+| worker | 7 | **0** | 1.99.0 |
+| cli | 2 | 2 (justified, measured) | 1.91.1 |
+| tools · gateway | 0 | 0 | 1.99.0 · 1.91.1 |
+
+⚠ **Correction to an earlier figure on this page's sibling issue:** the count was
+reported as 27. It was **23** — the grep that produced 27 matched `-A below`,
+`-A entries` and `-A is` from the surrounding *comment prose* rather than the command.
+Parse the `run:` block, not the file.
+
+### ⚠⚠ server's `-A dead-code` was hiding two tests that had never run
+
+The best single argument for this work. The entry was suppressing the `dead_code`
+report on `labels_are_a_closed_set` and `insert_column_and_bind_counts_agree` —
+[#361](https://github.com/noetl/ai-meta/issues/361), now closed.
+
+The mechanism in both files: a stray `#[test]` sat **above** a doc block with a second
+`#[test]` below it, so both attributes bound to the *earlier* function — reported as
+`duplicate_macro_attributes`, **which was also allow-listed** — while the next function
+was left unmarked and inert. The two entries that hid it sat adjacent in the list.
+
+A second gap came out with it: `unused_variables` covered `high`, a member of a
+deliberate `up`(500 ns)/`down`(499)/`nearly`(999)/`high`(798) family in which every
+other member is asserted. The lint's own suggestion — rename to `_high` — would have
+preserved the gap **and** marked it intentional.
+
+**The general shape: an allow-list does not just defer debt, it hides the next
+finding of the same kind.**
+
+### What a justified allow looks like, and how to tell
+
+Three classes survived, each scoped to its site with its reason:
+
+- **`dead_code` on two worker statics** — not dead. Each is read only from a
+  `#[cfg(not(test))]` arm, and `clippy --all-targets` compiles the **test** cfg, so the
+  reader is compiled out and the static reads dead there while being live in every
+  shipped build. Verified by `cargo clippy --lib` (non-test cfg) reporting neither.
+- **`non_snake_case` on three server test names** — the capital is the word that makes
+  the name state its own verdict (`..._BOTH_gates_are_on`, `..._is_REFUSED_not_recovered`,
+  `..._is_NOT_wired_to_...`). Snake-casing makes each read as the opposite claim.
+- **cli's `large_enum_variant` / `result_large_err`** — the documented reason was
+  "boxing would change the published DSL schema". That was then **tested**: boxing
+  `ToolSpecDoc::One` compiles cleanly and makes
+  `tests/schema_guard.rs::committed_schema_is_not_stale` **fail**. The schema does
+  change, despite `Box<T>` being transparent to serde.
+
+**The test for a justified allow is mechanical: remove it and see whether the gate
+fails.** Every surviving allow was removed individually and each produced exit 101; all
+restored, exit 0. An allow that suppresses nothing is indistinguishable from debt
+already paid, and should be deleted rather than inherited.
+
+### ⚠⚠ Two of my own suppressions were themselves inert
+
+In an issue about inert gates:
+
+1. `#[allow(clippy::assertions_on_constants)]` placed **directly on an `assert!`
+   invocation is silently ignored** — rustc: *"the built-in attribute `allow` will be
+   ignored, since it's applied to the macro invocation `assert`"*. The lint still fired
+   while a comment claimed a scoped suppression that did not exist. Attributes belong on
+   **items**.
+2. The first load-bearing battery reported **2 of 4 allows as decorative**. Wrong: the
+   shell split cases on `:`, which also appears inside `#[allow(clippy::...)]`, so the
+   wrong text was removed and the label printed empty. Re-run with a safe delimiter and
+   an explicit before/after count assertion, all four were load-bearing.
+
+### `const { assert!(..) }` fails the build, not the check
+
+Five assertions over constants moved from test-run time to **build** time. ⚠ They fail
+`cargo build`, **not** `cargo check` — check is metadata-only and skips const
+evaluation of function-body inline consts, which is why a first mutation test of this
+read as a pass. CI runs `build --all-targets`, so they gate.
+
+Three worker sites could not take the const form at all: their message **interpolates
+the constants**, and a const-block `assert!` cannot format (`E0015`). Tried and
+rejected by the compiler, not assumed.
+
+### The toolchain pin, and the signal that lies about it
+
+server, worker and tools had no `rust-toolchain.toml` while CI installs
+`dtolnay/rust-toolchain@stable` — so a Rust release could redden `main` with no code
+change, which matters most once a gate has no allow-list to absorb a new lint. All
+three now pin **1.99.0**, the version CI had already resolved to.
+
+⚠ cargo honours the file over the rustup default — verified empirically, because the
+obvious signal is misleading: cli (pinned 1.91.1) emitted a CI lint citing
+**`rust-clippy/rust-1.91.0`**, while unpinned tools emitted **`rust-1.99.0`** from the
+same action on the same day. **The action's console banner prints the version it
+installed, which is not what cargo used.** Reading that banner is what briefly
+convinced me pinning did not work at all, and that claim had to be retracted. The
+lint's own URL is authoritative, because it comes from the clippy that ran.
+
+⚠ `ehdb` and `signal-mesh` remain unpinned, and both gate with `-D warnings` and no
+allow-list — the same exposure, arguably the sharpest case. Tracked on #378.
 
 ## Measure the baseline before adding a gate
 
