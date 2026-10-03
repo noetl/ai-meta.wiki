@@ -8,6 +8,50 @@ pick up where the last one ended.
 
 
 
+## 2026-10-03 (later still) — the wiki sweep, and a gate that printed FAIL and exited 0
+
+[#375](https://github.com/noetl/ai-meta/issues/375) **CLOSED**. Every repo that can
+host a PR gate now has one, and the 15 wikis — which cannot — are covered by a
+scheduled ai-meta sweep ([#392](https://github.com/noetl/ai-meta/pull/392)).
+
+```
+wikis declared:  15      markdown files:  243
+wikis checked:   15      relative links:  1684
+not cloneable:    0      RESULT: pass
+```
+
+**It started at 3 findings.** Two genuinely broken links that nothing had ever
+checked, because `*.wiki.git` has no runner: `runtime/topology` in noetl-wiki
+(resolved to a nonexistent path — GitHub wikis address pages by **slug** regardless
+of directory) and `worker/src/ehdb/guard.rs` in ehdb-wiki (a relative path resolving
+*inside* the wiki; source links are absolute GitHub URLs). Both fixed upstream so the
+sweep starts green.
+
+### ⚠⚠ The first version printed `RESULT: FAIL` and exited 0
+
+The sharpest instance of this entire arc's theme, and it was mine.
+
+`trap 'cleanup; on_exit' EXIT` replaced the earlier trap, so `rc=$?` inside
+`on_exit` captured the status of `cleanup` — always 0 — instead of the script's. Two
+controls printed **`RESULT: FAIL` while exiting 0**: a green job announcing its own
+failure, because CI reads the exit code and not the text.
+
+Caught *only* because the controls asserted the **exit code** rather than grepping
+the output. Had they grepped for "FAIL" they would have passed, and a
+permanently-green sweep would have shipped looking like thorough work — the exact
+defect #374 was about, reintroduced by the person fixing it.
+
+**The general form: when testing a gate, assert the thing CI actually consumes.**
+
+### Design choices
+
+The sweep checks the **live wiki, not the submodule pointer** (a pointer can be
+months behind; the question is whether a wiki is broken *now*), clones over anonymous
+HTTPS (declared URLs are SSH, a runner has no key, the wikis are public), derives its
+list from `.gitmodules` rather than enumerating, and fails below a population floor.
+Bare page names stay exempt because wiki links are slugs — flagging them would make
+it red on arrival.
+
 ## 2026-10-03 (later) — PR gates for the three repos that had none
 
 Continues the entry below. [#375](https://github.com/noetl/ai-meta/issues/375)'s

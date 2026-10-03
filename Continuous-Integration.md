@@ -424,7 +424,7 @@ that run only on a tag or a push to main, which gates nothing before a merge.
 | ops | none | **added + MERGED** — [noetl/ops#320](https://github.com/noetl/ops/pull/320): yaml 282 · helm lint 3 · shell 28 · python 28 |
 | e2e | publish-only | **added + MERGED** — [noetl/e2e#93](https://github.com/noetl/e2e/pull/93): yaml/shell/python + generated-docs currency + site build |
 | apt | none | **added + MERGED** — [noetl/apt#2](https://github.com/noetl/apt/pull/2): published-index integrity, 2 tiers |
-| `*-wiki` (13 submodules) | n/a | **cannot host Actions** → #375 |
+| `*-wiki` (**15** submodules) | n/a | cannot host Actions — **covered by a scheduled ai-meta sweep** ([#392](https://github.com/noetl/ai-meta/pull/392)) |
 
 ### Three findings from that audit
 
@@ -473,10 +473,10 @@ showed it. The next release would have failed at prepare. A guard written from a
 mistake you actually made is the kind most likely to fire again.
 
 **Wiki repos cannot run GitHub Actions at all.** `*.wiki.git` has no runner, so
-"add CI to the wikis" is not achievable as stated. The option on the table is a
-scheduled job in ai-meta that clones the wiki submodules and runs
-`check-docs.sh` over them — same checks, one day late rather than pre-merge.
-[#375](https://github.com/noetl/ai-meta/issues/375).
+"add CI to the wikis" is not achievable as stated — that was the finding, not a
+shortfall. ✅ **Resolved 2026-10-03** by `.github/workflows/wiki-docs.yml`: a
+scheduled ai-meta job that clones each wiki and runs `check-docs.sh` over it. Same
+rules, one day late rather than pre-merge. See *The wiki sweep* below.
 
 **[#232](https://github.com/noetl/ai-meta/issues/232) is stale-corrected.** It
 recorded that no `cargo test` ran in CI on any Rust repo. That is no longer true:
@@ -652,6 +652,55 @@ The e2e gate's **first CI run failed on my own workflow**:
 `ModuleNotFoundError: No module named 'yaml'`. The `docs` job set up Python without
 installing PyYAML while the `files` job did; locally `yaml` was already importable.
 Third instance in this arc of a local pass that said nothing about CI.
+
+## The wiki sweep
+
+`.github/workflows/wiki-docs.yml` + `.github/scripts/check-wikis.sh`, daily at
+06:40 UTC, plus `workflow_dispatch`, plus a `pull_request` trigger on its own files
+so the sweep cannot be broken silently and discovered a day later by a cron run
+nobody watches.
+
+```
+wikis declared:  15
+wikis checked:   15
+not cloneable:   0
+markdown files:  243
+relative links:  1684
+RESULT: pass
+```
+
+**It started at 3 findings, not 0.** Two genuinely broken links that nothing had ever
+checked, since the wikis have no runner:
+
+| wiki | link | why |
+| :-- | :-- | :-- |
+| noetl-wiki ×2 | `runtime/topology` | resolved to a nonexistent path — the page is `topology.md`, and GitHub wikis address pages by **slug** regardless of directory |
+| ehdb-wiki | `worker/src/ehdb/guard.rs` | relative path resolving *inside* the wiki; source links are absolute GitHub URLs |
+
+### Design choices worth keeping
+
+- **It checks the live wiki, not the submodule pointer.** The point is to notice a
+  wiki broken *right now*; a pointer can be months behind.
+- **Anonymous HTTPS clone.** The declared submodule URLs are SSH and a runner has no
+  key. These are public wikis, so no token is involved.
+- **The wiki list is derived from `.gitmodules`**, never enumerated.
+- **It fails below a floor** — under 10 wikis checked, or 0 markdown files examined.
+- **Bare page names stay exempt**, because wiki inter-page links are slugs rather
+  than paths; flagging them would make the sweep red on arrival.
+
+### ⚠⚠ The first version printed `RESULT: FAIL` and exited 0
+
+The sharpest instance of this whole arc's theme. `trap 'cleanup; on_exit' EXIT`
+replaced the earlier trap, so `rc=$?` inside `on_exit` captured the status of
+`cleanup` — always 0 — rather than the script's. Two controls printed
+**`RESULT: FAIL` while exiting 0**: a green job announcing its own failure, because
+CI reads the exit code and not the text.
+
+It was caught *only* because the controls asserted the **exit code** rather than
+grepping the output. Had they grepped for "FAIL" they would have passed, and a
+permanently-green sweep would have shipped looking like thorough work.
+
+The general form: **when testing a gate, assert the thing CI actually consumes.**
 
 ## Measure the baseline before adding a gate
 
