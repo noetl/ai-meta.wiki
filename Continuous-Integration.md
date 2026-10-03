@@ -355,6 +355,16 @@ guards that DDL. Its gate is scoped accordingly: the DDL contract, plus release
 prerequisites (`uv version` exits 0; the wrapper still declares `noetl`/`ntl`; and
 `noetl/` contains no Python).
 
+**Final state (#701, head `e82697af`): Python 90 → 3 files, +633 −19,095 across 104
+files.** The three survivors are the wrapper, a package marker, and the DDL contract
+test. The lock went **241 → 36 packages**, which addressed **all 183** of the repo's
+pip Dependabot alerts (164 whose packages are gone outright, 19 fixed by version);
+the residual 31 are npm and Rust lockfiles a uv refresh cannot reach. Dropping the
+IBKR scripts broke a `repos/ops` playbook that invoked one by absolute local path —
+handled in [noetl/ops#318](https://github.com/noetl/ops/pull/318) with a loud,
+documented failure rather than a silent break, disposition in
+[#383](https://github.com/noetl/ai-meta/issues/383).
+
 ⚠ That last guard set exists because **the removal itself broke the release
 pipeline**: dropping the setuptools package config made `uv version` exit 1 *while
 still rewriting the version*, so the output looked right and only the exit code
