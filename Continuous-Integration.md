@@ -421,9 +421,9 @@ that run only on a tag or a push to main, which gates nothing before a merge.
 | gui | `validate.yml` | has |
 | travel | `cloudflare-pages.yml`, `adiona-postgres19.yml` | has |
 | noetl | `forbid-client-term.yml`, `pypi.yml`, **`ci.yml`** | ✅ gated — DDL contract + release prereqs ([noetl/noetl#701](https://github.com/noetl/noetl/pull/701)). **"No pytest" is correct by design**: this repo is a thin Rust-CLI wrapper, see below |
-| ops | none | **issue filed** → #375 |
-| e2e | publish-only | **issue filed** → #375 |
-| apt | none | **issue filed** → #375 |
+| ops | none | **added + MERGED** — [noetl/ops#320](https://github.com/noetl/ops/pull/320): yaml 282 · helm lint 3 · shell 28 · python 28 |
+| e2e | publish-only | **added + MERGED** — [noetl/e2e#93](https://github.com/noetl/e2e/pull/93): yaml/shell/python + generated-docs currency + site build |
+| apt | none | **added + MERGED** — [noetl/apt#2](https://github.com/noetl/apt/pull/2): published-index integrity, 2 tiers |
 | `*-wiki` (13 submodules) | n/a | **cannot host Actions** → #375 |
 
 ### Three findings from that audit
@@ -572,6 +572,86 @@ It runs *before* the toolchain install, so build, test and clippy were all repor
 step's result unavailable rather than green. The companion RED-proof branch failed
 at the same step and therefore proved nothing about clippy until it was rebuilt on
 the fixed head.
+
+## The three repos that had no PR gate at all
+
+Closed 2026-10-03 under [#375](https://github.com/noetl/ai-meta/issues/375). Each
+was measured green **before** being made gating, and each was proven able to fail.
+
+| repo | checks | populations measured |
+| :-- | :-- | :-- |
+| ops | yaml · `helm lint` · `bash -n` · `py_compile` | 282 · 3 · 28 · 28, all 0 failures |
+| e2e | yaml · shell · python · generated-docs currency · site build | 180 · 42 · 9, all 0 failures |
+| apt | published-index integrity (2 tiers) | 2 index entries · 2 gz pairs · 24 Release checksums |
+
+### ⚠ A naive YAML gate on ops starts red 36 times
+
+All 36 "failures" are **Helm templates** — Go template syntax is not valid YAML by
+design. Shipping that would be a gate crying wolf on arrival, which is how a check
+gets switched off. They are covered by `helm lint` instead, and a control proves the
+exclusion is not a blind spot: **breaking a template fails `charts` while `yaml`
+stays clean.**
+
+Templates are identified by a **sibling `Chart.yaml`**, never by a path pattern, so
+adding or moving a chart cannot silently drop it from coverage. ops already has that
+scar: ops#252's PodMonitoring enumerated four worker `app` names, two of which never
+existed, while omitting one that did — and partial coverage emits no error at all.
+
+### The e2e gate caught real drift on its first run
+
+`docs/playbooks/**` is generated from `fixtures/playbooks`, and `npm run build`
+regenerates it first — so the published **site** was always correct while the
+committed copies rotted. They had: the committed index claimed **144 playbooks
+against 162**, with **seven whole category pages never committed at all**. Invisible
+to anyone reading the site; plain to anyone reading the repo.
+
+The check is `git status --porcelain docs/`, **not** `git diff`, precisely because
+most of that drift was files that had never been *added* — which a plain `git diff`
+does not see.
+
+Also on e2e: **`onBrokenLinks` was `'warn'`**, so a build could not fail on a broken
+link. In a docs repo, the thing most likely to break could not turn the gate red.
+Measured at 0, then flipped to `'throw'`.
+
+### apt: two tiers, because one finding is a product decision
+
+FAIL tier covers unambiguous corruption — a `.deb` whose SHA256 no longer matches its
+index entry is a broken install for everyone. REPORT tier restates three real defects
+on **every run**, tracked as [#390](https://github.com/noetl/ai-meta/issues/390):
+
+- **22 of 23 `.deb`s are in no index** — `dpkg-scanpackages` runs without
+  `--multiversion`, so `apt-get install noetl=<older>` cannot resolve.
+- **arm64 is in `pool/` but indexed nowhere** — `binary-amd64` is hardcoded.
+- **`Release` carries none of its 8 identifying fields**, and lists *itself* at 38
+  bytes against a real 1792 — `apt-ftparchive release D > D/Release` scans the
+  directory it writes into.
+
+⚠⚠ **And the finding behind the finding: `ops/scripts/publish_apt.sh` already does
+all of this correctly — and nothing invokes it.** It discovers architectures, uses
+`--multiversion`, and writes a full `Release` header. The release pipeline uses its
+own inline commands instead. A correct implementation sitting beside the less correct
+one that is the only one that runs: "exists but is not reached", one level up from
+code.
+
+Those three are **reported rather than failed** because the arm64 disposition is a
+human call — the newest arm64 `.deb` is **2.8.7** against amd64's **5.0.1**, so
+indexing it would make arm64 look supported at a version years behind. Reported
+rather than *dropped* because a known defect with no recurring output becomes an
+unknown defect.
+
+### Population floors, and why every one of these prints its denominator
+
+Each check fails below a floor as well as on findings, because **`0 failures` is also
+what a check that examined nothing looks like**. Proven by running each against an
+empty repo: all floors fire. apt is the sharpest case — a check over an empty pool
+otherwise reports *exactly* the same clean result as a healthy repository.
+
+### ⚠ One more local-green-is-not-CI-evidence case
+
+The e2e gate's **first CI run failed on my own workflow**:
+`ModuleNotFoundError: No module named 'yaml'`. The `docs` job set up Python without
+installing PyYAML while the `files` job did; locally `yaml` was already importable.
+Third instance in this arc of a local pass that said nothing about CI.
 
 ## Measure the baseline before adding a gate
 
