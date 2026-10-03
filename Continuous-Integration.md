@@ -300,6 +300,62 @@ control uses the side branch's **merge-base** as the old pointer. Then the
 fast-forward check passes and only ancestry can fail. Without that, CHECK 2 stays
 unproven while appearing covered.
 
+## Dependency advisories: what a lockfile refresh can and cannot reach
+
+`noetl/noetl` carried **214** open Dependabot alerts. The arc down, and where it
+stopped, is a useful worked example of the difference between *refreshing a lock* and
+*changing what the code depends on*.
+
+| stage | alerts | what moved it |
+| :-- | --: | :-- |
+| start | **214** | 183 pip · 24 npm · 7 Rust |
+| after the wrapper-only cleanup + `uv lock` refresh | **31** | the retired platform's 241-package tree went to 36; 164 packages vanished outright, 19 fixed by version |
+| after `npm audit fix` on the UI e2e suite | **7** | all 24 npm, inside compatible ranges |
+| after embedding the 5.x CLI | **7** | **nothing** — see below |
+
+### ⚠ Two measurements that contradicted the obvious guess
+
+**The 5.x CLI bump cleared zero.** It was worth landing — the wheel is tagged 5.0.0
+and was built from a 4.21.0 CLI, so the artifact and its engine disagreed — but
+`rpassword`, `rustls-webpki`, `jsonwebtoken`, `lru` and `async-nats` are at
+**byte-identical versions** before and after, even though `noetl-tools` crossed a
+major version (3.26 → 4.0.3). A major bump of an intermediate crate is not evidence
+that its own dependencies moved.
+
+**`async-nats` is not a dead transport.** The claim that four advisories came from
+"a transport deleted at T5" conflated two different things:
+
+- NATS as the platform's **internal bus** — deleted at T5. Gone.
+- `kind: nats` as a **tool**, plus NATS as a `subscription` source — *live, shipped,
+  and always compiled in* (`noetl-tools` `Cargo.toml`: "NATS is always compiled in
+  (async-nats is a core dependency)"; `src/tools/nats.rs`, `src/tools/source/nats.rs`,
+  `registry.rs` registering `"nats"`, and the `spool/` circuit-breaker paths).
+
+The `noetl/cli` file the removal was aimed at mentions `async_nats` in **two doc
+comments** and nothing else — deleting them clears nothing. The real edge is
+`noetl-tools → async-nats 0.38 → rustls-webpki 0.102.8`, and the fix is a **version
+bump, not a removal**: async-nats **≥ 0.47** requires `rustls-webpki ^0.103.10`,
+which satisfies all four advisories while keeping the tool kind. That is nine minor
+versions of a 0.x crate across four modules plus a pinned-`time` workaround, so it
+stays tracked rather than forced.
+
+The general lesson, which generalises past this repo: **"this dependency is unused"
+and "this dependency's feature was retired" are different claims, and a doc comment
+is not a dependency.** Check the Cargo.toml and the registry before proposing a
+removal — [#385](https://github.com/noetl/ai-meta/issues/385).
+
+### The 7 that remain, with their upstream path
+
+| crate | in tree | patched | needs |
+| :-- | :-- | :-- | :-- |
+| `rustls-webpki` ×4 | 0.102.8 | 0.103.10–13 | `noetl/tools`: async-nats 0.38 → 0.47+ |
+| `jsonwebtoken` | 9.3.1 | 10.3.0 | `noetl/tools`: `"9"` → `"10"` |
+| `rpassword` | 3.0.2 | 7.5.0 | `noetl/cli`: 3 → 7 |
+| `lru` | 0.12.5 | 0.16.3 | `noetl/cli`: ratatui off 0.26 |
+
+None are fixable in the wrapper: it has exactly two direct dependencies (`noetl`,
+`pyo3`), so every one is transitive and every patch is a breaking bump.
+
 ## Fleet CI status
 
 Audited 2026-10-02. The question asked was **"does anything trigger on
