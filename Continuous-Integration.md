@@ -411,8 +411,8 @@ that run only on a tag or a push to main, which gates nothing before a merge.
 | **ai-meta** | none | **added** — [#371](https://github.com/noetl/ai-meta/pull/371) + [#373](https://github.com/noetl/ai-meta/pull/373), merged |
 | **docs** | deploy on push to main only | **added + MERGED** — [noetl/docs#195](https://github.com/noetl/docs/pull/195) (`npm ci` + typecheck + build) |
 | **doctor** | release/tag only | **added + MERGED** — [noetl/doctor#9](https://github.com/noetl/doctor/pull/9) (`cargo test` + `clippy -D warnings`); recorded on the [doctor wiki](https://github.com/noetl/doctor/wiki) |
-| ehdb | `ci.yml` — fmt + test + clippy `-D warnings` | has — **the shape to copy** |
-| signal-mesh | `ci.yml` — same shape | has |
+| ehdb | `ci.yml` — fmt + test + clippy `-D warnings` | the shape to copy; toolchain pinned 1.99.0 ([#380](https://github.com/noetl/ehdb/pull/380)) after the floor moved under it |
+| signal-mesh | `ci.yml` — same shape | toolchain pinned 1.99.0 ([#14](https://github.com/noetl/signal-mesh/pull/14)) |
 | server | `test.yml` — `cargo test --all-targets` | **clippy gates with NO allow-list** ([#492](https://github.com/noetl/server/pull/492)); toolchain pinned 1.99.0 |
 | worker | `test.yml` | **clippy gates with NO allow-list** ([#347](https://github.com/noetl/worker/pull/347)); toolchain pinned 1.99.0 |
 | cli | `test.yml` | has; **clippy now GATES** ([noetl/cli#91](https://github.com/noetl/cli/pull/91)) — 39 lints, 35 cleared, 2 `-A` with reasons |
@@ -800,8 +800,34 @@ installed, which is not what cargo used.** Reading that banner is what briefly
 convinced me pinning did not work at all, and that claim had to be retracted. The
 lint's own URL is authoritative, because it comes from the clippy that ran.
 
-⚠ `ehdb` and `signal-mesh` remain unpinned, and both gate with `-D warnings` and no
-allow-list — the same exposure, arguably the sharpest case. Tracked on #378.
+### ⚠⚠ And the exposure was not hypothetical — ehdb's `main` was queued to fail
+
+`ehdb` and `signal-mesh` were the last two unpinned repos, and both gate with
+`-D warnings` and **no allow-list** — so neither had anything to absorb a new lint.
+Pinning them turned up a live case:
+
+- rustc **1.99.0** deprecated `Atomic::fetch_update` (renamed to `try_update`).
+- `crates/ehdb-l0/src/fault.rs:68` calls `fetch_update`.
+- ehdb's last green CI run was **2026-10-01**, and that run installed **rustc 1.98.1**
+  — the deprecation did not exist yet.
+- The action rolled to **1.99.0 on 2026-10-03**, verified across five other repos' runs
+  the same day.
+
+So ehdb's next push would have failed the gate, with **no commit at fault and nothing
+regressed**. It was found by pinning, not by the build — the failure was simply waiting.
+
+**The fix was not `try_update`.** That method does not exist before 1.99, and the
+workspace declares `rust-version = "1.82"`; adopting it would raise a declared MSRV by
+17 releases to silence a pure rename with identical semantics. A scoped
+`#[allow(deprecated)]` carries that reason instead, placed on the expression rather
+than the crate so a *different* deprecated call still fails. Proven load-bearing:
+removing it reproduces the exact error.
+
+⚠ One more thing worth checking when pinning a repo that gates `cargo fmt --all
+--check`: the pin also changes **rustfmt**, and a different rustfmt reformats. 1.99.0
+ships rustfmt 1.10.0; both ehdb and signal-mesh pass `--check` under it, verified
+before the pins landed. A pin that fixes the lint floor and breaks the fmt gate is not
+an improvement.
 
 ## Measure the baseline before adding a gate
 

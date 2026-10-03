@@ -8,6 +8,44 @@ pick up where the last one ended.
 
 
 
+## 2026-10-03 (late) — pinning the last two toolchains found a repo already broken
+
+Completes [#378](https://github.com/noetl/ai-meta/issues/378)'s pin work. All **7**
+Rust repos now carry a `rust-toolchain.toml`.
+
+### ⚠⚠ ehdb's `main` was queued to fail, with no commit at fault
+
+`ehdb` and `signal-mesh` were the last two unpinned repos, and both gate with
+`-D warnings` and **no allow-list** — neither had anything to absorb a new lint.
+Pinning them turned up a live case:
+
+| | |
+| :-- | :-- |
+| rustc 1.99.0 | deprecated `Atomic::fetch_update` (renamed `try_update`) |
+| `crates/ehdb-l0/src/fault.rs:68` | calls `fetch_update` |
+| ehdb's last green run | **2026-10-01**, which installed **rustc 1.98.1** |
+| the action's roll to 1.99.0 | **2026-10-03**, verified across five other repos' runs |
+
+So the next push to ehdb would have failed the gate, with nothing regressed and no
+commit responsible. **Found by pinning, not by the build** — the failure was simply
+waiting for someone to trigger it.
+
+**The fix was deliberately not `try_update`.** That method does not exist before 1.99,
+and the workspace declares `rust-version = "1.82"` — adopting it would raise a declared
+MSRV by 17 releases to silence a pure rename with identical semantics and no behaviour
+change. That is a policy call about what the crate promises consumers, so it was left
+alone. A scoped `#[allow(deprecated)]` carries the reason instead, placed on the
+expression rather than the crate so a *different* deprecated call still fails. Proven
+load-bearing: removing it reproduces the exact error.
+
+### ⚠ A pin changes rustfmt too
+
+Both ehdb and signal-mesh gate `cargo fmt --all --check`, and the pin also fixes which
+**rustfmt** runs — 1.99.0 ships rustfmt 1.10.0. Both pass `--check` under it, verified
+before the pins landed. A pin that fixes the lint floor and breaks the fmt gate is not
+an improvement, and this fleet already has a note that rustfmt version drift reformats
+large parts of a tree.
+
 ## 2026-10-03 (evening) — the allow-lists came down, and one of them was hiding a finding
 
 [#378](https://github.com/noetl/ai-meta/issues/378): fleet clippy `-A` entries
