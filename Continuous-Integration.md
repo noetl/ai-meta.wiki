@@ -506,11 +506,19 @@ scanner look like it was missing three hits; the real field is
 `[">= 0.103.12, < 0.104.0-alpha.1", ">= 0.104.0-alpha.6"]`, which 0.103.15 satisfies. The
 truncation was in the instrument built to check the instrument.
 
-**The remaining 3 are deferrals, and #402 stays open for them.** `quick-xml`'s patch is
-`>= 0.41.0`, reachable only via `object_store` 0.14, which pulls `aws-lc-rs` in beside
-`ring` and leaves rustls with two registered `CryptoProvider`s and no default — five TLS
-tests fail at **runtime**, not compile time. That is a decision about which crypto
-implementation ships in the wheel. `rsa`/Marvin has `patched = []`.
+**The remaining 3 are accepted waits, not blockers** — #402 **closed**, and they are
+tracked at [#406](https://github.com/noetl/ai-meta/issues/406). Their causes differ, which
+is the part worth not conflating:
+
+- `quick-xml` ×2 — **not waiting on upstream.** The patch is `>= 0.41.0`, reachable only
+  via `object_store` 0.14, which pulls `aws-lc-rs` in beside `ring` and leaves rustls with
+  two registered `CryptoProvider`s and no default; five TLS tests fail at **runtime**, not
+  compile time. The missing piece is **our** decision about which crypto implementation
+  ships in the wheel.
+- `rsa`/Marvin — **genuinely upstream.** `patched = []`; there is no fixed release.
+
+So **3 is the expected reading** on a current published lock. A release here is not clean
+at 0; it is clean at 3 with those three named. Do not hold a release on them.
 
 One thing that did go right by construction: the shipped sdist's `Cargo.lock` was
 **byte-identical** to `packaging/pypi/Cargo.lock` on the released commit. #395 is why that
