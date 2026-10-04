@@ -313,6 +313,7 @@ stopped, is a useful worked example of the difference between *refreshing a lock
 | after `npm audit fix` on the UI e2e suite | **7** | all 24 npm, inside compatible ranges |
 | after embedding the 5.x CLI | **7** | **nothing** — see below |
 | after the upstream crate bumps + re-lock | **0** | tools 4.0.6 + noetl 5.0.1, measured against the rebuilt lock ([noetl/noetl#704](https://github.com/noetl/noetl/pull/704)) |
+| after publishing **noetl 5.1.0** | **0 in the ARTIFACT too** | the wheel users install finally matches the repo ([#395](https://github.com/noetl/ai-meta/issues/395)) |
 
 ### ⚠ Two measurements that contradicted the obvious guess
 
@@ -398,6 +399,86 @@ packages treats "not found" as "cleared" and produces a clean sweep for the wron
 reason, which is exactly how an earlier count in this arc came out wrong. Parsed
 package counts (456 → 524) are published alongside the result, because "7 cleared"
 is also consistent with a scan that examined seven things.
+
+## Shipping it: the release that made the lock true of the artifact
+
+[#395](https://github.com/noetl/ai-meta/issues/395), closed 2026-10-04. Clearing the
+lock took the alert count to 0; it did **not** change what anyone installs. The
+published wheel stayed `noetl 5.0.0` from 2026-07-26 — with the 4.21 CLI and every
+vulnerable crate — because `pypi.yml` publishes only on a `pypi-v*` tag and none had
+been cut.
+
+**Published: `noetl 5.1.0`** · https://pypi.org/project/noetl/5.1.0/
+
+### ⚠⚠ The trap that nearly made it a green no-op
+
+```
+twine upload --non-interactive --skip-existing dist/*
+```
+
+The published version comes from `packaging/pypi/pyproject.toml` and
+`packaging/pypi/Cargo.toml` — **not from the tag**, which only triggers. Nothing bumps
+those automatically: semantic-release's `prepareCmd` rewrites the *root* `pyproject.toml`
+and `packaging/pypi/**` is outside its `assets` list entirely.
+
+So tagging without bumping them builds the already-published version, `--skip-existing`
+skips every artifact, and the job reports **green**. A release that publishes nothing and
+says it succeeded — `|| true` in PyPI form. Nothing cross-checks the tag against the
+built version, and the verify step only *prints* `noetl.__version__`.
+
+Tracked as [#400](https://github.com/noetl/ai-meta/issues/400). **The operational rule:
+a green publish job is not evidence that anything shipped — read the upload/skip counts.**
+For 5.1.0: 4 × `Uploading noetl-5.1.0-*`, `Skipping` **0**, `already exist` **0**, and
+PyPI went from "5.1.0 absent" (baseline captured before tagging) to 4 files.
+
+### Two `pyproject.toml` files, and the version line that was never broken
+
+| file | name | version | backend |
+| :-- | :-- | :-- | :-- |
+| root `pyproject.toml` | noetl | 4.26.1 | setuptools — the retired Python distribution's version carrier |
+| `packaging/pypi/pyproject.toml` | noetl | 5.0.0 → **5.1.0** | **maturin — builds the wheel** |
+
+⚠ An earlier note here (and #395's own body) said `pyproject` sat *below* the published
+5.0.0 and the version line was broken. That compared the **wrong file**. They are
+independent package definitions, and the wheel's version was always the
+`packaging/pypi/` one.
+
+**5.1.0 is minor**: above 5.0.0; not a patch because the embedded CLI moved 4.21.0 →
+5.0.1, which changes what the `noetl` command does; not major because the package's own
+API is unchanged. Deliberately **not** aligned to the CLI version —
+`packaging/pypi/README.md` documents that the two are separate, and they already were.
+
+### Verifying the artifact, not the repo
+
+Three independent means, on files downloaded from PyPI with sha256 matched to PyPI's own
+digests:
+
+1. **published sdist `Cargo.lock`** — 524 packages parsed, all four patched, none in a
+   vulnerable range (control: the same logic flags `rustls-webpki 0.102.8`)
+2. **published wheel binary** — `strings` shows `rustls-webpki-0.103.13`,
+   `rpassword-7.5.4`, `lru-0.18.5`
+3. **publish-run compile log** — 3 compile lines each, one per platform, including the
+   `jsonwebtoken 10.4.0` that left no string in the stripped binary
+
+⚠ **`pypi.yml` builds without `--locked`**, so a wheel's resolution is not guaranteed to
+equal the committed lock. That is not theoretical: the 5.0.0 run compiled **both**
+`rustls-webpki 0.102.8` *and* `0.103.13`. Which is also how a `strings` probe briefly
+convinced me the old artifact was fine — **finding a patched copy is not evidence that a
+vulnerable one is missing.**
+
+### ⚠⚠ And the closure is narrower than it looks
+
+#395 closed the **seven Dependabot alerts covering four crates**. A full RustSec scan of
+the *same shipped lock* finds **5 patchable vulnerabilities in 4 other crates** —
+`event-listener` (memory-corruption), `h2` (DoS), `rustls` (crypto-failure), `quick-xml`
+×2 (DoS) — plus `rsa` (Marvin, no patch) and 8 informational `unmaintained` notices.
+
+Dependabot reports **0** for that lock. Two oracles, same input, different answers
+([#402](https://github.com/noetl/ai-meta/issues/402)).
+
+**So "0 open Dependabot alerts" is not "no known Rust vulnerabilities".** The #395 fix
+was verified against the oracle that raised the alarm, and a second oracle sees more —
+the same shape as the issue itself, one level out.
 
 ## Fleet CI status
 

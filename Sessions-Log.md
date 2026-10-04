@@ -8,6 +8,71 @@ pick up where the last one ended.
 
 
 
+## 2026-10-04 — published noetl 5.1.0, and two ways a clean result was not one
+
+[#395](https://github.com/noetl/ai-meta/issues/395) closed. **`noetl 5.1.0` is on PyPI**
+— https://pypi.org/project/noetl/5.1.0/ — so the artifact users install finally carries
+the crates the repo cleared back on 2026-10-03.
+
+Arc completed: **214 → 31 → 7 → 0 in the repo → 0 in the artifact.**
+
+### Version 5.1.0, and the file I had been comparing
+
+Minor: above the published 5.0.0; not a patch because the embedded CLI moved
+**4.21.0 → 5.0.1**; not major because the package's own API (`run`, `cli`, `main`,
+`__version__`, the `noetl`/`ntl` entry points) is unchanged. Deliberately **not** aligned
+to the CLI version — `packaging/pypi/README.md` documents that the two are separate.
+
+⚠ There are **two** `pyproject.toml` files. The root one (setuptools, 4.26.1) is the
+retired Python distribution's version carrier that semantic-release bumps; the wheel is
+built by maturin from `packaging/pypi/pyproject.toml`, which read 5.0.0. My earlier claim
+that the version line was broken — that `pyproject` sat *below* the published 5.0.0 —
+compared the wrong file.
+
+### ⚠⚠ A green publish job is not evidence that anything shipped
+
+```
+twine upload --non-interactive --skip-existing dist/*
+```
+
+The published version comes from the `packaging/pypi/` files, **not the tag** — and
+nothing bumps them automatically, because semantic-release's `prepareCmd` rewrites the
+*root* pyproject and `packaging/pypi/**` is outside its `assets`. So tagging without
+bumping builds the already-published version, `--skip-existing` skips everything, and the
+job goes **green**. `|| true` in PyPI form, and nothing cross-checks the tag against the
+built version. [#400](https://github.com/noetl/ai-meta/issues/400).
+
+So the publish was verified by its **upload/skip counts**: 4 × `Uploading noetl-5.1.0-*`,
+`Skipping` **0**, `already exist` **0**, with PyPI's own state captured *before* tagging
+(5.1.0 absent) and after (4 files, none yanked).
+
+### Verifying the artifact three ways, because the lock is not the artifact
+
+Files downloaded from PyPI, sha256 matched to PyPI's digests: the published sdist's
+`Cargo.lock` (524 packages, all four patched, none in a vulnerable range, with a control
+proving the range logic flags 0.102.8), `strings` on the published wheel binary, and the
+publish-run compile log — which is what closed the `jsonwebtoken` gap, since it left no
+string in the stripped binary.
+
+⚠ `pypi.yml` builds **without `--locked`**, so a wheel's resolution need not equal the
+committed lock. Demonstrated: the 5.0.0 run compiled **both** `rustls-webpki 0.102.8`
+*and* `0.103.13`. Which is how a `strings` probe briefly convinced me the old artifact
+was fine — **finding a patched copy is not evidence that a vulnerable one is missing.**
+
+### ⚠⚠ "0 Dependabot alerts" is not "no known vulnerabilities"
+
+The sharper finding, and it came out only because the release verification used a second
+tool. A full RustSec scan of the **same shipped lock** Dependabot reports as 0 finds **5
+patchable vulnerabilities in 4 crates**: `event-listener` (memory-corruption), `h2` (DoS),
+`rustls` (crypto-failure), `quick-xml` ×2 (DoS) — plus `rsa` (Marvin, no patch) and 8
+informational `unmaintained` notices.
+
+Two oracles, same input, different answers ([#402](https://github.com/noetl/ai-meta/issues/402)).
+#395's closure is therefore scoped to the seven alerts it tracked, and says so.
+
+That is the issue's own lesson recurring one level out: **the fix was verified against the
+oracle that raised the alarm, and a different oracle sees more.**
+
 ## 2026-10-03 (late) — pinning the last two toolchains found a repo already broken
 
 Completes [#378](https://github.com/noetl/ai-meta/issues/378)'s pin work. All **7**
