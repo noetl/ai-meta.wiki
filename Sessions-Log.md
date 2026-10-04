@@ -8,6 +8,70 @@ pick up where the last one ended.
 
 
 
+## 2026-10-04 (last) — the publish guard, and the check a string comparison cannot do
+
+[#400](https://github.com/noetl/ai-meta/issues/400): [noetl#707](https://github.com/noetl/noetl/pull/707), CI green on `14385af6`
+(3 of 3: `ci`, `pypi`, `forbid-client-term`), **`REVIEW_REQUIRED`** — batched for the owner,
+since `noetl/noetl` enforces review on admins. #400 stays open until it merges.
+
+### The case the obvious fix misses
+
+Two mistakes produce a green release that ships nothing, and only one involves a mismatch:
+
+- `pypi-v5.1.2` cut while `packaging/pypi/` still says 5.1.1 → builds 5.1.1. Tag and artifact
+  **disagree**; a string comparison catches it.
+- `pypi-v5.1.1` cut **again** → builds 5.1.1, every file skipped, zero bytes reach PyPI, job
+  green. Tag and artifact **agree perfectly**. No comparison of the two can see it.
+
+So the guard queries PyPI. The only thing distinguishing *releasing* 5.1.1 from *re-releasing*
+it is whether PyPI already holds those files — which is state, not a string.
+
+`verify_release.py` gates `publish` and the disabled `publish-oidc`: one version in `dist/`
+with floors (≥1 wheel, ≥1 sdist — an empty `dist/` is what a broken `download-artifact`
+leaves), `pyproject.toml` == `Cargo.toml` == built filenames, tag == that version, and not
+every file already published. A *partial* overlap is allowed, so a retry after a half-finished
+upload completes — that is what `--skip-existing` is legitimately for.
+
+### RED against live PyPI, not a stub
+
+`noetl` 5.1.1 is genuinely published with 4 files, so the silent-skip case is reproducible for
+real — 342 versions known:
+
+```
+RED   pypi-v5.1.1 re-tag            exit 1  "every one of the 4 file(s) for 5.1.1 is already on PyPI"
+RED   tag 5.1.2, tree+dist 5.1.1    exit 1  "the tag says 5.1.2 but the build produced 5.1.1"
+GREEN genuine new 5.1.2             exit 0
+GREEN PR mode, no tag               exit 0
+GREEN project with zero releases    exit 0  <- --require-new is not just always-fail
+```
+
+⚠ Confirming each RED fired for the **right** reason earned itself immediately: my first run of
+the tag-ahead case exited 1 because a shell variable was unset and `--dist /dist` did not
+exist. A control firing for an unrelated cause reads exactly like a control working.
+
+Plus `--self-test`: 10 controls, 7 must fail and 3 must pass, run on every PR and tag. In CI:
+`controls: 10   firing as specified: 10   wrong: 0`.
+
+### ⚠⚠ Two defects in my own guard, both caught by measuring rather than reasoning
+
+**The upload-count regex.** It anchored on `^Uploading`. Against the *actual* 5.1.1 publish log
+it matched **1 of 4** — twine writes a progress bar, and three of the four upload lines begin
+with an `ESC[?25h` cursor-show sequence. Had twine emitted that before the first line too, it
+would have read 0 and failed a good release. Unanchored with ANSI stripped now, verified to
+read 4. I only looked because I had the real log from this morning's publish; reasoning about
+the format would have shipped the bug.
+
+**The success line claimed more than it checked.** The first CI run printed, on a pull request,
+`RELEASE OK — the artifact matches the tag and has something new to upload`. There was no tag
+and no PyPI lookup had happened. That is #400's own failure mode one level up: a confident
+statement nothing established. It now enumerates what ran and states what did not.
+
+### Monitoring from here
+
+Open: [#400](https://github.com/noetl/ai-meta/issues/400) (awaiting the owner's merge) and [#406](https://github.com/noetl/ai-meta/issues/406) (the accepted
+upstream wait). Closed across the program: #361, #374, #375, #378, #385, #390, #395, #398,
+#402.
+
 ## 2026-10-04 (wind-down) — the deferrals are accepted waits, so #402 closes
 
 Owner direction: `rsa`/Marvin is explicitly **not** a blocker, and the same for the two
