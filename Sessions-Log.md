@@ -8,6 +8,64 @@ pick up where the last one ended.
 
 
 
+## 2026-10-04 (wind-down) — the deferrals are accepted waits, so #402 closes
+
+Owner direction: `rsa`/Marvin is explicitly **not** a blocker, and the same for the two
+`quick-xml` DoS advisories. Waiting for upstream is the accepted disposition, so they do
+not hold a release or an issue open.
+
+[#402](https://github.com/noetl/ai-meta/issues/402) **closed.** Its goal was the *patchable* half of the oracle gap, and that is
+closed on the published artifact. The three remaining advisories moved to
+[#406](https://github.com/noetl/ai-meta/issues/406) — a tracked watch rather than a line in a closed issue, because an
+accepted wait still has to be visible when the upstream release lands.
+
+Two things that split decided this shape rather than simply closing #402 with a note:
+
+- `issue-tracking.md` treats *work blocked on external action* as something that belongs in
+  an open issue. The wait qualifies; the blocker does not.
+- The two `quick-xml` advisories are **not** actually waiting on upstream. The patch exists
+  at `>= 0.41.0`; what is missing is **our** decision about which crypto backend ships in
+  the wheel, because `object_store` 0.14 pulls `aws-lc-rs` in beside `ring` and leaves
+  rustls with no default `CryptoProvider`. Filing that as "waiting for upstream" would have
+  been wrong, so #406 states the two causes separately.
+
+### Final counts on the shipped lock
+
+```
+5.1.0 shipped lock   5 vulnerabilities    <- positive control
+5.1.1 shipped lock   3                    <- all three accepted waits
+informational        10 -> 9
+denominator          1270 advisories parsed (0 unparsed), 574 packages
+Dependabot, same lock: 290 alerts, all fixed, 0 open
+```
+
+### ⚠⚠ A note describing a trap instantiated it
+
+The previous entry recorded that slicing Home's table at the next `## ` heading swallows
+*Recently closed*, and said to bound it at `### Recently closed` instead. Writing that
+sentence put the literal string **in backticks, mid-line, above the real heading** — so the
+next `str.index("### Recently closed")` matched my own note and truncated the slice from
+59,491 bytes to **1,485**. The table then read as containing no rows at all, and the #402
+row I was looking for "did not exist".
+
+The reconciliation numbers were unaffected (they were measured before the note was added),
+but the measuring script was broken by its own documentation. Fixed by anchoring on a
+line-start regex rather than a substring.
+
+Two general forms worth keeping:
+
+- **A substring search for a heading is not a heading search.** Anchor on line start, or
+  parse the structure.
+- **Prose about a pattern is itself an instance of that pattern** as far as any text search
+  is concerned. Documenting a grep trap in the file the grep runs over will reproduce it.
+
+### State at wind-down
+
+Open from this arc: [#400](https://github.com/noetl/ai-meta/issues/400) (the publish guard — `--skip-existing` plus no
+tag/version cross-check; real work, not started) and [#406](https://github.com/noetl/ai-meta/issues/406) (the accepted wait).
+Everything else from the CI/debt program is closed: #361, #374, #375, #378, #385, #390,
+#395, #398, #402.
+
 ## 2026-10-04 (later) — a 3 is only a result if the scanner was shown able to find 5
 
 Three issues closed and one narrowed, all by driving each to a published, measured end
