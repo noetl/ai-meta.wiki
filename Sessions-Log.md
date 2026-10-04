@@ -8,6 +8,108 @@ pick up where the last one ended.
 
 
 
+## 2026-10-04 (later) — a 3 is only a result if the scanner was shown able to find 5
+
+Three issues closed and one narrowed, all by driving each to a published, measured end
+state rather than leaving a decision open.
+
+### [#402](https://github.com/noetl/ai-meta/issues/402) — 5 → 3 on the artifact, not the repo
+
+`noetl 5.1.1` is on PyPI (noetl#706). `h2` 0.4.15→**0.4.19** (RUSTSEC-2026-0258) and
+`rustls` 0.23.42→**0.23.45** (RUSTSEC-2026-0285) clear; `event-listener` 5.4.2 and
+`rustls-webpki` 0.103.15 came with the re-lock. ai-meta pointer bumped in
+[#404](https://github.com/noetl/ai-meta/pull/404).
+
+The verification that mattered was not the bump but **the control**. Reporting "3
+vulnerabilities remain" from a scanner that has never produced a positive on this input is
+indistinguishable from reporting 3 from a scanner that is broken — the same shape as every
+inert gate in this log. So the **previous** shipped lock (5.1.0) was scanned first and had
+to report exactly the five this issue opened on. It did:
+
+```
+5.1.0 shipped lock   5   h2, quick-xml x2, rsa, rustls      <- positive control
+5.1.1 shipped lock   3   quick-xml x2, rsa
+denominator          1270 advisories parsed (0 unparsed), 574 packages in the lock
+```
+
+⚠ The scan nearly produced its own false clean twice. The advisory files are `.md` with TOML
+front matter, not `.toml`, so a glob for `crates/*.toml` matches **nothing** and prints a
+clean repo — caught only because the script asserts `parsed > 1000` before reporting. And
+my own display of `rustls-webpki`'s advisories used `grep -m1 patched` with a trailing
+`sed`, which showed `0.104.0-alpha.6` as the only patched version and made it look like the
+scanner was missing three hits; the real field is
+`[">= 0.103.12, < 0.104.0-alpha.1", ">= 0.104.0-alpha.6"]`, which 0.103.15 satisfies. The
+truncation was in the instrument I built to check the instrument.
+
+**The two deferrals are why #402 stays open.** `quick-xml`'s patch is `>= 0.41.0`, reachable
+only through `object_store` 0.14, which pulls `aws-lc-rs` in beside `ring` and leaves rustls
+with two registered `CryptoProvider`s and no default — five TLS tests fail at **runtime**.
+That is a choice about which crypto implementation ships in the wheel, not a version bump.
+`rsa`/Marvin has `patched = []`.
+
+And the gap this issue exists for, restated with both denominators: on the same lock,
+**Dependabot 290 alerts all `fixed`, 0 open; RustSec 3.**
+
+### The publish, checked the way [#400](https://github.com/noetl/ai-meta/issues/400) says to
+
+```
+Uploading       5    (the "Uploading distributions to" line + 4 files)
+Skipping        0
+already exist   0
+```
+
+PyPI latest `5.1.0 → 5.1.1`, with 5.1.1 confirmed **absent** before the tag. All four files
+downloaded and sha256-matched to PyPI's own digests; the sdist `Cargo.lock` is
+**byte-identical** to `packaging/pypi/Cargo.lock` on the bumped commit, so unlike #395 there
+was no repo-vs-shipped gap to find.
+
+### [#390](https://github.com/noetl/ai-meta/issues/390) — the third option
+
+The issue left a product decision open: index the stale arm64 debs, or drop them. Neither —
+**build a current one**. `ubuntu-24.04-arm` runners were already available, so `build-deb`
+became a two-entry matrix rather than a cross-compile, and newest arm64 moved **2.8.7 →
+5.0.3** (cli#93). Nothing was deleted; the old debs stay installable as the older releases
+they genuinely are, which is what `--multiversion` is for.
+
+Measured on the live published repository after v5.0.3 released through the new pipeline:
+
+```
+.deb in no index        22 of 23  ->  0 of 26
+architectures indexed   [amd64]   ->  [amd64, arm64]
+Release header fields    1 (Date) ->  8
+Release self-entry      present   ->  absent, both suites
+```
+
+⚠⚠ **The finding nobody had reported.** Without `--arch`, `dpkg-scanpackages` writes *every*
+`.deb` into whichever index it is told to produce — architecture is simply ignored. Harmless
+while only amd64 shipped, and it would have started serving arm64 binaries to amd64 clients
+the moment arm64 existed. All three findings promoted REPORT→**FAIL** (apt#3) with a fourth
+for arch leakage, each injected one at a time against the real tree to prove it fires — a
+promoted check that cannot fail is just a comment, which is what the REPORT tier already was.
+
+One deliberate omission: `Version` is **not** required in the `Release` header set. It is
+optional in Debian and the generator does not emit it; `Suite` and `Codename` are what apt
+matches on. Requiring a field the correct output lacks is how a gate earns a permanent `|| true`.
+
+### [#398](https://github.com/noetl/ai-meta/issues/398) — the pin found what the lint count had not
+
+All 7 Rust repos now pin 1.99.0 (gateway#54, cli#94). The measured cost was 2 lints: cli's
+`needless_borrow` (one character) and gateway's `result_large_err`, kept as a
+function-scoped `#[allow]` with the reason written down, because axum's middleware signature
+is `Result<Response, Response>` and the error variant is a whole `Response` by construction.
+
+⚠⚠ The pin also found gateway would not **compile** on 1.99.0:
+
+```
+error[E0464]: multiple candidates for `rlib` dependency `base64` found
+```
+
+`base64-compat = "1.0.0"` declares `[lib] name = "base64"`, colliding with the real crate.
+Referenced **nowhere** in gateway source — dead long enough for the collision to go
+unnoticed. I first called this a local artifact precisely because it reproduced on *both*
+toolchains locally; **CI was the instrument that proved the location real.** A failure that
+reproduces everywhere reads like environment noise, which is the inverse of the usual tell.
+
 ## 2026-10-04 — published noetl 5.1.0, and two ways a clean result was not one
 
 [#395](https://github.com/noetl/ai-meta/issues/395) closed. **`noetl 5.1.0` is on PyPI**

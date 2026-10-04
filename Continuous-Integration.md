@@ -469,9 +469,9 @@ vulnerable one is missing.**
 ### ⚠⚠ And the closure is narrower than it looks
 
 #395 closed the **seven Dependabot alerts covering four crates**. A full RustSec scan of
-the *same shipped lock* finds **5 patchable vulnerabilities in 4 other crates** —
-`event-listener` (memory-corruption), `h2` (DoS), `rustls` (crypto-failure), `quick-xml`
-×2 (DoS) — plus `rsa` (Marvin, no patch) and 8 informational `unmaintained` notices.
+the *same shipped lock* found **5 patchable vulnerabilities in 4 other crates** —
+`event-listener` (unsoundness), `h2` (DoS), `rustls` (crypto-failure), `quick-xml`
+×2 (DoS) — plus `rsa` (Marvin, no patch) and informational `unmaintained` notices.
 
 Dependabot reports **0** for that lock. Two oracles, same input, different answers
 ([#402](https://github.com/noetl/ai-meta/issues/402)).
@@ -479,6 +479,42 @@ Dependabot reports **0** for that lock. Two oracles, same input, different answe
 **So "0 open Dependabot alerts" is not "no known Rust vulnerabilities".** The #395 fix
 was verified against the oracle that raised the alarm, and a second oracle sees more —
 the same shape as the issue itself, one level out.
+
+#### Resolved to 3 in `noetl` 5.1.1 (2026-10-04)
+
+`h2` 0.4.15→**0.4.19** and `rustls` 0.23.42→**0.23.45** clear their advisories;
+`event-listener` **5.4.2** and `rustls-webpki` **0.103.15** came with the re-lock
+(noetl#706, bumped as [#404](https://github.com/noetl/ai-meta/pull/404)). On the same lock,
+right now: **Dependabot 290 alerts all `fixed`, 0 open; RustSec 3.**
+
+⚠ **A 3 is only a result if the scanner was shown able to find 5.** Reporting a low number
+from an instrument that has never produced a positive on this input is the same shape as
+every inert gate on this page, so the **previous** shipped lock was scanned first as a
+positive control and had to report exactly the five:
+
+```
+5.1.0 shipped lock   5   h2, quick-xml x2, rsa, rustls      <- positive control
+5.1.1 shipped lock   3   quick-xml x2, rsa
+denominator          1270 advisories parsed (0 unparsed), 574 packages in the lock
+```
+
+That denominator is load-bearing twice over. The advisory files are `.md` with TOML front
+matter, **not** `.toml`, so a glob for `crates/*.toml` matches nothing and prints a clean
+repo — the `parsed > 1000` assertion is what refused it. And a `grep -m1 patched` in my own
+*display* of `rustls-webpki`'s advisories showed only `>= 0.104.0-alpha.6`, making the
+scanner look like it was missing three hits; the real field is
+`[">= 0.103.12, < 0.104.0-alpha.1", ">= 0.104.0-alpha.6"]`, which 0.103.15 satisfies. The
+truncation was in the instrument built to check the instrument.
+
+**The remaining 3 are deferrals, and #402 stays open for them.** `quick-xml`'s patch is
+`>= 0.41.0`, reachable only via `object_store` 0.14, which pulls `aws-lc-rs` in beside
+`ring` and leaves rustls with two registered `CryptoProvider`s and no default — five TLS
+tests fail at **runtime**, not compile time. That is a decision about which crypto
+implementation ships in the wheel. `rsa`/Marvin has `patched = []`.
+
+One thing that did go right by construction: the shipped sdist's `Cargo.lock` was
+**byte-identical** to `packaging/pypi/Cargo.lock` on the released commit. #395 is why that
+is checked at all.
 
 ## Fleet CI status
 
@@ -496,15 +532,15 @@ that run only on a tag or a push to main, which gates nothing before a merge.
 | signal-mesh | `ci.yml` — same shape | toolchain pinned 1.99.0 ([#14](https://github.com/noetl/signal-mesh/pull/14)) |
 | server | `test.yml` — `cargo test --all-targets` | **clippy gates with NO allow-list** ([#492](https://github.com/noetl/server/pull/492)); toolchain pinned 1.99.0 |
 | worker | `test.yml` | **clippy gates with NO allow-list** ([#347](https://github.com/noetl/worker/pull/347)); toolchain pinned 1.99.0 |
-| cli | `test.yml` | has; **clippy now GATES** ([noetl/cli#91](https://github.com/noetl/cli/pull/91)) — 39 lints, 35 cleared, 2 `-A` with reasons |
+| cli | `test.yml` | has; **clippy now GATES** ([noetl/cli#91](https://github.com/noetl/cli/pull/91)) — 39 lints, 35 cleared, 2 `-A` with reasons; toolchain pinned **1.99.0** ([#94](https://github.com/noetl/cli/pull/94)) |
 | tools | `test.yml` | has; **clippy now GATES, no allow-list** ([noetl/tools#109](https://github.com/noetl/tools/pull/109), merged) |
-| gateway | `test.yml` | has; **clippy now GATES, no allow-list** ([noetl/gateway#52](https://github.com/noetl/gateway/pull/52), merged) |
+| gateway | `test.yml` | has; **clippy now GATES, no allow-list** ([noetl/gateway#52](https://github.com/noetl/gateway/pull/52), merged); toolchain pinned **1.99.0** ([#54](https://github.com/noetl/gateway/pull/54)) — which is what surfaced the `base64-compat` E0464 collision |
 | gui | `validate.yml` | has |
 | travel | `cloudflare-pages.yml`, `adiona-postgres19.yml` | has |
 | noetl | `forbid-client-term.yml`, `pypi.yml`, **`ci.yml`** | ✅ gated — DDL contract + release prereqs ([noetl/noetl#701](https://github.com/noetl/noetl/pull/701)). **"No pytest" is correct by design**: this repo is a thin Rust-CLI wrapper, see below |
 | ops | none | **added + MERGED** — [noetl/ops#320](https://github.com/noetl/ops/pull/320): yaml 282 · helm lint 3 · shell 28 · python 28 |
 | e2e | publish-only | **added + MERGED** — [noetl/e2e#93](https://github.com/noetl/e2e/pull/93): yaml/shell/python + generated-docs currency + site build |
-| apt | none | **added + MERGED** — [noetl/apt#2](https://github.com/noetl/apt/pull/2): published-index integrity, 2 tiers |
+| apt | none | **added + MERGED** — [noetl/apt#2](https://github.com/noetl/apt/pull/2): published-index integrity. **Single tier since 2026-10-04** — [#3](https://github.com/noetl/apt/pull/3) promoted all three REPORT findings to FAIL once the generator could satisfy them |
 | `*-wiki` (**15** submodules) | n/a | cannot host Actions — **covered by a scheduled ai-meta sweep** ([#392](https://github.com/noetl/ai-meta/pull/392)) |
 
 ### Three findings from that audit
@@ -694,31 +730,69 @@ Also on e2e: **`onBrokenLinks` was `'warn'`**, so a build could not fail on a br
 link. In a docs repo, the thing most likely to break could not turn the gate red.
 Measured at 0, then flipped to `'throw'`.
 
-### apt: two tiers, because one finding is a product decision
+### apt: one tier now — the three REPORT findings were promoted on 2026-10-04
 
-FAIL tier covers unambiguous corruption — a `.deb` whose SHA256 no longer matches its
-index entry is a broken install for everyone. REPORT tier restates three real defects
-on **every run**, tracked as [#390](https://github.com/noetl/ai-meta/issues/390):
+It shipped with two tiers. FAIL covered unambiguous corruption — a `.deb` whose SHA256 no
+longer matches its index entry is a broken install for everyone. REPORT restated three real
+defects on **every run**, because the publishing pipeline could not satisfy them yet:
 
-- **22 of 23 `.deb`s are in no index** — `dpkg-scanpackages` runs without
-  `--multiversion`, so `apt-get install noetl=<older>` cannot resolve.
-- **arm64 is in `pool/` but indexed nowhere** — `binary-amd64` is hardcoded.
-- **`Release` carries none of its 8 identifying fields**, and lists *itself* at 38
+- **22 of 23 `.deb`s were in no index** — `dpkg-scanpackages` ran without
+  `--multiversion`, so `apt-get install noetl=<older>` could not resolve.
+- **arm64 was in `pool/` but indexed nowhere** — `binary-amd64` was hardcoded.
+- **`Release` carried none of its 8 identifying fields**, and listed *itself* at 38
   bytes against a real 1792 — `apt-ftparchive release D > D/Release` scans the
   directory it writes into.
 
-⚠⚠ **And the finding behind the finding: `ops/scripts/publish_apt.sh` already does
-all of this correctly — and nothing invokes it.** It discovers architectures, uses
-`--multiversion`, and writes a full `Release` header. The release pipeline uses its
-own inline commands instead. A correct implementation sitting beside the less correct
-one that is the only one that runs: "exists but is not reached", one level up from
-code.
+⚠⚠ **The finding behind the finding: `ops/scripts/publish_apt.sh` already did all of this
+correctly — and nothing invoked it.** The release pipeline used its own inline commands. A
+correct implementation sitting beside the less correct one that is the only one that runs:
+"exists but is not reached", one level up from code.
 
-Those three are **reported rather than failed** because the arm64 disposition is a
-human call — the newest arm64 `.deb` is **2.8.7** against amd64's **5.0.1**, so
-indexing it would make arm64 look supported at a version years behind. Reported
-rather than *dropped* because a known defect with no recurring output becomes an
-unknown defect.
+They were reported rather than failed because the arm64 disposition was a human call — the
+newest arm64 `.deb` was **2.8.7** against amd64's **5.0.1**, so indexing it would have made
+arm64 look supported at a version years behind. Reported rather than *dropped* because a
+known defect with no recurring output becomes an unknown defect.
+
+#### What resolved it, and the latent fourth finding
+
+[cli#93](https://github.com/noetl/cli/pull/93) took the third option: **build a current
+arm64 `.deb` every release**. `ubuntu-24.04-arm` runners were already available, so
+`build-deb` became a two-entry matrix rather than a cross-compile, the apt job discovers
+architectures from `pool/` and runs `dpkg-scanpackages --multiversion --arch` once per
+architecture, and `apt-ftparchive` writes `Release` to a temp path and `mv`s it in. Measured
+on the live published repo after v5.0.3:
+
+```
+.deb in no index        22 of 23  ->  0 of 26
+architectures indexed   [amd64]   ->  [amd64, arm64]
+Release header fields    1 (Date) ->  8
+Release self-entry      present   ->  absent, both suites
+newest arm64             2.8.7    ->  5.0.3
+```
+
+Nothing was deleted — the old arm64 files stay installable as the genuinely older releases
+they are, which is what `--multiversion` is for.
+
+⚠⚠ **And the one that was never reported:** without `--arch`, `dpkg-scanpackages` writes
+*every* `.deb` into whichever index it is told to produce — architecture is ignored. Latent
+while only amd64 shipped, and it would have started serving arm64 binaries to amd64 clients
+the moment arm64 existed. [apt#3](https://github.com/noetl/apt/pull/3) adds that as a fourth
+check and promotes all three originals to FAIL, each injected one at a time against the real
+published tree to prove it fires:
+
+```
+drop all but one stanza from an index   -> exit 1
+put an arm64 stanza in the amd64 index  -> exit 1
+remove Codename from Release            -> exit 1
+re-introduce the Release self-entry     -> exit 1
+all restored                            -> exit 0
+```
+
+A promoted check that cannot fail is just a comment, which is what the REPORT tier already
+was. One deliberate omission: `Version` is **not** in the required header set — it is
+optional in Debian and the generator does not emit it, while `Suite` and `Codename` are what
+apt matches on. Requiring a field the correct output lacks is how a gate earns a permanent
+`|| true`. #390 closed.
 
 ### Population floors, and why every one of these prints its denominator
 
