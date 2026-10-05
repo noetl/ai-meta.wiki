@@ -8,6 +8,53 @@ pick up where the last one ended.
 
 
 
+## 2026-10-05 (later) — the dead-letter table exists in prod, and nothing can read it
+
+Follow-through on the three merged noetl/noetl PRs, then the downstream question for #709.
+
+### Closed
+
+[#400](https://github.com/noetl/ai-meta/issues/400) — the publish guard is on `main` (`e18e50d2`), verified there rather than on the
+branch: `verify_release.py` present, `publish.needs = [check, verify-release]`, and its `--self-test`
+printed `controls: 10   firing as specified: 10   wrong: 0` on the PR. ai-meta pointer bumped to
+`e18e50d2` ([#421](https://github.com/noetl/ai-meta/pull/421)).
+
+#708 and #709 noted on their tracking threads — [#383](https://github.com/noetl/ai-meta/issues/383) for the dependabot config whose only
+directory left the repo in March, [#201](https://github.com/noetl/ai-meta/issues/201) for the DDL copies agreeing again.
+
+### ⭐ Does `noetl.event_dead_letter` need anything downstream?
+
+Measured rather than assumed, and the answer has two halves.
+
+**It already exists in prod's database**, created 2026-10-01T15:06Z. That claim needed care, because
+`ensure_table` **swallows every error and returns `Ok(())`** — *"Never fails startup"* — and the code
+explicitly anticipates the server role lacking `CREATE`. So a Ready pod proves nothing. The evidence
+is the **absence** of its `"dead-letter DDL skipped"` warning in the startup window, with a filter
+control showing the search works there:
+
+```
+textPayload:"dead-letter"  15:06:00..15:08:30Z   -> 0 hits
+textPayload:"chain"        same window (control)  -> hits
+```
+
+⚠ And a correction that fell out of it: **prod's server is v3.122.0** (digest `919bc70c`), not the
+**v3.112.7** my notes and this dashboard carried for weeks. `ensure_table` first shipped in v3.115.0,
+so prod has it — but I had been reasoning from a version three weeks stale.
+
+**The table is write-only.** The only `SELECT` against it reads back the rows it just inserted, to
+decide whether the caller may ack — durability confirmation, not a consumer. No `GET`, no CLI
+(`doctor` has 0 references), no ops query, no backlog gauge. The worker counters count *parking
+attempts by a process* and reset on restart: a rate with no total.
+
+That matters because parking **acks the poison**, removing it from the durable log — so the row
+becomes the only remaining copy. Harmless today (`NOETL_MATERIALIZER_DEAD_LETTER` is off everywhere,
+nothing is parked); the moment it is armed we would be deleting events into a table nobody can read.
+
+[#422](https://github.com/noetl/ai-meta/issues/422) tracks it, with the two design constraints that make it more than a `SELECT`: parked
+payloads are raw event payloads and must go through the response-boundary scrub, and a reader
+enumerating execution ids needs at least the writer's internal-token gate. Sequencing recorded as
+**build the reader before arming the flag**, not after.
+
 ## 2026-10-05 — the server image had been unbuildable for two days, and nothing said so
 
 Picked up [#415](https://github.com/noetl/ai-meta/issues/415) (three unguarded pinned label sets). The guards were the easy part; what
