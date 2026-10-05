@@ -8,6 +8,89 @@ pick up where the last one ended.
 
 
 
+## 2026-10-04 (night) — the serving server has been scraped by nothing for 25 days
+
+Autonomous pass over what the gates actually surface. The headline is not CI: it is that the
+**pod serving production has had no metrics collected since 2026-09-09**, and the check that
+says so has been printing it.
+
+### [#410](https://github.com/noetl/ai-meta/issues/410) — a selector pointing at a workload with no pods
+
+`drift-audit.sh scrape` reports *"pod noetl-server-rust-embedded-0 is selected by NO applied
+PodMonitoring"*. `podmonitoring-noetl.yaml` selected `app: noetl-server-rust` — the Deployment,
+**0/0** since the serving workload became `StatefulSet/noetl-server-rust-embedded`.
+
+Proven rather than inferred, with a positive control:
+
+```
+-l app=noetl-server-rust   ->  0 pods
+-l component=server        ->  noetl-server-rust-embedded-0, and only it
+
+noetl_worker_build_info   17 series / 7405 points   <- control: scraping works
+noetl_server_build_info    0 series /    0 points   <- the subject
+```
+
+`*_build_info` is pinned unconditionally at 1, so its absence is what separates a **scrape gap**
+from a metric that never fired. That discriminator is the reason this is a 25-day outage and not
+an "is the metric implemented?" question.
+
+**Six of the ten metric families the 19 prod alertPolicies reference have zero data** over 6h —
+every one server-emitted: crossstore parity / divergence / control, eventlog mirror queue /
+pending, command publish failed. Those are the signals built for #320, #325 and #360. They cannot
+fire.
+
+Fixed in [ops#321](https://github.com/noetl/ops/pull/321) with `component: server`, which both the
+StatefulSet's and the dormant Deployment's templates carry — a role label, not an app name, so a
+variant swap needs no edit. **The prod apply is held**: resuming a dark scrape feeds conditions
+that have had nothing to evaluate, so it can page on the first scrape, and picking the hour is the
+owner's call.
+
+### ⚠⚠ The whole-object diff caught the fix nearly shipping a regression
+
+Per `apply-safety.md` the diff was taken over the whole file, not the field being changed. The
+**workers** object came back stale in the losing direction — live already had `worker-pool Exists`
+while the manifest still carried the enumerated `app In [...]` list:
+
+```
+worker-pool Exists   11 pods   (live)
+app In [4 names]      9 pods   (manifest)
+dropped               noetl-worker-system-pool-shard1-*  x2
+```
+
+Two of the four names selected nothing at all. Applying the file to fix the *server* would have
+removed both shard1 pods from monitoring — [#238](https://github.com/noetl/ai-meta/issues/238) for the third time, and the
+2026-09-08 incident shape exactly: verify one field, apply the whole object, break something
+adjacent. Aligned before merge.
+
+### ⚠ Three of my own measurements were false before they were right
+
+- **"0 of 19 alert policies affected."** The filter matched `metric.type="prometheus.googleapis.com/…"`
+  and **all 19 policies use PromQL conditions**, so it matched nothing and printed a clean result.
+  Caught by printing the denominator: *0 distinct `metric.type` references across 19 policies* is
+  not a finding, it is a broken scan.
+- **"Three repos have a red main."** I counted bad runs anywhere in a 6-run window instead of the
+  latest run **per workflow**; docs, doctor and travel were all superseded by later green runs. Then
+  the corrected version flagged gateway, because a tag-triggered run reports the tag as its branch —
+  the latest `main` run was a stale August failure while `v3.12.3` built fine.
+- **A pytest RED proof that ran no tests.** The interpreter had no pytest and the exit code came
+  from the surrounding pipeline, so it printed 0 — a pass.
+
+### Also landed
+
+- [#400](https://github.com/noetl/ai-meta/issues/400): the publish guard, RED-proved against **live PyPI** —
+  [noetl#707](https://github.com/noetl/noetl/pull/707), green, awaiting review.
+- `noetl.event_dead_letter` ported into the DDL the deploy applies, with a contract test and three
+  controls — [noetl#709](https://github.com/noetl/noetl/pull/709), green, awaiting review.
+- The dependabot config whose only directory left the repo in **March** — failing weekly for seven
+  months with `dependency_file_not_found` — [noetl#708](https://github.com/noetl/noetl/pull/708),
+  green, awaiting review.
+- [#360](https://github.com/noetl/ai-meta/issues/360) acceptance box 6 **un-ticked**: it claimed a criterion met on a ~10-minute window
+  against a mechanism that fires hourly. The measurement is kept; the tick is not.
+- [#234](https://github.com/noetl/ai-meta/issues/234) annotated **do-not-sweep**: the travel Maps secret exists in
+  `noetl-demo-19700101` and is `NOT_FOUND` in `shastaratech-noetl-prod`, so repointing breaks the
+  deploy. A grep for a project ID cannot tell a comment from a credential lookup.
+- `STATUS.md` added — there was no present-tense answer to "what is blocked on me right now".
+
 ## 2026-10-04 (last) — the publish guard, and the check a string comparison cannot do
 
 [#400](https://github.com/noetl/ai-meta/issues/400): [noetl#707](https://github.com/noetl/noetl/pull/707), CI green on `14385af6`
