@@ -8,6 +8,70 @@ pick up where the last one ended.
 
 
 
+## 2026-10-04 (late night) — the audit was 94% noise, and two prod flags had no row
+
+Continued autonomously through what the gates surface. Three findings, all about
+instruments rather than code.
+
+### ⚠⚠ `inert-tests` was 94% of the audit's output at 0% signal
+
+```
+findings in that section      : 151
+inside repos/server/vendor/   : 150
+ours                          :   1   <- also a false positive
+```
+
+The one first-party hit was `certified_fold.rs:755:produce_again` — text inside a **synthetic Rust
+source string literal**, embedded by a real `#[test]` whose entire purpose is to demonstrate that
+naive source scanning gets fooled. The check was fooled by the test about being fooled.
+
+Four defects, fixed in [#413](https://github.com/noetl/ai-meta/pull/413): no vendor exclusion
+(server has **11,990** `.rs` files, **192** first-party); `"assert" in L[i:i+40]` asked about a
+40-line **window** so a helper reports as asserting when the asserts belong to the next function;
+the attribute regex missed `#[crate::test]`; and string-literal lines were treated as code. A fifth
+came from my own control refuting my own claim — the assert test matched a bare substring, so a
+fixture named `orphan_with_no_**assert**s_of_its_own` satisfied it on its own name.
+
+After: **566 first-party files examined, 0 findings**, with the battery showing the genuine orphan
+still reports in both old and new. That row is the control that matters — widening a check to admit
+legitimate cases is the easiest way to silently delete it.
+
+⚠ And the denominator earned itself immediately: the **first** run of the fixed check printed
+`0 first-party .rs of 0` for all six repos and then `OK`, because I ran it from a linked git
+worktree where submodules are uninitialised. It examined nothing and said clean.
+
+Audit output overall: **160 DRIFT lines → 9**.
+
+### ⚠⚠ Two prod flags were armed with no row on their deployment-spec page
+
+19 env vars (7 server, 12 worker) were read by the binaries and documented nowhere — Rule 2a.
+Now [#414](https://github.com/noetl/ai-meta/pull/414), all three components `OK`.
+
+| variable | live value | where |
+| :-- | :-- | :-- |
+| `NOETL_EXECUTION_FAIL_ON_STEP_ERROR` | `true` | **all four** worker workloads |
+| `NOETL_EHDB_MIRROR_REPAIR_SWEEP` | `true` | server STS |
+| `NOETL_EHDB_TIER_SEAL_MAX_BYTES` | `268435456` | cmdbus-writer |
+
+The first changes **what a run does**, not what it reports: with it on, a playbook relying on an
+erroring step to continue begins failing. Default off, armed everywhere, undocumented. The second is
+an armed background writer whose every metric comes from the unscraped server — so its counters are
+*unknown*, not zero, and the row says so.
+
+Reading defaults from source rather than guessing surfaced that the **`0`-value semantics differ
+between neighbours**: `MIRROR_REPAIR_INTERVAL_SECS` discards 0, `CHAIN_INVARIANT_SAMPLE_SECS` treats
+0 as an off switch, `TIER_SEAL_MAX_BYTES` treats 0 as never-seal. Reading one off a manifest and
+assuming the others is how a knob gets set wrong.
+
+### Pinned label sets: 5 unverifiable → 3, deliberately still visible
+
+All five pass a variable or method call to their recorder, so registering any would report
+`SHORT 0-of-N`. Two have real guards and are now exclusions **naming** them. The other three —
+`PROJECTION_SERVE_REFUSALS`, `EMBEDDED_READ_OUTCOMES`, `EMBEDDED_SHADOW_OUTCOMES` — have **no guard
+anywhere**, so they stay reported. Excluding them would turn a visible gap into an invisible one,
+which is the defect the file exists to catch. [#415](https://github.com/noetl/ai-meta/issues/415),
+[#416](https://github.com/noetl/ai-meta/pull/416).
+
 ## 2026-10-04 (night) — the serving server has been scraped by nothing for 25 days
 
 Autonomous pass over what the gates actually surface. The headline is not CI: it is that the
