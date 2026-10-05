@@ -8,6 +8,58 @@ pick up where the last one ended.
 
 
 
+## 2026-10-05 (evening) — the reader, and a `cargo fmt` that turned a security guard red
+
+Built the safe half of [#422](https://github.com/noetl/ai-meta/issues/422). `noetl.event_dead_letter` is no longer write-only:
+[server#495](https://github.com/noetl/server/pull/495), released **v3.123.0** with amd64 + arm64
+images — so the Dockerfile fix from earlier holds.
+
+```
+GET /api/internal/events/dead-letter?execution_id=&include_resolved=&limit=1..1000
+→ { outstanding, returned, limit, rows }
+```
+
+### Both constraints respected rather than worked around
+
+**Payload scrubbing — sidestepped, not solved.** The query **does not read the `payload` column**. A
+parked row carries the raw event payload, and an event payload can carry resolved credential values;
+wiring a reader through `scrub::scrub_in_place` and trusting its coverage is a bet, whereas not
+selecting the field is not. Enforced by a guard asserting the column constant **and** the struct,
+since adding the field to only one would still change what reaches a client.
+
+The cost is deliberate and written into the code: **enough to triage, not enough to replay.** That
+keeps the scrub decision inside the replay work, where it belongs.
+
+**Auth** is the writer's, unchanged — `RequireInternalApiToken` plus the group's `auth_gate::gate`
+layer — because the endpoint enumerates execution ids. Compare [#303](https://github.com/noetl/ai-meta/issues/303), where an enumerating
+endpoint answered 200 with decrypted data and no `Authorization` header.
+
+**`outstanding` is separate from `rows`** because a list truncated by `limit` tells you what you can
+see, not how much there is, and the failure this table exists for is *a backlog nobody noticed*. It
+is also the first query ever to use `idx_event_dead_letter_outstanding`.
+
+### ⚠⚠⚠ A `cargo fmt` run turned a security guard red
+
+`tests/auth_gate_wiring.rs` searches `main.rs` for the literal `.merge(<name>.layer(`. rustfmt splits
+those merges across lines, so after one `cargo fmt` the guard reported **12 privileged routers merged
+without the auth gate** — `credential_routes`, `sealed_credential_routes`, `cross_region_routes` and
+nine more.
+
+Reverted. `main.rs` now carries an **11-line** diff that is only the route, with a comment above it
+saying not to reformat the file and why. The guard did exactly its job. ⚠ This is the **second** time
+rustfmt has blinded a text-scanning guard in that crate, which is an argument about where such guards
+should live, not just a note.
+
+Fmt accounting, because "I ran fmt" is otherwise unfalsifiable: **139 sites on `origin/main` → 138**;
+`main.rs` unchanged at 7, `event_dead_letter.rs` 1 → 0.
+
+### Still open on #422
+
+A `/metrics` **gauge** — `outstanding` is in the response, so you can ask, but nothing publishes it,
+so nothing can alert on it; and it would be invisible until [#410](https://github.com/noetl/ai-meta/issues/410)'s apply lands anyway.
+And **replay or discard**, which is where the payload question returns and which needs a design
+rather than an endpoint.
+
 ## 2026-10-05 (later) — the dead-letter table exists in prod, and nothing can read it
 
 Follow-through on the three merged noetl/noetl PRs, then the downstream question for #709.
