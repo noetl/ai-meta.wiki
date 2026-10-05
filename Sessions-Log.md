@@ -8,6 +8,76 @@ pick up where the last one ended.
 
 
 
+## 2026-10-05 — the server image had been unbuildable for two days, and nothing said so
+
+Picked up [#415](https://github.com/noetl/ai-meta/issues/415) (three unguarded pinned label sets). The guards were the easy part; what
+releasing them uncovered was not.
+
+### The guards, and what the reverse direction found
+
+Three guards in `noetl/server` ([#493](https://github.com/noetl/server/pull/493)), each a total
+`match` so a new variant fails the build, each asserting **both** directions — every label pinned,
+and **nothing pinned that no caller can produce**.
+
+The reverse assertion found a live bug on its first run. `EMBEDDED_READ_OUTCOMES` pins four values;
+`ReadVerdict::label()` produces three. The fourth, `engine_unavailable`, existed in the const and in
+a JSON response body — and **the handler returned early without touching the metric**. So that series
+was registered, pinned at 0, and could never increment, telling anyone who read it that the embedded
+engine was always available.
+
+*A pinned series nothing can increment is worse than an absent one: absence at least prompts the
+question.* NO-GUARD went **3 → 0** ([#418](https://github.com/noetl/ai-meta/pull/418)).
+
+### ⚠⚠ Defect 1: a closing keyword in a submodule commit breaks the release
+
+My commit body carried `Closes noetl/ai-meta#415`. `@semantic-release/github` resolved it against
+**noetl/server**, failed, and did so **after** creating tag `v3.122.2` and **before** the step that
+dispatches `release.yml`. That version was tagged, had a GitHub Release, and **no image** — and
+nothing reported it.
+
+⭐ The sharp part: **GitHub itself resolved the same line correctly** and closed ai-meta#415 that same
+minute. Two consumers, one keyword, opposite outcomes.
+
+⚠ It arms only on a commit type that releases — **1 failure in 60** runs, and the only other commit of
+that shape was a `ci:` one that released nothing and went green.
+
+### ⚠⚠⚠ Defect 2: the server image had been unbuildable since 2026-10-03
+
+Dispatching `release.yml` by hand to recover v3.122.2 is what surfaced it:
+
+```
+#14 rustup target add wasm32-unknown-unknown  -> rust-std for wasm32 (under 1.91.1)
+#18 cargo build --target wasm32-...           -> syncing channel updates for '1.99.0-...'
+                                                 error[E0463]: can't find crate for `core`
+```
+
+`rustup target add` ran **before** `COPY . .`, so the target was installed for the base image's 1.91.1
+— then `rust-toolchain.toml` (1.99.0, which **I** added on 10-03 in the clippy sweep) took over, and
+1.99.0 has no wasm32 std.
+
+**Invisible for two days** because every commit between was `ci:`/`chore:`, which release nothing — so
+`release.yml` never ran. The first `fix:` commit was the one that exercised it, and the image build
+failed on a change touching three test files. *The same shape as an inert gate: broken, and the only
+thing that would report it does not run on the commit types we had been landing.*
+
+Fixed in [server#494](https://github.com/noetl/server/pull/494), verified **locally with podman** both
+ways — old → exit 101 `E0463`; new → exit 0 with the 1,533,325-byte `.wasm` present. `v3.122.3` then
+built amd64 + arm64 + manifest + github-release; AR carries `latest,v3.122.3`.
+
+### ⚠ Four self-inflicted measurement failures, recorded because they are the reusable part
+
+- **A mutation battery where no mutant was applied** reported 5-of-5 FIRES. The helper never forwarded
+  its arguments; the non-zero exits came from `E0308` after a `sed` changed an array's length but not
+  its contents. Two later mutants had the same shape in reverse. *A mutant that fails to compile
+  proves nothing.*
+- **A red baseline from a usage error.** `cargo test --lib a b c` takes one positional filter, so three
+  names is a usage error — which reads as a failing baseline and makes every mutant look caught.
+- **`$MINE` did not word-split in zsh**, so a loop meant to revert everything *except* my three files
+  reverted those too; the `git stash`/`pop` that followed popped a **pre-existing stash from another
+  session** and conflicted. Recovered with that stash intact; work re-applied.
+- **`cargo fmt --all` reformatted 39 files.** `main` already carries 139 fmt diff sites and CI does not
+  gate fmt. Reverted; the PR quotes 139 before and after.
+
 ## 2026-10-04 (late night) — the audit was 94% noise, and two prod flags had no row
 
 Continued autonomously through what the gates surface. Three findings, all about
