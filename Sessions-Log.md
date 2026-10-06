@@ -8,6 +8,63 @@ pick up where the last one ended.
 
 
 
+## 2026-10-06 (evening) — PROD: the chain-store gates disarmed, owner-approved
+
+`NOETL_CHAIN_POPULATE` / `NOETL_CHAIN_ADVANCE` / `NOETL_CHAIN_SOURCE` removed from
+`sts/noetl-server-rust-embedded` at **18:36:35Z**. Env **67 → 64**, generation 54 → 55,
+revision `559f688dff` → `777f58dcc4`, image **unchanged** at `49eb47fc` (v3.123.2).
+As-built recorded in **ops#322**.
+
+**Baseline:** `POPULATE=true`, `ADVANCE=true`, `SOURCE=chain`; env 67; pod 1/1, restarts 0,
+up 3h53m, `build_info{version="3.123.2"}`.
+
+⚠ **Absent, not `0`.** Each of the three documents its default as off *for the unset case*,
+and the off-states are different shapes: the two booleans use
+`matches!("1"|"true"|"yes"|"on")`, while `SOURCE` is a `match` whose `_ => None` arm is a
+**fail-safe for unrecognised values**. A blanket `0` would read off only by landing in those
+fail-safe branches, not by being the declared default.
+
+⚠⚠ **Applied as a targeted env patch, not a manifest apply** — and that distinction was
+load-bearing. `ci/manifests/noetl/server-rust-embedded-sts-prod.yaml` pins image **v3.118.0**
+while prod runs **v3.123.2**, and a server-side apply **conflicts on `.image`** with field
+manager `kubectl-set`. Applying it would have rolled the image *backward*, into the
+known-wrong `event_id` chain ordering the manifest's own header warns about (#362). This is
+[`apply-safety.md`](https://github.com/noetl/ai-meta/blob/main/agents/rules/apply-safety.md)
+exactly: the field wanted was env, the object carried unrelated drift. Instead, a JSON patch
+with `test` ops asserting each name at its index then `remove` in descending order; the
+server-side dry run was diffed **whole-object** and showed exactly **6 changed leaf paths**,
+env 67 → 64, **all 64 survivors byte-identical**, image untouched.
+
+⚠ **A zero was not evidence.** The patch touches `spec.template`, so the pod rolled by
+construction — and a fresh process resets every counter, making "chain counters are 0"
+indistinguishable from an idle pod. The verification therefore rests on a **positive
+control**:
+
+| signal | armed pod | after ≈25 min |
+| :-- | :-- | :-- |
+| `chain_populate_total` (18 outcomes) | extended=50, in_sync=1, opened=1, dangling_prev=1 | **0** |
+| parity `match` *(positive control)* | — | **0 → 15 → 21** |
+| `chain_head_hydrate{cache_hit}` *(positive control)* | 1351 | **162 → 175** |
+| divergence (16 series) / refusals (10 series) | 0 / 0 | **0 / 0** |
+| pod | 1/1 r=0 | **1/1 r=0** |
+
+Decisive check from inside the process: `env | grep "^NOETL_CHAIN_"` returns **nothing**.
+`ERROR` 0; the 102 `WARN`s are the pre-existing `auth_gate` shadow mode with its env var
+unchanged; the `"resolving to OFF rather than"` warn is **absent**, as it must be when all
+three are gone rather than one.
+
+⚠ **What these gates do not control.** The chain-head hydrator and the root-invariant sampler
+read the authoritative Postgres log, not the chain store, and correctly kept running —
+`one_root=1088, multi_root=0, no_root=0`. Their activity must not be misread as the gates
+still being armed.
+
+**Honest limit:** ≈25 minutes of clean signal is shorter than the ~1/hour period of the #362
+mechanism, so the window alone cannot rule it out. It does not need to — disarming removes the
+chain store from the read path, so that ordering defect can no longer reach serving.
+
+**Rollback** re-adds all three together (`SOURCE=chain` is OFF without `POPULATE`, and
+`POPULATE` alone is inert); the patch is recorded inline in the ops manifest.
+
 ## 2026-10-06 — adiona/frontend triage complete; catalog gains reclaim and a driver
 
 **adiona/frontend triage — 8 of 8 open issues, zero frontend code touched.** One
