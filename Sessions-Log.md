@@ -8,6 +8,65 @@ pick up where the last one ended.
 
 
 
+## 2026-10-05 (wind-down) — the audit now says which tree it measured, and the queue is empty
+
+Last item of the window, and it came from distrusting my own verification.
+
+### ⚠⚠ `drift-audit.sh` reads the working tree, and said nothing about it
+
+Re-running the four checks I had fixed today, two came back DRIFT:
+
+```
+schema-copies   DRIFT  schema_ddl.sql differs between noetl/noetl and repos/server
+pinned-sets     DRIFT  5 pinned set(s) are unverifiable        (I had registered 3)
+```
+
+Both looked like regressions I had caused. Neither was:
+
+- `repos/noetl`'s working tree was behind its pointer, so its DDL lacked the table I had ported;
+- ai-meta itself was on a feature branch, and although I ran the script from `origin/main` it loads
+  `playbooks/lib/pinned_sets.py` from `$ROOT` — so the **branch's** copy ran.
+
+Verified clean at the recorded pointers instead: the two DDL bodies are **byte-identical** under the
+audit's own comparison, and `origin/main`'s `pinned_sets.py` carries all three registrations.
+
+Measured cause: **22 of 33 submodule trees in the primary checkout differ from the pointer ai-meta
+records.** So the audit has been describing a tree that diverges in 22 places, silently, for as long
+as it has existed. [#425](https://github.com/noetl/ai-meta/pull/425) makes it the first thing
+printed and repeats it in the summary — WARN rather than DRIFT, because a dirty dev checkout is
+normal and counting it would make the finding total useless; unmissable by **position** instead,
+since being skimmed past is the failure mode.
+
+### ⚠ Two bugs in that preflight, both found by testing it
+
+- **`git rev-parse HEAD` in an uninitialised submodule directory returns ai-meta's HEAD**, because
+  the empty directory is still inside the parent repo. The first version reported **31 of 31** trees
+  differing — every one a phantom whose tree sha was ai-meta's own.
+- **With nothing readable, "every tree matches" is true and useless.** A separate arm now says
+  `NO submodule tree is readable (31 of 31)`, which also explains the `0 first-party .rs of 0` the
+  checks below print. Same vacuous pass a linked worktree produced earlier today.
+
+Four arms proven: nothing-readable → WARN; feature branch + 22 of 33 → WARN; synthetic all-match →
+OK; synthetic one-moved → WARN with correct shas. ⚠ That last control did not fire on its first
+attempt — the submodule clone had not fetched the commit, so `git checkout` silently did nothing.
+*A mutation that was not applied reads exactly like a check that did not fire.*
+
+### 🟢 Winding down to monitoring
+
+Measured before saying it: **0 currently-failing workflows** across all 16 default branches by
+latest-completed-run-per-workflow; v3.123.0 released 7 of 7 jobs with amd64 + arm64 + manifest;
+`env-docs` OK, `inert-tests` OK over 566 first-party files, `schema-copies` identical at the
+pointers, `pinned-sets` registered on `main`; wiki sweep green over 15 wikis.
+
+⚠ One caveat on that zero: the per-workflow sweep lists dead Dependabot update-ids as failing for
+ever, because each update gets its own workflow name and its last run stays that failure.
+`noetl/noetl`'s four are all from **before** `dependabot.yml` was removed.
+
+Everything still open is owner-gated — [#410](https://github.com/noetl/ai-meta/issues/410) (pages on first scrape), rolling v3.123.0,
+[#422](https://github.com/noetl/ai-meta/issues/422)'s gauge (invisible until #410) and its replay design, [#406](https://github.com/noetl/ai-meta/issues/406) (accepted
+wait; **3 is the expected RustSec reading**), [#234](https://github.com/noetl/ai-meta/issues/234) (**do not sweep**), [#235](https://github.com/noetl/ai-meta/issues/235),
+[#380](https://github.com/noetl/ai-meta/issues/380).
+
 ## 2026-10-05 (evening) — the reader, and a `cargo fmt` that turned a security guard red
 
 Built the safe half of [#422](https://github.com/noetl/ai-meta/issues/422). `noetl.event_dead_letter` is no longer write-only:
