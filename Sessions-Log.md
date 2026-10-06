@@ -8,6 +8,76 @@ pick up where the last one ended.
 
 
 
+## 2026-10-06 (late) — catalog: both reverse indexes, without a fifth dataset
+
+[catalog#13](https://github.com/noetl/catalog/pull/13) + [#14](https://github.com/noetl/catalog/pull/14).
+**109 tests**, fmt + `clippy -D warnings` clean, **AC3 still exactly 4 `Dataset` impls** — the
+constraint the whole design had to respect.
+
+`uses_credential.<alias>` was half a feature: the forward index is keyed by `path`, so *"every
+resource using alias X"* — the query that matters when rotating a keychain alias — meant reading
+every path. And `catalog list` printed *"a full path listing needs an index this store does not
+yet keep"*.
+
+A fifth dataset would answer both and break AC3. Instead each index lives **inside an existing
+dataset** as a second row kind, distinguished by its index key — which works because `ehdb-l0`
+matches the index key by **exact string equality** (`engine.rs:1489`):
+
+| dataset | forward key | synthetic key | answers |
+| :-- | :-- | :-- | :-- |
+| `c3` | `path` | `\u{1}attr/<name>` | every resource using credential X |
+| `c1` | `path` | `\u{1}type/<kind>` | every resource of type X |
+
+The sentinels are **control characters**: a path reading `attr/uses_tool.postgres` would
+otherwise silently answer a reverse query. A forward write intruding on either space is
+**refused**, since the path comes from a document.
+
+### ⚠⚠ The RED was never a zero
+
+| index | with `.last()` planted |
+| :-- | :-- |
+| c3 | `uses_credential.adiona_actor: 1 path(s), expected 49` |
+| c3 after an unset | `0 path(s), expected 48` |
+| c1 | `playbook: 1 path(s), expected 53` |
+
+**Partial, and returned successfully.** The middle row was unpredicted and is worst: once any
+resource unsets the attribute the latest op under the shared key is a **tombstone**, so `.last()`
+answers *"nobody uses this credential"* while 48 do — green-lighting a rotation that breaks all
+48. Every assertion is **set equality**; a count of 49 can still be the wrong 49.
+
+### Verified against git-derived ground truth
+
+```text
+git truth adiona_actor:   49   catalog: 49   SET EQUALITY, byte for byte
+git truth adiona_migrator: 4   catalog:  4   SET EQUALITY, byte for byte
+union 53, intersection 0 · list --type playbook -> 53 · --type Playbook -> 53
+```
+
+### Three bugs of my own, each caught by a test
+
+1. **Archiving a version is not archiving the path.** Got the live/dead rule right, then read the
+   type name from `versions()` — which folds latest-op-per-version and emits only `Registered`, so
+   once every version was archived it returned an **empty vec**, the fallback returned early, and
+   **no tombstone was written at all**: the path stayed listed forever. The same under-reporting
+   the function exists to prevent, by the opposite route.
+2. **`partition()` derived from `r.path`** would send a reader to the **wrong shard**, returning
+   *nothing* rather than erroring. Both datasets now derive it from `index_key()`.
+3. **Synthetic rows in a forward fold** are excluded from the **input**, not the output — a reverse
+   row's `name()` equals a real attribute name and would **shadow** it.
+
+Also closed a self-contradiction: ingest left `resource_type("playbook")` as `None` while
+`resources_of_type("playbook")` returned all 53, so the CLI printed *"type playbook is not
+declared in this store"* above a successful listing of 53 of them. Ingest now declares on first use.
+
+**Scope, measured:** a `kind:` sweep across travel/noetl/ops finds 183 `Playbook` plus
+`Deployment`/`Service`/`ConfigMap`/`ScaledObject`/`Secret`/`PVC`/`VMRule` — **Kubernetes
+manifests, not NoETL internal resources**, so out of scope. No third NoETL resource type exists
+in the tree to add.
+
+**Next, by evidence:** the adiona 53 are leaf playbooks, so the **relation** path has never run
+against real data — the 36 `muno/*` playbooks do call children and are the corpus that would test
+it. And `Ticked`/`Ingested` are returned but recorded nowhere.
+
 ## 2026-10-06 (evening) — PROD chain-store gates: disarmed 18:36Z, RE-ARMED 19:23Z on evidence
 
 **Net state = the original baseline.** I disarmed the three gates at **18:36:35Z** under an
