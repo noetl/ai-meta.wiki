@@ -122,6 +122,26 @@ model crate's AC3 still asserts zero there, which stays true but would now pass
 **vacuously**. Exact rather than a floor, because the failure it guards against is
 always an addition.
 
+⭐ **And then `subscription` landed as a real second resource type**
+([catalog#7](https://github.com/noetl/catalog/pull/7), 83 tests), which turns the
+generalization claim from structural into measured. AC3 previously proved "adding a type
+adds no `Dataset` impl" with a synthetic `widget`; it now proves it with a **live** type
+that shares nothing structurally with a playbook — no `workflow:` at all, a `spec:`
+instead, its reference at `spec.dispatch.playbook` (**9 of 9** fixtures carry one), and a
+credential alias at `spec.auth` (6 of 9). The playbooks they dispatch sit in the same
+fixture directory, so the cross-type graph is closed and checkable. **Zero datasets
+added**, RED-proven by planting a `c5_mcp_entity` — the exact regression AC3 exists to
+catch and the one that looks most reasonable in isolation. ⭐ `RelationKind::Requires`
+finally has a real use: `spec.auth` names a **credential**, a type the catalog
+deliberately does not hold, and the edge is recorded anyway because a dangling dependency
+is worth knowing about.
+
+⚠ Two API shapes would each have passed a naive test. `FoundReference` hardcoded
+`Invokes` and `"playbook"`, which would have made the credential dependency **unreadable
+while still producing a plausible edge count of 2**; and the attribute scalar typing puts
+bool before integer before string, because a string fallback placed first captures
+everything and makes every attribute `Text` — which still round-trips.
+
 **P3 landed, and surveying the YAML for it found a live server defect.**
 [catalog#5](https://github.com/noetl/catalog/pull/5) adds `catalog-extract`, which reads the
 playbook references registration throws away: a playbook names a child by path inside a

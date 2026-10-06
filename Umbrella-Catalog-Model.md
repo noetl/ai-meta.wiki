@@ -82,6 +82,25 @@ One polymorphic identity replaces that. **Adding a resource type is one appended
 row**: no DDL, no new dataset, no migration, no deploy. `AC3` asserts it by checking
 that the `Dataset` impl count does not change.
 
+⭐ **Demonstrated on a real type, not only asserted.** `subscription` is now supported,
+and it shares nothing structurally with a playbook:
+
+| | playbook | subscription |
+| :-- | :-- | :-- |
+| content | a `workflow:` tree | a `spec:`, **no `workflow:` at all** |
+| reference location | `workflow[].tool[].path` | `spec.dispatch.playbook` (**9 of 9** fixtures) |
+| credential dependency | — | `spec.auth` (6 of 9) → `RelationKind::Requires` |
+| nesting | arbitrary (`iterator`, `task_sequence`) | flat |
+
+Supporting it added **zero** datasets. The playbooks the subscriptions dispatch
+(`sub_ingest_default`, `handle_webhook`) sit in the same fixture directory, so the
+cross-type graph is closed and checkable rather than asserted.
+
+⭐ `spec.auth` names a **credential**, a resource type the catalog deliberately does
+*not* hold — the CLI diverts credentials to `noetl.credential`. The edge is recorded
+anyway: a dangling dependency is worth knowing about even when the target lives
+elsewhere.
+
 Also not ported: MySQL triggers, stored procedures, `AUTO_INCREMENT`, and
 `lang_code` localization (NoETL internal resources have no translated names, and an
 unused column drifts).
@@ -186,6 +205,7 @@ fails on a TTL cache.
 | 2026-10-06 | Design spec merged | [catalog#1](https://github.com/noetl/catalog/pull/1) → `04a61caa` |
 | 2026-10-06 | Submodule + `linkedProjects` (also filled the pre-existing `repos/ehdb` and `repos/signal-mesh` gaps) | [ai-meta#428](https://github.com/noetl/ai-meta/pull/428) → `3d8adf39` |
 | 2026-10-06 | **P1 — the four model types**, 30 tests, `version` widened to `u32` | [catalog#2](https://github.com/noetl/catalog/pull/2) → `e1aae6d8` |
+| 2026-10-06 | ⭐ **`subscription` as a real second resource type** — 83 tests. The generalization claim stops being structural: AC3 proved it with a synthetic `widget`, and now proves it with a **live** type sharing nothing structurally with a playbook (no `workflow:`, a `spec:`, its reference at `spec.dispatch.playbook` in **9 of 9** fixtures, a credential alias at `spec.auth`). **Zero datasets added** — RED-proven by planting a `c5_mcp_entity`. ⭐ `RelationKind::Requires` finally has a real use | [catalog#7](https://github.com/noetl/catalog/pull/7) → `5d7f90c2` |
 | 2026-10-06 | **P3 — the relation extractor** (`catalog-extract`), 62 tests. Reads **both** `tool:` shapes, keeps the target **unpinned**, provenance `Extracted`. ⚠⚠ Two testing lessons recorded in code: the negative control needed a second half ("zero references" is also what an unparseable shape returns), and **the ORACLE was wrong before the code was** — the ground truth counted every document's own `kind: Playbook` + `metadata.path` as a self-reference | [catalog#5](https://github.com/noetl/catalog/pull/5) → `210cf35c` |
 | 2026-10-06 | **P2 — the four `Dataset` impls and their folds**, 47 tests. ⚠⚠ The fold was RED-proven three ways: planting the naive `last()` idiom made the attribute fold return **1 of 4**, the relation fold **1 of 3**, and the entity fold `[1000000]` instead of four versions. `seal_max_age` is set **and** `tick()` drives the sealer. AC3 gained a storage half asserting **exactly four** `Dataset` impls | [catalog#4](https://github.com/noetl/catalog/pull/4) → `ef1895f1` |
 | 2026-10-06 | Spin-off fix: the kind filter was returning a **partial** set | [server#496](https://github.com/noetl/server/pull/496) → v3.123.1, [#429](https://github.com/noetl/ai-meta/issues/429) |
