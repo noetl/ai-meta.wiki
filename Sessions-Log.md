@@ -122,6 +122,38 @@ model crate's AC3 still asserts zero there, which stays true but would now pass
 **vacuously**. Exact rather than a floor, because the failure it guards against is
 always an addition.
 
+✅ **v3.123.2 rolled to prod, and both fixes verified against the live endpoint.**
+`build_info{version="3.123.2"}`, digest `49eb47fc`, `restarts=0`, env **67 unchanged** with
+the chain trio untouched. The range was 2 files, both catalog, **0** touching the chain
+path. **#429**: `/api/catalog/list` returns **1525** for every casing (was 650 / 875), and
+`Mcp` returns 2 (was 0) — 1525 + 2 = 1527, so the arithmetic closes. **#432**: a list-form
+bogus kind is rejected naming **`step 't1'`**, the tool item's own name, which only the new
+sequence arm supplies; the old walker would have accepted it. Four controls: a positive
+(right pod), the mapping-form case naming `step 's'`, a discrimination control (missing
+metadata gives a *different* message), and a negative (killing the port-forward made the
+probe return HTTP 000). No catalog rows were written — every probe was rejected.
+
+⚠ **A +33% latency reading that dissolved.** A post-roll window read emit 143.4 ms against
+a 108.1 ms "baseline", but that baseline was a 30-min window and the **adjacent 17-min
+pre-roll window has zero traffic**, so no like-for-like comparator existed; an equal-length
+window *earlier* reads **177.0 ms**, worse than post-roll. With 0 of the 2 changed files on
+the event-emit path, it is variance on sparse bursty traffic. ⚠ The honest limit: prod
+traffic here is too sparse to support a tight latency claim in **either** direction.
+
+⚠⚠ **And a real defect in my own store, found by reading EHDB's contract rather than by a
+failing test** ([catalog#9](https://github.com/noetl/catalog/pull/9)). `next_seq` was
+initialised to 1 in `open()`, so a reopened store re-emitted op_seq 1, 2, 3 **below** the
+ops already there — violating *"ascending sort_key within a partition"*, which the sparse
+index, MinMax pruning and merge all rely on, **without erroring**. The consequence is a
+WRONG ANSWER: the fold takes the last op per key, so a post-reopen write with a lower key
+is ordered *before* the write it supersedes — the test read `"dev"` where `"prod"` had been
+written afterwards. A catalog is the worst shape for it: written rarely, restarted often,
+so after the first deploy almost **every** write is a post-reopen write. ⚠ Of the three
+tests, the one asking *"did my writes survive"* **passed** — two attributes with different
+names both survive, because the defect is wrong ORDERING, not loss. Fixed with the idiom
+EHDB provides (`append_writer_assigned` re-keys to `global_sequence + 1`, recovered from
+the manifest on open), and the hand-rolled counter **deleted rather than patched**.
+
 ⭐ **And then `subscription` landed as a real second resource type**
 ([catalog#7](https://github.com/noetl/catalog/pull/7), 83 tests), which turns the
 generalization claim from structural into measured. AC3 previously proved "adding a type
