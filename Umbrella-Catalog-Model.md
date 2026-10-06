@@ -186,6 +186,7 @@ fails on a TTL cache.
 | 2026-10-06 | Design spec merged | [catalog#1](https://github.com/noetl/catalog/pull/1) → `04a61caa` |
 | 2026-10-06 | Submodule + `linkedProjects` (also filled the pre-existing `repos/ehdb` and `repos/signal-mesh` gaps) | [ai-meta#428](https://github.com/noetl/ai-meta/pull/428) → `3d8adf39` |
 | 2026-10-06 | **P1 — the four model types**, 30 tests, `version` widened to `u32` | [catalog#2](https://github.com/noetl/catalog/pull/2) → `e1aae6d8` |
+| 2026-10-06 | **P3 — the relation extractor** (`catalog-extract`), 62 tests. Reads **both** `tool:` shapes, keeps the target **unpinned**, provenance `Extracted`. ⚠⚠ Two testing lessons recorded in code: the negative control needed a second half ("zero references" is also what an unparseable shape returns), and **the ORACLE was wrong before the code was** — the ground truth counted every document's own `kind: Playbook` + `metadata.path` as a self-reference | [catalog#5](https://github.com/noetl/catalog/pull/5) → `210cf35c` |
 | 2026-10-06 | **P2 — the four `Dataset` impls and their folds**, 47 tests. ⚠⚠ The fold was RED-proven three ways: planting the naive `last()` idiom made the attribute fold return **1 of 4**, the relation fold **1 of 3**, and the entity fold `[1000000]` instead of four versions. `seal_max_age` is set **and** `tick()` drives the sealer. AC3 gained a storage half asserting **exactly four** `Dataset` impls | [catalog#4](https://github.com/noetl/catalog/pull/4) → `ef1895f1` |
 | 2026-10-06 | Spin-off fix: the kind filter was returning a **partial** set | [server#496](https://github.com/noetl/server/pull/496) → v3.123.1, [#429](https://github.com/noetl/ai-meta/issues/429) |
 
@@ -193,11 +194,12 @@ fails on a TTL cache.
 
 1. ✅ **P2 done** — AC2, AC4, AC6, AC7 and AC3's storage half discharged. The fold
    hazard was real and is now guarded: each naive variant was planted and caught.
-2. **P3 — relation extraction** from playbook YAML, `Extracted` provenance (AC5).
-   This is the capability that does not exist at all today: registration walks the
-   `workflow:` tree only to validate `tool.kind` strings and discards the child
-   `path`, so a playbook can reference a child that does not exist and nothing says
-   so until the step runs.
+2. ✅ **P3 done** — the extractor reads both `tool:` shapes and emits `Extracted`
+   relations (AC5). ⚠ Not yet wired to a write path: there is no catalog API to call
+   it from. Emitting on registration arrives with the serving slice.
+3. **Wire extraction into a write path**, so a registration records its edges. Needs
+   the catalog's own API surface, which is the piece neither P1–P3 nor the spec's
+   P4/P5 covers yet.
 2. **P3 — relation extraction** from playbook YAML, `Extracted` provenance (AC5).
 4. **P4 — shadow compare** against `noetl.catalog`, reporting **coverage** and not
    only divergence. ⚠ A comparator that compares nothing reports perfect agreement;

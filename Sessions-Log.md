@@ -122,6 +122,39 @@ model crate's AC3 still asserts zero there, which stays true but would now pass
 **vacuously**. Exact rather than a floor, because the failure it guards against is
 always an addition.
 
+**P3 landed, and surveying the YAML for it found a live server defect.**
+[catalog#5](https://github.com/noetl/catalog/pull/5) adds `catalog-extract`, which reads the
+playbook references registration throws away: a playbook names a child by path inside a
+step's `tool:` block and `register` discards it, so a playbook can be registered
+referencing a child that does not exist and nothing says so until the step runs.
+
+⚠⚠ Surveying `tool:` to write that walker found **[#432](https://github.com/noetl/ai-meta/issues/432)**:
+the server's own `collect_tool_kinds` read `tool:` as a **mapping only**, so
+`validate_tool_kinds` ran, returned successfully, and **validated an empty set** for the
+sequence form. Measured across the 166 e2e fixtures carrying a `tool:` key — 20
+sequence-only, 109 mapping-only, **37 using both in one file** — the walker missed
+**219 of 1,178** tool kinds across **59 files**; hand-verified on `test_vars_block.yaml`,
+five list-form blocks each carrying `kind: python`, extracted **zero**. Fixed in
+[server#497](https://github.com/noetl/server/pull/497) → **v3.123.2**, RED-proven 2 of 2,
+**0 genuine misses** after. ⚠ The probe's raw after-figure is 3, all three my own
+heuristic counting `kind: Playbook` inside an HTTP prompt string and two Python code
+strings — text in string literals, not tool kinds. ⚠ Not deployed: prod runs v3.123.0.
+
+⚠⚠ **And the oracle was wrong before the code was.** P3's ground-truth heuristic counted
+any `kind:` naming a playbook followed by a `path:`, which matches every document's own
+opening `kind: Playbook` / `metadata.path` — so every fixture appeared to reference
+**itself**, and the truth said 2 where the extractor correctly said 1. That is the more
+dangerous direction of disagreement: the tempting move is to "fix" the code until it
+agrees with the oracle. ⚠ The negative-control fixture also needed a second half, because
+"zero references" is exactly what a reader that cannot parse the list form returns — so the
+test asserts zero references **and** that the five list-form tools were visited.
+
+⚠ Three shell traps cost time and each produced a confident wrong reading: `\s` is
+unsupported in BSD `grep -E` (a glob matched 1 file instead of 166), zsh does not
+word-split `$FILES` into argv (the whole list became one argument, so a probe reported
+`files examined: 1`), and `cargo`'s absence from `PATH` made a clippy run print **0
+warnings** that was really exit 127.
+
 ⚠ `cargo fmt --all` remains unusable on `noetl/server` — **138 files are unformatted on
 `main`** and `test.yml` excludes a fmt gate *deliberately* (these crates were formatted
 with rustfmt 1.9.0). One unrelated collapse rustfmt 1.99.0 introduced was reverted so
