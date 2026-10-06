@@ -66,6 +66,7 @@ representation, and it had drifted.
 | Repo | Language | Role | Wiki | Version | Last commit |
 |---|---|---|---|---|---|
 | [`noetl/ehdb`](https://github.com/noetl/ehdb) | Rust | Event Horizon DB — the Arrow-native storage substrate; command bus + event bus in prod since 2026-07-27 | [wiki](https://github.com/noetl/ehdb/wiki) | **v0.3.0** | (rolling) |
+| [`noetl/catalog`](https://github.com/noetl/catalog) | Rust | Generalized, event-sourced catalog of NoETL internal resources (playbooks first). **Storage is EHDB** — a write is an event, a read is a fold; it stands up no datastore of its own. | [wiki](https://github.com/noetl/catalog/wiki) | — no release yet | 2026-10-06 (created) |
 | [`noetl/signal-mesh`](https://github.com/noetl/signal-mesh) | Rust | Tiered A2A/ReAct agent mesh over the EHDB event log. ⚠ Design + POC — nothing deployed, nothing enabled. Consumes `ehdb-core` as a library pinned at `v0.3.0` | [wiki](https://github.com/noetl/signal-mesh/wiki) | v0.1.0 (untagged) | 2026-09-21 |
 
 ## Meta / orchestration

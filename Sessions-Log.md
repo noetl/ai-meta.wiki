@@ -8,6 +8,110 @@ pick up where the last one ended.
 
 
 
+## 2026-10-06 — noetl/catalog created with a proven gate, and the catalog kind filter was returning a PARTIAL set
+
+**Prod, both actions the owner approved.** v3.123.0 rolled to the server STS by
+digest (`091ff47f`), confirmed by the binary's own report —
+`noetl_server_build_info{version="3.123.0"} 1` — not by a note. Revision
+`7fd4c9bb4f` → `5f6cffb8ff`, gen 52 → 53, `restarts=0`, env **67 before and
+after**, sibling `deploy/noetl-server-rust` untouched at 0/0. Rollback digest
+`919bc70c` recorded and unused. The dead-letter reader was then checked **with
+controls**: `/api/health` → 200 (the probe works), the reader → **403**, an unknown
+route → **404** — so the 403 is the *gate*, not a catch-all. ⚠ The first probe used
+busybox `nc` and returned empty for *everything including the control*; `wget` works
+and `curl`/`python3` are absent from the image. ⚠ Before rolling I checked the chain
+path at **hunk** level, because prod has the gates armed: 5 of 23 changed files match
+`chain|parity|populate|advance|cert` and **every hunk in them is inside `mod tests`**,
+with an identical `NOETL_CHAIN_*` read-set at both tags. An earlier note of mine
+claimed the range touched nothing chain-related — that was asserted at file
+granularity and unverified when written.
+
+[#410](https://github.com/noetl/ai-meta/issues/410) **applied and scraping cleanly**:
+`up{job="noetl-server"}`=1, 8 targets with **0 DOWN**, 680 samples, and all six
+previously-blind families reporting at 0. No pager noise, and none was *possible* —
+the conditions were read rather than assumed: the comparator policy needs a rate
+ratio `> 0.5` over 1800 s, which is 0 at zero rates. Server-side apply hit a
+`.spec.selector` conflict with manager `kubectl-client-side-apply`, so plain
+client-side apply was used instead of `--force-conflicts`.
+
+⚠ **One precondition correction.** `NOETL_CHAIN_CERT` is unset, so the flag the
+instruction named is genuinely OFF. But `NOETL_CHAIN_POPULATE`/`SOURCE`/`ADVANCE`
+**are** set — re-armed on prod 2026-10-01 at 15:06:18Z, which my records never
+captured. That is the [#360](https://github.com/noetl/ai-meta/issues/360)
+configuration, currently failing safe (~7 "refusing to populate, falling through to
+Postgres" in 13 h, 0 divergence hits, positive controls passing). Rolling neither
+armed nor disarmed it; disarming is an owner call.
+
+**New repo: [noetl/catalog](https://github.com/noetl/catalog)** — the generalized,
+event-sourced catalog of NoETL internal resources, playbooks first. Public +
+Apache-2.0 + `main`, matching all 10 production Rust submodules; branch protection
+identical to ehdb/server/worker (required check `rust`, `strict`, **no required
+review**, so it is self-mergeable on green). Wired in as a submodule through the
+pointer gate ([#428](https://github.com/noetl/ai-meta/pull/428)), which also filled
+two pre-existing `linkedProjects` gaps — `repos/ehdb` and `repos/signal-mesh` are both
+Cargo workspaces rust-analyzer had never been indexing.
+
+**CI from commit one, 4 of 4 RED-proven** — `fmt`, `clippy -D warnings`, tests, and a
+source-hygiene guard, each failed on a planted defect and the tree restored clean. No
+step is suffixed `|| true`; `ai-meta` ran its whole life with no CI and five repos
+carry exactly that suppression ([#374](https://github.com/noetl/ai-meta/issues/374)).
+⚠ The hygiene guard fired correctly on its **first** run, before anything was
+committed, by refusing to compare against an empty `git ls-files` — a scan that finds
+nothing reports no violations and reads exactly like a healthy workspace.
+
+**Design spec** ([#427](https://github.com/noetl/ai-meta/issues/427),
+`design/catalog-model.md`) — storage is **EHDB and only EHDB**: a write is an event
+appended to an EHDB dataset, a read is a fold. Three audit findings reshaped it:
+(1) ⭐ **an event-sourced catalog already exists in shadow** — `catalog_log.rs` writes
+`CatalogRecord` to `StoreTier::Catalog`, the event types
+`catalog.registered`/`.archived`/`.restored` already exist, and `CatalogRelation` is a
+pure fold **nothing calls on a read path**; 1,601 prod records. So this *finishes* a
+named predecessor, and ⚠ the RFCs those files cite **do not exist on disk**.
+(2) `d7_catalog` already exists in `ehdb-l0` and D1–D10 are all taken, so the spec
+takes neither D7 nor D11 and defines its own `c1..c4` namespace. (3) ⚠⚠ **there is no
+`Projection`/`Fold` trait in EHDB** — 23 public traits, none a fold; the pattern folds
+`read_index_after(key,0).last()`, i.e. latest-wins, which is correct for the entity log
+and **silently wrong** for attributes and relations where many entries share an index
+key. A naive copy keeps one and looks fine, so AC4 plants two attributes as a positive
+control.
+
+The generalization in one line: adiona needs a **new table per entity type**
+(`item_attributes`, `trip_attributes`, `trip_category`); one polymorphic identity
+`(resource_type, path, version)` replaces that, so **adding a resource type is one
+appended row** — enforced by AC3, which asserts the `Dataset` impl count does not
+change. **P1 landed** ([catalog#2](https://github.com/noetl/catalog/pull/2)): the four
+model types, 30 tests, `version` widened to `u32` because `SMALLSERIAL` caps at 32,767
+and `catalog load` re-versions every entry on each run.
+
+⚠⚠⚠ **And the audit was wrong about prod, in the direction that matters.**
+`/api/catalog/list` filtered `kind` case-sensitively while prod stores **both**
+spellings — `'Playbook'` **875** rows, `'playbook'` **650**, `'mcp'` 2. So the filter
+did not return zero; it returned a **partial** set: `"playbook"` gave **650 of 1,525**
+playbooks (43%) and `"Playbook"` gave **875** (57%). *Neither was empty*, which is why
+it survived — an empty result gets reported, a 43%-complete one gets believed. Cause is
+two halves: registration has lowercased since **f0301e86 (2026-06-09)** but **never
+backfilled**, and the predicate bound the caller's string verbatim. Both are fixed,
+because each alone is still wrong — predicate only gives an empty result for a caller
+sending `Playbook`, parameter only still misses the 875 legacy rows.
+[server#496](https://github.com/noetl/server/pull/496) → **v3.123.1**,
+[#429](https://github.com/noetl/ai-meta/issues/429). **RED-proven 3 of 3** (column half,
+parameter half, both). ⚠ Nothing tested it: `resource_type` appeared in **0 of 27**
+files under `tests/`, and the existing shape guard asserted `page.contains("kind = $1")`
+— it had **pinned the buggy predicate as correct** while passing `Some("Playbook")` to
+it. ⚠⚠ My own new guard's first draft **counted its own assertion messages**, because
+`include_str!` reads the whole file and the messages name the needles verbatim — it
+reported 4 uses where the code has 2 and failed with the fix correctly in place. It now
+slices at the **last** `#[cfg(test)]` via `rfind`, not the first via `split`, because
+this file has an earlier `#[cfg(test)]` with real code after it. ⚠ Also corrected:
+`mcp` **has** 2 prod entries, so the "never registered" conclusion was about the repo's
+fixtures, not about prod.
+
+⚠ `cargo fmt --all` remains unusable on `noetl/server` — **138 files are unformatted on
+`main`** and `test.yml` excludes a fmt gate *deliberately* (these crates were formatted
+with rustfmt 1.9.0). One unrelated collapse rustfmt 1.99.0 introduced was reverted so
+the diff is only the fix.
+
+
 ## 2026-10-05 (wind-down) — the audit now says which tree it measured, and the queue is empty
 
 Last item of the window, and it came from distrusting my own verification.
