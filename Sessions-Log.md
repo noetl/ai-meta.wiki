@@ -8,62 +8,51 @@ pick up where the last one ended.
 
 
 
-## 2026-10-06 (evening) — PROD: the chain-store gates disarmed, owner-approved
+## 2026-10-06 (evening) — PROD chain-store gates: disarmed 18:36Z, RE-ARMED 19:23Z on evidence
 
-`NOETL_CHAIN_POPULATE` / `NOETL_CHAIN_ADVANCE` / `NOETL_CHAIN_SOURCE` removed from
-`sts/noetl-server-rust-embedded` at **18:36:35Z**. Env **67 → 64**, generation 54 → 55,
-revision `559f688dff` → `777f58dcc4`, image **unchanged** at `49eb47fc` (v3.123.2).
-As-built recorded in **ops#322**.
+**Net state = the original baseline.** I disarmed the three gates at **18:36:35Z** under an
+explicit approval, then the decision rule became *"disarm only if it is blocking progress."*
+Applying that test returned **NO**, so the prescribed state was armed and I restored it at
+**19:23:33Z**. `NOETL_CHAIN_{POPULATE,ADVANCE,SOURCE}` armed, env **67**, generation 56,
+revision `7c97b8df`, image **unchanged throughout** at `49eb47fc` (v3.123.2). ops#323 restores
+the as-built; ops#322 was the disarm.
 
-**Baseline:** `POPULATE=true`, `ADVANCE=true`, `SOURCE=chain`; env 67; pod 1/1, restarts 0,
-up 3h53m, `build_info{version="3.123.2"}`.
+### The test, leg by leg
 
-⚠ **Absent, not `0`.** Each of the three documents its default as off *for the unset case*,
-and the off-states are different shapes: the two booleans use
-`matches!("1"|"true"|"yes"|"on")`, while `SOURCE` is a `match` whose `_ => None` arm is a
-**fail-safe for unrecognised values**. A blanket `0` would read off only by landing in those
-fail-safe branches, not by being the declared default.
+| leg | finding |
+| :-- | :-- |
+| the unsafe mechanism | **#362 CLOSED** — an event committing into the *middle* of an `ORDER BY event_id` read, because a snowflake id is minted before insert. Fixed in ehdb **v0.4.5** (`order_by_links`, mutation 5/5) + server#477 |
+| durable verdict | 2026-09-30 re-ramp **GREEN over 8h 28m**, ~8 divergence cycles: coverage **278**, divergence **0**, refusals 1 (`dangling_prev`) |
+| measured today | armed pod **3h55m**: extended=50, in_sync=1, opened=1, diverged=0, fork=0, multiple_roots=0, stale_log=0, one_root=1088; divergence 0/16 series; refusals 0/10; ERROR 0 |
+| #360 | open, but **false** comparator divergence — not corruption |
+| catalog | **no interaction** — owns `c1`–`c4` under its own root; every "chain" mention is a doc comment |
+| deploys | v3.123.2 rolled fine earlier **with the gates armed** |
 
-⚠⚠ **Applied as a targeted env patch, not a manifest apply** — and that distinction was
-load-bearing. `ci/manifests/noetl/server-rust-embedded-sts-prod.yaml` pins image **v3.118.0**
-while prod runs **v3.123.2**, and a server-side apply **conflicts on `.image`** with field
-manager `kubectl-set`. Applying it would have rolled the image *backward*, into the
-known-wrong `event_id` chain ordering the manifest's own header warns about (#362). This is
-[`apply-safety.md`](https://github.com/noetl/ai-meta/blob/main/agents/rules/apply-safety.md)
-exactly: the field wanted was env, the object carried unrelated drift. Instead, a JSON patch
-with `test` ops asserting each name at its index then `remove` in descending order; the
-server-side dry run was diffed **whole-object** and showed exactly **6 changed leaf paths**,
-env 67 → 64, **all 64 survivors byte-identical**, image untouched.
+**Working and failing safe, so disarming mid-flight would remove a measured-good capability for
+no stated benefit.**
 
-⚠ **A zero was not evidence.** The patch touches `spec.template`, so the pod rolled by
-construction — and a fresh process resets every counter, making "chain counters are 0"
-indistinguishable from an idle pod. The verification therefore rests on a **positive
-control**:
+### What the disarm window nevertheless established
 
-| signal | armed pod | after ≈25 min |
-| :-- | :-- | :-- |
-| `chain_populate_total` (18 outcomes) | extended=50, in_sync=1, opened=1, dangling_prev=1 | **0** |
-| parity `match` *(positive control)* | — | **0 → 15 → 21** |
-| `chain_head_hydrate{cache_hit}` *(positive control)* | 1351 | **162 → 175** |
-| divergence (16 series) / refusals (10 series) | 0 / 0 | **0 / 0** |
-| pod | 1/1 r=0 | **1/1 r=0** |
-
-Decisive check from inside the process: `env | grep "^NOETL_CHAIN_"` returns **nothing**.
-`ERROR` 0; the 102 `WARN`s are the pre-existing `auth_gate` shadow mode with its env var
-unchanged; the `"resolving to OFF rather than"` warn is **absent**, as it must be when all
-three are gone rather than one.
-
-⚠ **What these gates do not control.** The chain-head hydrator and the root-invariant sampler
-read the authoritative Postgres log, not the chain store, and correctly kept running —
-`one_root=1088, multi_root=0, no_root=0`. Their activity must not be misread as the gates
-still being armed.
-
-**Honest limit:** ≈25 minutes of clean signal is shorter than the ~1/hour period of the #362
-mechanism, so the window alone cannot rule it out. It does not need to — disarming removes the
-chain store from the read path, so that ordering defect can no longer reach serving.
-
-**Rollback** re-adds all three together (`SOURCE=chain` is OFF without `POPULATE`, and
-`POPULATE` alone is inert); the patch is recorded inline in the ops manifest.
+* ⚠ **Absent is the correct off, not `0`.** The off-states are *different shapes*: the booleans
+  are an allow-list, while `SOURCE`'s `_ => None` is a fail-safe for **unrecognised** values, so
+  `0` reads off only by landing in those branches rather than as a declared default.
+* ⚠⚠ **Never (dis)arm by applying the ops manifest.** It pins image v3.118.0 against a prod
+  running v3.123.2, and a server-side apply **conflicts on `.image`** with field manager
+  `kubectl-set` — it would roll the image *backward* into the known-wrong `event_id` ordering its
+  own header warns about. Targeted JSON patch instead: `test` ops asserting each name at its
+  index, `remove` in **descending** order, dry run diffed **whole-object** (exactly 6 changed
+  leaf paths, every survivor byte-identical).
+* ⚠ **Either direction needs a positive control**, because the patch touches `spec.template`:
+  the pod rolls and every counter resets, so `chain_populate_total = 0` is *also* an idle new
+  pod. The cleanest discriminator found — an **armed** boot logs `event-chain DDL skipped` as the
+  chain path initialises, where a **disarmed** pod logged **zero** chain lines at all.
+* ⚠ **Honest limit:** `chain_populate` has not moved since the re-arm, and the reason is
+  measured rather than hopeful — `chain_head_hydrate` is **0 across all outcomes**, so no
+  execution has advanced on the new pod and there is nothing to populate (worker logs: last
+  execution 19:20:04Z, previous 16:20:35Z). The proof this config populates is the pre-disarm
+  pod's extended=50 over 3h55m. No synthetic execution was driven to force the counter.
+* Collateral from two rolls: **exactly 2 heartbeat-failure WARNs per worker, one per roll**, each
+  self-healed on the next beat.
 
 ## 2026-10-06 — adiona/frontend triage complete; catalog gains reclaim and a driver
 
