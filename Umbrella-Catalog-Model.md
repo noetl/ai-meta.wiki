@@ -198,6 +198,74 @@ fails on a TTL cache.
 
 ## Recent activity
 
+### 2026-10-06 — reclaim, and a driver that made the rest reachable
+
+**catalog#11 — the merge driver was doubling disk.** The previous phase proved the part
+count fell 25 → 4. It did, and bytes rose 42% in the same tick, because the test measured
+the number the fix was about.
+
+| | before | after |
+| :-- | :-- | :-- |
+| live parts | 4 | 4 |
+| `tick()` | `merged=3 reclaimed=0` | `merged=3 reclaimed=48` |
+| part files | 49 → 56 | 49 → **8** |
+| bytes | 94,784 → **189,568** (2.00x) | 94,784 → 96,736 (1.02x) |
+
+54 part files and substrate objects for 4 live parts. `reclaim_orphans` is caller-owned and
+documented as deleting "the superseded source parts a merge leaves behind" — so driving
+merges without it was a trade, not a fix, reporting success either way. The prod-PVC shape.
+
+⚠ The test's byte assertion was **wrong on first draft while the code was right**: a merge
+consolidates parts holding the same records, so bytes are flat by construction. The property
+that discriminates is that bytes must not **grow** — 1.02x fixed vs 2.00x broken.
+
+**All five caller-owned EHDB lifecycle calls are now accounted for**, three driven and two
+deliberately not:
+
+| call | status | why |
+| :-- | :-- | :-- |
+| `seal_aged_parts` | driven by `tick()` | `seal_max_age` is inert without a timer |
+| `run_pending_merges` | driven by `tick()` | parts otherwise accumulate monotonically |
+| `reclaim_orphans` | driven by `tick()`, **after** the merges | the manifest swap is what makes sources unreferenced; reclaiming first finds nothing and reports a healthy 0 |
+| `apply_retention` | **never** | drops whole parts below a floor; the catalog folds latest-op-wins over *every* op, so a resource whose only `Registered` op fell below the floor vanishes from `latest()` while its later attribute ops survive. Correct for an event stream, wrong for a state log |
+| `flush_and_wait_uploads` | **not needed** | `L0Engine::drop` joins the uploader, whose `while let Ok(job) = rx.recv()` drains the queue before seeing the disconnect (`ehdb-l0` `engine.rs:654` / `:1701`) |
+
+**catalog#12 — nothing could run any of it.** Three library crates, zero binaries, and
+`tick()` / `register_from_source` had **0 non-test call sites**. 89 tests passed and the
+catalog had never seen a real document. `tick`'s own doc comment says it must run on a
+timer; nothing called it once.
+
+The `catalog` binary (`ingest`/`tick`/`stats`/`list`/`show`) reads a **git ref, not the
+working tree** — a population sweep on this repo reported `adiona yaml: 0` while
+`origin/main` carries **53**, the checkout being 41 commits behind on a side branch. A bad
+ref errors rather than returning an empty listing, since an empty listing satisfies
+"0 skipped" and reads as a clean run.
+
+First real run over the 53:
+
+```
+scanned=53 registered=53 skipped=0 relations=0 attributes=0 kinds={"playbook": 53}
+```
+
+* `relations=0` is **correct** — leaf playbooks calling no child. ⚠ A first regex claimed 53
+  of 53 carried a child reference; it was matching each document's own `metadata.path`.
+* `attributes=0` was a gap: for a playbook `find_attributes` looked only at
+  `metadata.labels`, and none of the 53 have labels. All 53 carry a tool kind (53x postgres)
+  and an auth alias (**49x `adiona_actor`, 4x `adiona_migrator`**).
+
+Now `uses_tool.<kind>` and `uses_credential.<alias>` → **attributes=106**, exactly 53 x 2,
+with the four migrator playbooks cross-checked against ground truth derived independently
+from git. `uses_credential` is the one with teeth: rotating `adiona_actor` means knowing the
+49 playbooks that break.
+
+⚠⚠ **The alias only, never a value.** A scalar `auth:` is a reference the keychain resolves;
+a **mapping** is an inline credential, and copying it would duplicate a secret into a second
+store. Skipped — and mutation-tested, not trusted: the relaxed check fails the test with the
+leak in its own output, `uses_credential.Mapping {"password": String("hunter2")}`. 1 of 5
+tests caught it. A templated `{{ db_credential }}` is skipped too; it names a binding.
+
+99 tests, fmt and `clippy -D warnings` clean.
+
 | date | what | where |
 | :-- | :-- | :-- |
 | 2026-10-06 | Repo created — public, Apache-2.0, `main`; protection matches ehdb/server/worker (required check `rust`, no required review → self-mergeable on green) | [noetl/catalog](https://github.com/noetl/catalog) |
@@ -211,6 +279,19 @@ fails on a TTL cache.
 | 2026-10-06 | Spin-off fix: the kind filter was returning a **partial** set | [server#496](https://github.com/noetl/server/pull/496) → v3.123.1, [#429](https://github.com/noetl/ai-meta/issues/429) |
 
 ## Next concrete steps
+
+1. **A reverse index for attributes.** `uses_credential.<alias>` is only half its value
+   without "every resource using alias X" — the four datasets index attributes by *entity*,
+   so that query needs a per-path `show` today. ⚠ Adding a fifth dataset would violate AC3
+   (a test pins the `Dataset` impl count at exactly 4), so the answer is a secondary index
+   key inside `c3`, not a new dataset. This is a model question, not plumbing.
+2. **Ingest a second real corpus** — the 36 registered `muno/*` playbooks — to test whether
+   the extractor's `relations` stays at 0 against documents that *do* call children. The
+   adiona 53 could not exercise that path at all.
+3. **Observability.** `Ticked { sealed, merged, reclaimed }` is returned and nothing records
+   it. Per `observability.md` the three artefacts ship with the change; a catalog running
+   anywhere real needs reclaim to be visible, since its absence is exactly the silent cost
+   #11 was about.
 
 1. ✅ **P2 done** — AC2, AC4, AC6, AC7 and AC3's storage half discharged. The fold
    hazard was real and is now guarded: each naive variant was planted and caught.

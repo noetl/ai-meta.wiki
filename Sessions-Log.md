@@ -8,6 +8,63 @@ pick up where the last one ended.
 
 
 
+## 2026-10-06 — adiona/frontend triage complete; catalog gains reclaim and a driver
+
+**adiona/frontend triage — 8 of 8 open issues, zero frontend code touched.** One
+backend fix (travel#133, issue #59: a login-time profile *read* was writing to Firestore
+on every login — not data loss, since merging `{}` changes no field, but a write on the
+login critical path, and `set` with `merge` **creates** the document, so after one login
+"never saved a profile" became indistinguishable from "saved an empty one"). One
+deployment gap surfaced and deliberately **not** actioned (#5: **53** `adiona/v1/*`
+playbooks exist on `noetl/travel@origin/main`, **0 registered** on the catalog the SPA
+reads, while **36** `muno/*` are — registering them is a prod catalog change and the
+owner's call). One blocked on product input (#55: the three use-case `.docx` yield **22
+scenarios**, **D6 is absent** — numbering jumps D5→D7 — and the three documents use
+**three divergent canonical-slot vocabularies**). Four frontend-only, one split.
+
+⚠ A false zero in my own verification: the coverage check filtered comments by
+`user.login == "Kadyapam"` (the git user *name*) and reported `mine=0` on all eight while
+I held eight comment URLs. The API login is lowercase. Trusting it would have
+double-posted every comment; the contradiction between the filter and the URLs is what
+caught it.
+
+**catalog#11 — the merge driver was doubling disk.** The previous phase proved the part
+count fell 25 → 4. It did, and bytes rose 42% in the same tick: 94,784 → **189,568
+(2.00x)**, 54 part files and substrate objects for **4 live parts**, because caller-owned
+`reclaim_orphans` was never called. The test measured the number the fix was about. Now
+`reclaimed=48`, files 49 → 8, 1.02x. ⚠ The test's byte assertion was **wrong on first
+draft while the code was right** — a merge consolidates parts holding the same records, so
+bytes are flat by construction; the property that discriminates is that bytes must not
+**grow**. **All five caller-owned EHDB lifecycle calls are now accounted for**: three
+driven by `tick()`, with `apply_retention` (drops parts below a floor — a resource whose
+only `Registered` op fell below it would vanish from `latest()`) and
+`flush_and_wait_uploads` (`L0Engine::drop` joins the uploader, whose mpsc loop drains
+before disconnect) deliberately not, reasons recorded on the doc comment.
+
+**catalog#12 — nothing could run any of it.** Three library crates, **zero binaries**, and
+`tick()` / `register_from_source` had **0 non-test call sites**: 89 tests passed and the
+catalog had never seen a real document. The new `catalog` binary reads a **git ref, not the
+working tree**, because a population sweep on this very repo read `adiona yaml: 0` while
+`origin/main` carries **53** (the checkout was 41 commits behind on a side branch). First
+real run: `53/53 registered, relations=0, attributes=0`. `relations=0` is **correct** —
+leaf playbooks calling no child, after a first regex wrongly counted each document's own
+`metadata.path` as a child reference. `attributes=0` was a gap: all 53 carry a tool kind
+(53x postgres) and an auth alias (**49x `adiona_actor`, 4x `adiona_migrator`**), and a
+playbook yielded nothing because `find_attributes` only read `metadata.labels`. Now
+`uses_tool.*` + `uses_credential.*` → **attributes=106 = 53 x 2**, the four migrator
+playbooks cross-checked against ground truth derived independently from git. ⚠⚠ **Alias
+only, never a value**: a mapping under `auth:` is an inline credential and is skipped —
+mutation-tested, the relaxed check fails with the leak in its own output
+(`uses_credential.Mapping {"password": String("hunter2")}`). 99 tests, fmt + clippy clean.
+
+**Three stale server PRs remain OPEN, not closed** (#480/#473/#481): my staleness
+measurements were wrong. #473's premise is **live** (two byte-exact `== "true"` sites plus
+a third spelling accepting `"enabled"`, no shared `truthy()`), #481's benchmark is the only
+record of its conclusion, and #480's `examples/chain_cert_bench.rs` is unique to it.
+Instead the evidence was made durable on ai-meta#367 — including a correctness hazard
+recorded nowhere else: rolling up by commit batch is boundary-dependent, so two replicas
+that batched differently produce different digests for the same chain.
+
 ## 2026-10-06 — noetl/catalog created with a proven gate, and the catalog kind filter was returning a PARTIAL set
 
 **Prod, both actions the owner approved.** v3.123.0 rolled to the server STS by
