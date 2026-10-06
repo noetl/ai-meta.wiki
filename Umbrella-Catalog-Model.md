@@ -186,18 +186,23 @@ fails on a TTL cache.
 | 2026-10-06 | Design spec merged | [catalog#1](https://github.com/noetl/catalog/pull/1) → `04a61caa` |
 | 2026-10-06 | Submodule + `linkedProjects` (also filled the pre-existing `repos/ehdb` and `repos/signal-mesh` gaps) | [ai-meta#428](https://github.com/noetl/ai-meta/pull/428) → `3d8adf39` |
 | 2026-10-06 | **P1 — the four model types**, 30 tests, `version` widened to `u32` | [catalog#2](https://github.com/noetl/catalog/pull/2) → `e1aae6d8` |
+| 2026-10-06 | **P2 — the four `Dataset` impls and their folds**, 47 tests. ⚠⚠ The fold was RED-proven three ways: planting the naive `last()` idiom made the attribute fold return **1 of 4**, the relation fold **1 of 3**, and the entity fold `[1000000]` instead of four versions. `seal_max_age` is set **and** `tick()` drives the sealer. AC3 gained a storage half asserting **exactly four** `Dataset` impls | [catalog#4](https://github.com/noetl/catalog/pull/4) → `ef1895f1` |
 | 2026-10-06 | Spin-off fix: the kind filter was returning a **partial** set | [server#496](https://github.com/noetl/server/pull/496) → v3.123.1, [#429](https://github.com/noetl/ai-meta/issues/429) |
 
 ## Next concrete steps
 
-1. **P2 — the four `Dataset` impls and their folds.** Discharges AC2, AC4, AC6.
-   ⚠ The attribute and relation folds must **not** be a copy of `ProjectionStore`;
-   write AC4's two-attribute positive control first.
+1. ✅ **P2 done** — AC2, AC4, AC6, AC7 and AC3's storage half discharged. The fold
+   hazard was real and is now guarded: each naive variant was planted and caught.
 2. **P3 — relation extraction** from playbook YAML, `Extracted` provenance (AC5).
-3. **P4 — shadow compare** against `noetl.catalog`, reporting **coverage** and not
+   This is the capability that does not exist at all today: registration walks the
+   `workflow:` tree only to validate `tool.kind` strings and discards the child
+   `path`, so a playbook can reference a child that does not exist and nothing says
+   so until the step runs.
+2. **P3 — relation extraction** from playbook YAML, `Extracted` provenance (AC5).
+4. **P4 — shadow compare** against `noetl.catalog`, reporting **coverage** and not
    only divergence. ⚠ A comparator that compares nothing reports perfect agreement;
    that exact reading closed an issue wrongly before.
-4. **P5 — serve**, once shadow parity holds over a window sized to the **period
+5. **P5 — serve**, once shadow parity holds over a window sized to the **period
    between registration events**. ⚠ A clean window shorter than that period is a
    non-result. Volume is not duration.
 

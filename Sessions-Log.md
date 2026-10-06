@@ -106,6 +106,22 @@ this file has an earlier `#[cfg(test)]` with real code after it. ⚠ Also correc
 `mcp` **has** 2 prod entries, so the "never registered" conclusion was about the repo's
 fixtures, not about prod.
 
+**P2 landed the same session** ([catalog#4](https://github.com/noetl/catalog/pull/4), 47 tests): the four `Dataset` impls in a
+`c1..c4` namespace and their folds, on `ehdb-l0` + `ehdb-core` at tag v0.4.5. ⚠⚠ The
+fold was the whole risk and it is RED-proven three ways — EHDB has **no
+`Projection`/`Fold` trait**, and the in-tree `read_index_after(key,0).last()` idiom is
+correct only when the index key uniquely identifies the folded thing, which here it
+never does. Planting each naive variant made the matching test fail: the attribute
+fold returned **1 of 4**, the relation fold **1 of 3**, the entity fold `[1000000]`
+instead of four versions. The naive version returns a plausible-looking record and
+does not error, so AC4's assertion is on the **count**. `seal_max_age` is set **and**
+`CatalogStore::tick` drives `seal_aged_parts`, because the flag alone is inert on
+exactly the shard it protects and the catalog — almost always idle — is the worst case
+for that. AC3 gained a storage half asserting **exactly four** `Dataset` impls: the
+model crate's AC3 still asserts zero there, which stays true but would now pass
+**vacuously**. Exact rather than a floor, because the failure it guards against is
+always an addition.
+
 ⚠ `cargo fmt --all` remains unusable on `noetl/server` — **138 files are unformatted on
 `main`** and `test.yml` excludes a fmt gate *deliberately* (these crates were formatted
 with rustfmt 1.9.0). One unrelated collapse rustfmt 1.99.0 introduced was reverted so
