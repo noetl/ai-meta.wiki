@@ -9,6 +9,7 @@
 
 ### Active Umbrellas
 
+- **[Catalog Model on EHDB](Umbrella-Catalog-Model)** ([#427](https://github.com/noetl/ai-meta/issues/427)) — generalized catalog of internal resources; **EHDB is the only store**; P0+P1 landed
 - **[EHDB Primary Serve Path](Umbrella-EHDB-Primary-Serve)** ([#257](https://github.com/noetl/ai-meta/issues/257)) — writer-fronted tier service; **nothing is primary anywhere**
 - **[Domain-Specific SLM Platform](Umbrella-Domain-SLM-Platform)** ([#139](https://github.com/noetl/ai-meta/issues/139)) — RFC (design); travel#63 is the reference impl
 - **[Secrets Wallet](Umbrella-Secrets-Wallet)** ([#61](https://github.com/noetl/ai-meta/issues/61)) — SECURITY (design)
