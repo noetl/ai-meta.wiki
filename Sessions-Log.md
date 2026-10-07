@@ -8,6 +8,92 @@ pick up where the last one ended.
 
 
 
+## 2026-10-07 (evening) — the travel business catalog on Firestore, and three silent defects on the way there
+
+The business-catalog half of the two-catalog split, built where it belongs: **Firestore,
+reached from playbook steps, never EHDB**.
+
+### Audit first — the connector already existed
+
+| | |
+| :-- | :-- |
+| connector | `automation/agents/mcp/firestore` (noetl/ops) |
+| registered | **v11** in the prod catalog, 904 lines, **ten** tools |
+| transport | `kind: python` + `urllib` → Firestore **REST v1**, hand-rolled value encoding so the worker image needs no `google-cloud-firestore` |
+| auth | **Workload Identity / ADC** — the worker's own SA token from the GKE metadata server. No key, no secret, nothing in the keychain. |
+
+**There is no `firestore` tool kind and none was needed.** The 25 `ToolKind` variants are
+`Http Postgres Duckdb Ducklake Python Workbook Playbook Playbooks Secrets Iterator
+Container Script Snowflake Transfer SnowflakeTransfer Gcs Gateway Nats Shell Artifact
+Noop TaskSequence Rhai Subscription Wasm` — `Gcs` is Cloud Storage, not Firestore.
+
+Four connector limits, read off the **registered** implementation rather than its
+docstrings, and documented rather than worked around ([#451](https://github.com/noetl/ai-meta/issues/451)):
+AND-only `where` over `= < <= > >= array-contains`; the query built **without**
+`allDescendants`, so **no collection-group queries**; `limit` capped at 500 with **no
+cursor**; and `delete_doc` that does not recurse, so **no cascade**.
+
+### ⚠ Three silent defects, and a hypothesis of mine the data refuted
+
+I reasoned my way to a **read/write project split-brain** — the inline read defaulting to
+`shastaratech-noetl-prod` while the MCP write path defaulted to `noetl-demo-19700101` —
+and went to check instead of publishing it. The Firestore data refuted it: `slot_state`
+is live in `shastaratech-noetl-prod` to **2026-09-30** and frozen in
+`noetl-demo-19700101` since **2026-08-09**. Both paths use the live project.
+
+But the check found the real shape. The **registered** connector says
+`shastaratech-noetl-prod`; the **git** copy said `noetl-demo-19700101`. Re-registering
+from git would have done two things, neither of which errors:
+
+1. **Repointed the entire travel business catalog at a project frozen two months ago.**
+   Both projects hold a `(default)` database and a `chat_threads` collection, so the
+   wrong project returns an **empty collection, not a 404** — and the planner treats an
+   empty `slot_state` read as *"a brand-new thread… not an error"*. Every conversation
+   would have looked new.
+2. **Dropped half of every turn's writes.** `batch_write`'s `set_docs_extra` /
+   `append_events_extra` keys — which `persist_all_atomically` depends on — are absent
+   from the git copy, and absent keys are **ignored silently, not rejected**.
+
+Third: travel's `playbooks/catalog/calendar/list`, **registered in prod as v1**, declared
+`kind: agent` — which could never have run — *and* pinned the dead project.
+
+### ⚠ Zero composite Firestore indexes are deployed
+
+And the travel repo had **no index declaration file at all**; `firestore.rules` governs
+client access and says nothing about indexes. Every query in the new model needs one.
+`firestore.indexes.json` now declares the six — a declaration, not a deployment.
+
+### The model
+
+Borrowed from a relational catalog **structurally**, not schematically: a recursive CTE
+becomes a **materialised ancestor array** queried with one `array-contains`; localization
+becomes `items/{id}/content/{lang_code}`, where the document id *is* the language;
+`attrs` is a map so Firestore auto-indexes `attrs.<key>` and the EAV rows arrive with the
+parent.
+
+⚠⚠ **Firestore enforces no referential integrity**, so `nullable` and cardinality are
+advisory and **`on_delete: cascade` must be written as playbook steps** — an orphaned
+subcollection is invisible to every query under its deleted parent while still billed and
+readable by path. Soft delete preferred.
+
+### Verification
+
+`scripts/business_catalog_items_test.py`: **29 checks**, runs the playbook's own embedded
+code, no network, no credentials. It carries a **RED control** feeding
+`query_collection`'s `documents` key to a `batch_get_docs` reply — the exact wrong shape
+my first draft used — because that bug produces an **empty join**, indistinguishable from
+"no item has a translation". **4 of 4 injected mutants caught**, green baseline after
+restore. And verified **running**, not merely present: `guards discovered: 6 … guards
+run: 6 failed: 0`.
+
+⚠ Three of my own measurements were wrong first: the `ops` checkout was **28 commits
+behind**, the `travel` checkout was on a **feature branch without `adiona/` at all**, and
+two Firestore probes returned a confident empty because the scratchpad path was wrong and
+because `cargo`/`curl` were not on the `PATH` I exported.
+
+noetl/travel#135 · noetl/ops#324 · travel#134 closed · wikis `a28d21e` + `537f3d6` ·
+ai-meta@6ea4025.
+
 ## 2026-10-07 (later still) — two catalogs: the line drawn, and a bleed found in my own fixtures
 
 Architectural clarification: **"catalog" names two different concerns in NoETL**, and
