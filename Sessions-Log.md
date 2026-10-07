@@ -43,11 +43,21 @@ trap already recorded for `gh issue list` and `gh project item-list`.
 
 ### Two probes of mine that were wrong
 
-1. **The CI-gate table.** My first pass reported `catalog` as `|| true` (cannot fail). The
-   grep matched `|| true` inside **comments that explicitly say "NO `|| true`"** — comments
-   counting as code, the same false-positive family as comments counting as callers. The
-   corrected table: **3 of 8 Rust repos gate clippy** (`catalog`, `ehdb`, `signal-mesh`); 5
-   cannot fail ([#374](https://github.com/noetl/ai-meta/issues/374)).
+1. **The CI-gate table — wrong twice, and the published figure was also wrong.**
+   The first pass reported `catalog` as `|| true` because the grep matched `|| true` inside
+   **comments that say "NO `|| true`"** (comments counting as code). I corrected that and
+   published **"3 of 8 gate; 5 cannot fail"** — which was **also wrong**, for a different
+   reason: I measured the **local submodule checkouts**, which are **7–23 commits behind**
+   `origin/main`, so I read the pre-#374 state.
+   **The truth: all 8 Rust repos gate clippy with `-D warnings`, all pin 1.99.0, only `cli`
+   carries 2 named allows.** [#374](https://github.com/noetl/ai-meta/issues/374) and
+   [#378](https://github.com/noetl/ai-meta/issues/378) both closed correctly; there is no
+   clippy-gate debt.
+   ⚠ This happened **inside the sweep whose purpose was killing stale assertions**, in the
+   same edit that told readers to *"read the version from the pod digest, never from this
+   table"*. **Measure a repo claim against `origin/<default>`, never a local checkout.**
+   ⚠ And a third defect in the same three-line probe: `head -1` of the clippy lines picks
+   `cargo clippy --version`, so `catalog` would have misread as ungated even on a fresh tree.
 2. **`gh issue create --json`** is not supported and returned empty, which I nearly read as
    a failure. Verified by listing before retrying — an empty return is not evidence either
    way.
