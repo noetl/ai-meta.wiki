@@ -8,6 +8,80 @@ pick up where the last one ended.
 
 
 
+## 2026-10-07 — sync sweep: docs, wikis, issues and the board against the measured state
+
+Measure-first throughout; every claim below was read from the live system or the repo, not
+from notes. Two of my own probes were wrong and are recorded as such.
+
+### Prod, verified from the pod
+
+**v3.123.2**, digest `49eb47fc`, 1/1, restarts 0, env **67**. Chain gates **armed and
+working** — all three present in the process env, `chain_populate{extended}=229`, and bad
+states (diverged / fork / multiple_roots / stale_log) at **0**.
+[#410](https://github.com/noetl/ai-meta/issues/410) applied and **closed**.
+
+⚠ Eventlog divergence is **7**, `kind=count` only, with `mirror_attempt{unavailable}`
+**still pinned at 2** — the two env-only rolls of 2026-10-06 and nothing since. The pair is
+the reading: flat `unavailable` with climbing `count` means a **bounded deficit being
+re-counted**, because the comparator counts *comparisons* rather than distinct diverged
+executions. [#343](https://github.com/noetl/ai-meta/issues/343) updated.
+
+### Drift corrected
+
+⚠ **A Rule 0a stale version assertion killed**: the Ecosystem-map `noetl/server` cell read
+*"v3.123.1 released · v3.123.0 in prod, digest 091ff47f"*. Prod is v3.123.2 / `49eb47fc`.
+The cell now says so and tells the reader to take the version from the pod digest, never
+from the table.
+
+⚠ **The board had drifted from the tracker, and the issue's own state wins**: **8 closed
+issues** showed *In progress* (#251, #297, #339, #341, #342, #378, #402, #415), and
+**#241 was OPEN while the board showed Done** — the dangerous direction, a ticked box over
+work that is not finished. All nine flipped.
+
+⚠ **ai-meta has 104 open issues, not 100** — `--limit 100` is a *cap*, not a page size, a
+trap already recorded for `gh issue list` and `gh project item-list`.
+
+### Two probes of mine that were wrong
+
+1. **The CI-gate table.** My first pass reported `catalog` as `|| true` (cannot fail). The
+   grep matched `|| true` inside **comments that explicitly say "NO `|| true`"** — comments
+   counting as code, the same false-positive family as comments counting as callers. The
+   corrected table: **3 of 8 Rust repos gate clippy** (`catalog`, `ehdb`, `signal-mesh`); 5
+   cannot fail ([#374](https://github.com/noetl/ai-meta/issues/374)).
+2. **`gh issue create --json`** is not supported and returned empty, which I nearly read as
+   a failure. Verified by listing before retrying — an empty return is not evidence either
+   way.
+
+### Issues reconciled
+
+Two untracked findings from the catalog object-type enumeration are now filed:
+
+* **[#446](https://github.com/noetl/ai-meta/issues/446)** — `subscription` is a first-class
+  catalog type in the server with **no `noetl.resource` row** for `noetl.catalog.kind`'s
+  foreign key to reference. Deliberately does *not* diagnose whether the FK is enforced on
+  prod; related evidence is that `'Playbook'` (875 rows) has no row either.
+* **[#447](https://github.com/noetl/ai-meta/issues/447)** — a **resource type is not a tool
+  kind**: two namespaces, 5(+1) vs **25**, with `agent`/`mcp` valid in one and *rejected* in
+  the other. Conflating them is what the catalog's first ingest allowlist did in spirit.
+
+Updated with re-measured state: **#343** (above), **#422** (reader DONE via server#495;
+**gauge still absent — 0 series in a 66,688-byte scrape**, so a real absence rather than an
+empty scrape; replay still absent), **#406** (both upstream waits still stand; closing it
+would lose the reason the exposure is accepted).
+
+### Catalog docs
+
+`catalog#23` — README rewritten to what is built (5 crates, the full API surface, the
+four-dataset invariant, the three reverse indexes, adiona as inspiration only, and a table
+of what was **consciously dropped**), a **CURRENT SCOPE banner** at the head of the spec
+because earlier sections still read as though adiona were the target, and the staged wiki
+page marked **STAGED NOT PUBLISHED** with the exact three publish steps.
+
+⚠ The `noetl/catalog` wiki repo still does not exist — `catalog.wiki.git` returns
+`Repository not found` because GitHub creates it only after a first page is saved through
+the **web UI**. One manual step, nobody can do it from a clone, and nothing claims
+otherwise.
+
 ## 2026-10-07 — catalog: scope corrected to noetl's own objects, API-only, no SQL
 
 catalog#19–#22. **142 tests**, fmt + `clippy -D warnings` clean, AC3 still exactly 4
