@@ -8,6 +8,73 @@ pick up where the last one ended.
 
 
 
+## 2026-10-07 — catalog: scope corrected to noetl's own objects, API-only, no SQL
+
+catalog#19–#22. **142 tests**, fmt + `clippy -D warnings` clean, AC3 still exactly 4
+`Dataset` impls.
+
+### Scope corrected (spec §2.9)
+
+**Generic catalog for noetl's internal object types. No SQL surface. API-only.** adiona is
+cited as inspiration for the relational/EAV patterns only — its schema is not mapped in,
+there is no DDL parser, the acceptance proof is not an adiona slice. Dropped: the
+`catalog-schema` DDL crate, the adiona round-trip test, further localization work.
+
+### The object types, discovered from `noetl.resource`
+
+Five seeded rows, and `noetl.catalog.kind` has a **FK to it**. Their `executable`/`catalog`
+flags map onto `ResourceType`'s two fields exactly — which is why those fields existed.
+`playbook`·t/t · `credential`·f/t · `mcp`·f/t · `agent`·t/t · `memory`·f/t, plus
+`subscription` as the sixth, de facto.
+
+⚠ Two findings for noetl/server: **`subscription` is not seeded in `noetl.resource`**
+while the server treats `kind: Subscription` as first-class (nothing for the FK to
+reference); and **a resource type is not a tool kind** — `ToolKind` has 25 variants, and
+`agent`/`mcp` are *rejected* tool kinds while being perfectly good resource types.
+
+### The allowlist is gone
+
+`matches!(type_name, "playbook" | "subscription")` **rejected four of noetl's own six
+types**. Every kind now registers, with reporting (`new_types`) replacing the gate.
+`SkipReason::UnknownKind` and its metric label were **deleted** — unreachable, and an
+unreachable skip reason is an inert series reading 0 forever. ⚠ That exposed a gap in my
+own guard: it checked each label was produced by *some arm*, hand-built —
+existence-vs-reachability inside a reachability test.
+
+### First-class relations, and three failures from one change
+
+`RelationKind::References(ForeignKey{…})`. Making the kind carry data broke the edge
+identity three ways, because both edge-key sites used `format!("{:?}", kind)`: one
+reference re-asserted with corrected metadata became **2 edges**; the reverse answer
+returned `"References(ForeignKey { nullable: false, … })"` as its kind *label*; and **a
+retraction matched nothing, leaving the edge unremovable**. Fixed with `discriminant()`.
+
+### `/api/catalog/*` — the only interface
+
+15 endpoints, four query shapes (by type / by attribute / by relation / by
+reverse-relation). **Every read returns the full set with its count, never a page** —
+RED-proven at the HTTP boundary by crippling each fold and watching a **200 OK carry a
+wrong answer**: `by attribute: 1 of 7`, `callers: 2 of 5`. The acceptance proof runs over
+HTTP with set equality, including a seventh unknown type accepted-and-reported.
+
+Auth mirrors the server: **503 when unconfigured** (no permissive default), 403 otherwise,
+constant-time. ⚠ The `unsafe_code = "forbid"` lint forced a better design — the token
+lives in `ApiState`, because the `std::env` version could only be tested by mutating a
+process global. ⚠ Writes serialize behind a `Mutex`: the honest shape of EHDB's
+single-writer assumption.
+
+AC10 **narrowed, not ticked**: its "no consumer on a serving path" half is closed, but the
+literal wording is about noetl/server's surface and execute path.
+
+### Two of my own mistakes
+
+**CI caught a race I introduced** — the metrics delta test read `scanned=+6` for a run that
+scanned 3, from a concurrent test sharing the process-global registry. The hazard was
+documented in a comment I wrote, in another file. RED: **2 of 8 runs failed without the
+lock, 0 of 8 with it**; a ~25% rate is why one local run passed. And **a test of mine was
+wrong while the code was right**: I expected `kind: "Invokes"` to be refused, but
+normalising it to canonical `invokes` is correct per #429.
+
 ## 2026-10-06 (night) — catalog: relations on real data, observability, AC audit, then a clean stop
 
 catalog#15-#18 merged on green. **120 tests**, fmt + `clippy -D warnings` clean, AC3 still
