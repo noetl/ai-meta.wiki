@@ -40,10 +40,24 @@ Everything in this block was read from the live system or the repo in one pass. 
 | chain bad states | **0** (diverged / fork / multiple_roots / stale_log) | `/metrics` |
 | eventlog divergence | **7**, `kind=count` only, with `mirror_attempt{unavailable}` **pinned at 2** | `/metrics` |
 
-⚠ The divergence pair is the reading, not the number: `unavailable` flat at 2 (the two
-env-only rolls of 2026-10-06) while `count` climbs means a **bounded deficit being
-re-counted**, not a leak — the comparator counts *comparisons*, not distinct diverged
-executions. Tracked in [#343](https://github.com/noetl/ai-meta/issues/343).
+⚠⚠ **CORRECTED 2026-10-07: there is NO mirror loss, and the shutdown drain already exists
+and works.** I previously wrote that `unavailable` counted lost batches, "one per roll".
+It does not — it is `AttemptOutcome::Retryable`, a *failed attempt that gets retried*. The
+arithmetic over a 22-hour window closes exactly:
+
+```
+enqueued 11330 = drained 11330,  shutdown_abandoned 0,  queue loss 0
+mirrored 11323 + recovered 7     = 11330   (every event reached the tier)
+parity   match 1332 / divergent 7 = 99.48% agreement
+```
+
+`flush_on_shutdown()` (`ehdb_eventlog_mirror_queue.rs:449`) is called from `main.rs:1464`
+on SIGTERM, and `shutdown_abandoned` is **0**. ⚠ I also attributed `unavailable=2` to rolls
+that happened **before this pod started** — a counter cannot record those. `divergent = 7`
+equals `recovered = 7`, consistent with a comparator sampling during a retry window (a
+timing artifact, the #325 family), though counters cannot prove the sets identical.
+[#343](https://github.com/noetl/ai-meta/issues/343) — no code change; the residual is
+comparator tuning, which is owner-gated.
 
 ⚠ The chain gates were disarmed at 18:36Z on 2026-10-06 and **re-armed at 19:23Z** when
 the "is it blocking?" test returned NO. Net state is the original baseline.

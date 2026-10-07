@@ -8,6 +8,55 @@ pick up where the last one ended.
 
 
 
+## 2026-10-07 (later) — #343: the drain already exists and loses nothing; my mechanism was wrong
+
+Set out to build the graceful-shutdown mirror drain. **It is already built, already called,
+and measurably working** — and the premise for needing it was my own error.
+
+### Measured on the serving pod, 22-hour window
+
+```
+enqueued             11330
+drained              11330
+shutdown_abandoned       0      <- the loss counter
+mirrored on 1st try  11323
+recovered on retry       7
+mirrored + recovered 11330      == enqueued ✅
+parity match          1332 / divergent 7   = 99.48% agreement
+```
+
+**Every enqueued event reached the tier.** `flush_on_shutdown()`
+(`ehdb_eventlog_mirror_queue.rs:449`) is called from `main.rs:1464` after
+`graceful_shutdown` on SIGTERM, and its own comment already states the stake: *"Dropping
+them on SIGTERM would produce a permanent `missing_event`."*
+
+### Three errors of mine, corrected
+
+1. **`attempt_total{outcome="unavailable"}` is not a loss counter.** It is
+   `AttemptOutcome::Retryable` — a failed attempt that gets retried. The counter to read it
+   against is `mirror_total{outcome="recovered"}`, which says all 7 affected batches
+   **succeeded**. I built a causal story ("one lost batch per roll") on a retry counter.
+2. **I attributed `unavailable=2` to rolls that predate the pod.** The pod started
+   19:23:33Z; a counter cannot record anything before that.
+3. ⚠ **The discriminator added *for this very issue* already answered the sub-question** —
+   `send_error_total{kind="timeout"} 1`, every other kind 0 — and was sitting unread while I
+   hypothesised. It exists because a prior session could not tell a timeout from a refused
+   connection.
+
+### What the divergences look like
+
+`divergent = 7` equals `recovered = 7`. A batch that fails and recovers on retry arrives
+**late**, so a comparator sampling in that window finds the tier short and records a
+`kind="count"` divergence — a **timing artifact of the retry path**, the same "two parity
+oracles disagree by construction" family as #325. ⚠ Not claimed as proven identity:
+counters cannot establish that, and proving it needs execution ids the metrics do not carry.
+
+### Disposition: no code change
+
+There is no drain to add and no loss to stop. Inventing a fix here would mean changing
+working code on a story the data refutes. The residual — whether the comparator should
+tolerate an in-flight retry window — re-tunes a paging alert and is owner-gated, like #325.
+
 ## 2026-10-07 — sync sweep: docs, wikis, issues and the board against the measured state
 
 Measure-first throughout; every claim below was read from the live system or the repo, not
