@@ -8,6 +8,73 @@ pick up where the last one ended.
 
 
 
+## 2026-10-07 (late) — three prod actions completed, and SIX defects in one playbook that all looked like "empty"
+
+All three items done and verified. The headline is not the completions — it is that
+`travel/playbooks/catalog/calendar/list` carried **six** separate defects, every one
+producing a **clean `COMPLETED`, 0 failed steps, and an empty result.**
+
+### ✅ 1. `calendar/list` re-registered against the LIVE project — v1 → v6
+
+| # | defect | PR |
+| :-- | :-- | :-- |
+| 1 | `kind: agent` — not one of the 25 `ToolKind` variants, it is in the reject list | #135 |
+| 2 | `gcp_project: noetl-demo-19700101` — retired, Firestore frozen since 2026-08-09 | #135 |
+| 3 | **no step named `start`** — rejected at parse time (`src/playbook/parser.rs:184`) | #136 |
+| 4 | the render step read fields at the top level; they live under `data` → **0 of 12** documents survived | #137 |
+| 5 | `{{ step.result }}` resolves to **nothing**; a child is read by the **bare step name** | #138 |
+| 6 | no `return_result` → the dispatch was **async**, the step got `{"status":"started"}` | #139 |
+
+⚠⚠ **#3 fires BEFORE tool-kind validation, so it masked #1.** My earlier report that
+fixing the tool kind made the playbook runnable was wrong, and only executing it showed
+that.
+
+⚠⚠ **#2 is why none of it was noticed.** A wrong GCP project returns an **empty
+collection, not a 404**, so one symptom covered five causes and never looked like a bug.
+
+⚠ **#6 was invisible to a 29-check guard** that execs each step's embedded `code:`. The
+step bodies were correct; only the *declaration* was wrong. Three of the new checks are
+therefore **structural over the YAML**, which no fixture can replace.
+
+**Proof it reads the live project** — same thread, same registered playbook, only
+`gcp_project` differing:
+
+| run | `gcp_project` | `event_count` | `documents_returned` |
+| :-- | :-- | --: | --: |
+| live | `shastaratech-noetl-prod` | **12** | **12** |
+| control | `noetl-demo-19700101` | **0** | **0** |
+
+Firestore holds exactly **12** documents at that path.
+
+### ✅ 2. Six Firestore composite indexes deployed
+
+Baseline **0**. Now **6, all `READY`**, and **set-equality exact** against
+`firestore.indexes.json`. `firebase` CLI is absent, so `gcloud firestore indexes
+composite create` was used; the account carries `roles/owner`, so no permission blocker.
+
+### ✅ 3. All 53 `adiona/*` playbooks registered
+
+**53/53 by set-equality**, all at **v1**, **0 rows removed**. Audited before registering:
+all 53 parse, 53 distinct paths, **only `kind: postgres`**, **all have a `start` step**,
+and **no GCP project pins** — they target external Postgres by keychain alias
+(`adiona_actor` ×49, `adiona_migrator` ×4), so the Firestore project does not apply to
+them. Catalog went 1395 → 1453; the +58 reconciles exactly as 53 adiona + the 5
+`calendar/list` versions.
+
+### ⚠ My own measurements that were wrong first
+
+- **Prod server is v3.123.2**, not the v3.122.0 my index claimed.
+- I read `registered=53, failed=0` and simultaneously printed "non-success: 53" — my
+  filter looked for `"success"` when the status word is `"registered"`.
+- Two probes returned a confident empty from a mistyped scratchpad path and from `cargo`
+  missing on the `PATH` I exported.
+- `mk() {…}` and `$K get pods` both died on zsh traps already in the index.
+
+The port-forward carried every prod reading, and the **negative control confirmed it**:
+killing the forward killed the probe.
+
+travel#135–#139 · ops#324 · wikis `84b8cc5` + `537f3d6`
+
 ## 2026-10-07 (evening) — the travel business catalog on Firestore, and three silent defects on the way there
 
 The business-catalog half of the two-catalog split, built where it belongs: **Firestore,
