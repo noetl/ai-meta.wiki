@@ -8,6 +8,67 @@ pick up where the last one ended.
 
 
 
+## 2026-10-06 (night) — catalog: relations on real data, observability, AC audit, then a clean stop
+
+catalog#15-#18 merged on green. **120 tests**, fmt + `clippy -D warnings` clean, AC3 still
+exactly 4 `Dataset` impls.
+
+### Relations, finally against a corpus that has them (#15)
+
+The relation path had **never run against real data**: the adiona 53 are leaf playbooks, so
+`relations=0` there is correct and proves nothing. Over `muno/*` it is **correct**, matching
+ground truth derived by reading the documents — **7 reference occurrences folding to 5 distinct
+edges** (`flights-details` names duffel twice, `profile` names firestore twice, and an edge
+asserted twice is one edge).
+
+⚠ Correction to my own figure: "36 registered `muno/*` playbooks" was the **prod catalog
+registration count**. `travel@origin/main` carries **12** documents with `muno/` paths, 4 of them
+with child references.
+
+What it surfaced: nothing answered **"what calls X"** — `mcp/firestore` has **2 callers** and
+finding them meant scanning every path. Third reverse index (`\u{1}to/<path>` in c2), still no
+fifth dataset.
+
+⚠⚠ **Three mutations, and the first two did not fire.** I predicted the hazard as "folding by
+`edge_key()` collapses all callers". Wrong twice: `edge_key()`'s reverse arm already keys on
+`from_path`, and `relations_to` never calls it. Only mutating `relations_to`'s **own** closure
+fired — **1 of 2** callers, and **1 of 40** on a shared dependency. A mutation that passes is not
+reassurance; it means the mutated thing was not holding the property up.
+
+### Observability (#16)
+
+11 series, **six non-test recorder call sites** verified by grep. ⚠⚠ With the unconditional pins
+removed the whole scrape is **155 bytes containing only `build_info`** — all three counter
+families pruned by `Registry::gather`, the shape in which the prod gateway served a 200 with zero
+bytes. ⭐ `build_info` surviving is precisely why it is the right discriminator: that scrape says
+*"the binary has the code and nothing is pinned or firing"*, a different diagnosis from empty.
+
+`reclaimed` is the one that matters — catalog#11 found the merge driver doubling disk and nothing
+would have shown it. ⚠ The counters are **per-process**, so a standalone `catalog metrics` is
+all-zero *by construction*; the subcommand says so rather than letting a zero be misread. No new
+knob, so no deployment-spec row owed.
+
+### The ten acceptance criteria, audited in code (#17)
+
+**9 cited, 1 deliberately open, 0 broken.** Each names a test function and the audit asserts it
+**exists in the file it claims** — proven by mutation (a renamed test + a missing file ⇒ `2 broken
+citations`). ⚠ **AC8 was covered but untraceable** — zero mentions of `AC8` anywhere while the
+behaviour and its test existed. AC1 and AC9 had **no test at all**, only prose. ⚠ AC1's naive form
+false-flags a `"SELECT 1;"` inside a YAML fixture — SQL in a document the catalog *catalogues*,
+not SQL it *runs*.
+
+### 🔴 Then a clean stop, because what remains is owner-gated
+
+* **AC10** needs a server consumer — nothing in `noetl/server` links `catalog-store`, so the crate
+  has no presence on any serving path.
+* **The `noetl/catalog` wiki repo does not exist**: `has_wiki=true` but `catalog.wiki.git` returns
+  `Repository not found`, because GitHub creates it only after a first page via the web UI.
+  Content is staged in-repo (#18) and ready to push. Needs a human with repo access.
+* Spec §13's four open questions (`noetl.registry` merge, DDL ownership, `Observed` write volume,
+  own PVC vs shared) are all decisions.
+
+Recorded in STATUS as the explicit stopping point rather than re-emitting a report.
+
 ## 2026-10-06 (late) — catalog: both reverse indexes, without a fifth dataset
 
 [catalog#13](https://github.com/noetl/catalog/pull/13) + [#14](https://github.com/noetl/catalog/pull/14).
