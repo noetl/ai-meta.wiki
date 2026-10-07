@@ -8,6 +8,64 @@ pick up where the last one ended.
 
 
 
+## 2026-10-07 (later still) — two catalogs: the line drawn, and a bleed found in my own fixtures
+
+Architectural clarification: **"catalog" names two different concerns in NoETL**, and
+conflating them is the one mistake worth designing against.
+
+| | **internal catalog** (`noetl/catalog`) | **business catalog** (not that repo) |
+| :-- | :-- | :-- |
+| holds | noetl's own objects — `playbook`, `credential`, `mcp`, `agent`, `memory`, `subscription` | domain data — hotels, flights, trips, items, categories, translations |
+| storage | **EHDB only**, no external datastore ever | **anything** — external Postgres, a third-party API, an object store |
+| interface | `/api/catalog/*` | a **playbook step**, under that playbook's policy block |
+
+> **The internal catalog holds the playbook that reads the business data. It never holds the
+> business data.**
+
+### ⚠ The bleed, in my own test fixtures
+
+Two files modelled **business entities as internal objects**, and I wrote both:
+
+* `foreign_key_identity.rs` — `table_row` with `categories/10`, `category_types/1`,
+  `trip_category/1`, `trips/100`: adiona's business rows. Re-fixtured onto real internal
+  references, `playbook → mcp` and `playbook → credential`.
+* `localization.rs` — `resource_type: "category"` with `category_name` in en/de/ka:
+  adiona's `categories` *and* its translations, business data twice over. Re-fixtured onto
+  `memory`, a real internal type.
+
+A fixture teaches what belongs in a store even though the store cannot tell the difference.
+Re-audited after: the only resource types in committed code are `playbook`, `subscription`
+and `memory`, and no business entity name appears anywhere.
+
+### Localization is the sharpest illustration
+
+It was added here citing adiona's **24 `_translate` / `_content` tables** — which are
+**business** tables. `adiona.item_content` carries `lang_code` in **external Postgres**, read
+by `adiona/playbooks/catalog_list.yaml` through `kind: postgres` + `auth: adiona_actor`. So
+no internal object type has a demonstrated localization need; the `lang` dimension is kept
+only because it is already built, tested and **inert**, and is not built on further.
+
+### The business catalog already exists — documented, not redesigned
+
+From real evidence in `noetl/travel`: **53** `adiona/playbooks/*.yaml` reach the external
+`adiona.*` schema via `kind: postgres`; flights/hotels/places/documents go through
+`mcp/duffel`, `mcp/hotelbeds`, `mcp/google-places`, `mcp/firestore`. That is exactly what
+`execution-model.md` already mandates — a data touch inside a playbook step under its policy
+block, credential by keychain alias. **The business catalog *is* that pattern, not a
+component to build.**
+
+### Why adiona was only ever inspiration
+
+Because **adiona *is* a business catalog**, and its relational model already lives on the
+business side. What the internal catalog took was structural — one polymorphic identity
+instead of a table per entity type, the EAV collapse, the self-referencing taxonomy, the
+typed value union. Its tables were never the target, which is why there is no DDL parser and
+why acceptance is set-equality over noetl's own objects.
+
+`catalog#25`. travel#72's registry note corrected too: the *model as an object* is plausibly
+internal, the **weights are neither** (object store, with a catalog holding the reference),
+and **training data drawn from the domain is business data that must not enter EHDB**.
+
 ## 2026-10-07 (later) — #343: the drain already exists and loses nothing; my mechanism was wrong
 
 Set out to build the graceful-shutdown mirror drain. **It is already built, already called,
