@@ -34,8 +34,20 @@ Two files modelled **business entities as internal objects**, and I wrote both:
   `memory`, a real internal type.
 
 A fixture teaches what belongs in a store even though the store cannot tell the difference.
-Re-audited after: the only resource types in committed code are `playbook`, `subscription`
-and `memory`, and no business entity name appears anywhere.
+⚠ **My first re-audit had a bad denominator and I published it.** It scanned one idiom,
+`resource_type: "x"`, found 15 literals and reported the types as *playbook, subscription,
+memory*. There are **three** idioms; with the helper constructors and `ResourceType::`
+literals the population is **46** and the set is **six** — `playbook`, `subscription`,
+`memory`, `credential`, `mcp`, `agent`. The narrow scan missed three of six, including both
+halves of the FK fixture it was meant to be checking. All six are internal types, so the
+conclusion held and the measurement did not.
+
+"No business entity name appears anywhere" is also false as written. By data vs prose:
+`categories` 4/4, `category_type` 3/3, `trip_category` 2/2, `table_row` 1/1, `item_content`
+1/1 — **all prose, zero as data.** The 11 mentions are doc-comments recording where the
+structural ideas came from, provenance worth keeping. Two more hits were substring artifacts
+of my own greps: 9 of 14 `trips` are `round_trips`, and every `flights` hit is the playbook
+**name** `muno/playbooks/flights-details`.
 
 ### Localization is the sharpest illustration
 
