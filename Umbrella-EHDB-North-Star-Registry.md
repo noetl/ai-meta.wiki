@@ -54,7 +54,8 @@ They are **flagged rather than started**.
 | :-- | :-- |
 | **ehdb v0.5.0** | ✅ tagged + released 2026-10-08, `FORMAT_VERSION` still 1 |
 | **server adoption** | ✅ **v3.125.0 live in prod** (`build_info{version="3.125.0"}`); v3.124.0 adopted the library, v3.125.0 exposed its metrics |
-| **P1–P6 capabilities** | ⚠ **adopted, NOT live.** `discover(`, `watch_since`, `register_kind`, `list_live_at` and `refresh_state_gauges` have **0** callers in `noetl/server` — the APIs exist in the linked library and nothing calls them |
+| **P1–P4 capabilities** | ✅ **REACHED in prod** (server v3.126.0). The server self-registers as `RuntimeKind::Server`, renews its lease (`heartbeat=4`, age reset 59s→6s), and serves `GET /api/runtime/topology` + `/watch`. `watch?after=<cursor>` is **quiet**, which is what makes it a watch rather than a scan |
+| **P5 / remaining P-work** | ⚠ workers, gateways and EHDB instances do **not** self-register yet; executions unregistered; `SecretRef` unused |
 | **state gauges** | ✅ **LIVE and verified in prod** on server **v3.125.0** — 34 `ehdb_l0_*` series, `manifest_parts=311` (a real reading, not decoration), `parts_under_replicated=0` |
 | **#391 compaction** | ⚠ **inapplicable to the server by construction** — it uses only `D1EventLog` (which deliberately does not opt in) and has **0** `VectorStore` references. This is why "existing behaviour unchanged" passes, and it is not a win to claim |
 

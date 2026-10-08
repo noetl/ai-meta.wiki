@@ -32,16 +32,20 @@ Everything in this block was read from the live system or the repo in one pass. 
 
 | | verified value | how |
 | :-- | :-- | :-- |
-| server | **v3.125.0** | `noetl_server_build_info{version="3.125.0"}` on the serving pod |
-| digest | `b1912d2d` | pod `imageID` (rolled by digest; prior `4ff11f5d`=v3.124.0, `49eb47fc`=v3.123.2) |
-| health | 1/1, **restarts 0** | pod status; `gen=58 observed=58`, `currentRev == updateRev` |
+| server | **v3.126.0** | `noetl_server_build_info{version="3.126.0"}` on the serving pod |
+| digest | `ca5ac571` | pod `imageID` (rolled by digest; prior `b1912d2d`=v3.125.0, `4ff11f5d`=v3.124.0, `49eb47fc`=v3.123.2) |
+| health | 1/1, **restarts 0** | pod status; `gen=59 observed=59`, `currentRev == updateRev` |
 | env count | **67 — name-set identical to the pre-roll baseline** | STS container env |
 | **EHDB library** | **v0.5.0** (`ehdb-feed` + `ehdb-l0`, both pins, `tag=v0.5.0#d61530b2`) | `Cargo.lock` on `noetl/server@main` |
 | **EHDB `FORMAT_VERSION`** | **1 — unchanged across the upgrade**, so the layout gate did not refuse the existing store | `release-ehdb` verification build |
 | **ehdb-l0 metrics** | ✅ **34 series scraping**, incl. all four C6 state gauges | `/metrics` on the serving pod (0 before v3.125.0 — the server never called the renderer) |
 | **`ehdb_l0_manifest_parts`** | **311** — non-zero and read from the live manifest, so the gauge is reading real state rather than pinned-at-zero decoration (~576 KB held, per the ~1.8 KB/part model) | `/metrics` |
 | **`ehdb_l0_parts_under_replicated`** | **0** — the signal that had no reporter now reports, and reports healthy | `/metrics` |
-| ⚠ **P1–P6 APIs** | **adopted, NOT reached** — `discover`/`watch_since`/`register_kind`/`list_live_at` have **0** callers in the server | grep of `noetl/server@main` |
+| **D8 runtime registry** | ✅ **REACHED** — the server self-registers and renews its lease: `noetl_runtime_registry_total{registered}=1`, `{heartbeat}=4`, lease age **reset 59s → 6s** | `/metrics` + `GET /api/runtime/topology` |
+| **discovery surface** | ✅ `GET /api/runtime/topology` → `200`, `live_total=1`, `Server: noetl-server-rust-embedded-0:2 noetl-server/3.126.0`, `unknown_timestamp=0` | live probe |
+| **`watch_since`** | ✅ `/api/runtime/watch?after=0` → 5 ops `{Register:1, Heartbeat:4}`; `after=5` → **count=0, QUIET** (a watch, not a scan) | live probe |
+| ⚠ **remaining P-work** | workers / gateways / EHDB do **not** self-register yet (`discover(Worker)` empty); executions unregistered; `SecretRef` unused | grep + live topology |
+| ⚠ **auth gate mode** | the `/api/runtime/*` layer **is** attached, but `NOETL_INTERNAL_AUTH_MODE` is absent so the gate is in **shadow** and rejects nothing — same posture as every other gated route (#303) | STS env + an unauthenticated 200 |
 | ⚠ **#391 compaction** | **inapplicable by construction** — the server uses only `D1EventLog` (does not opt in) and has **0** `VectorStore` refs, so `records_superseded = 0` is the correct reading | grep + `/metrics` |
 | what v3.124.0 actually changed | the **`ToolSpec.params` sequence fix** — it rejected all **53 adiona playbooks**, which are now runnable in prod | `git log v3.123.2..v3.124.0` = 2 commits |
 | chain gates | **ARMED and working** — `NOETL_CHAIN_{POPULATE,ADVANCE,SOURCE}` present in the process; `chain_populate{extended}=229` | `kubectl exec … env` + `/metrics` |
