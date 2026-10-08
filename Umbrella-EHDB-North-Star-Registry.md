@@ -48,6 +48,19 @@ link. Existence is not reachability.
 P7/P8 change durability or safety semantics, so each wants its own spec and prod sign-off.
 They are **flagged rather than started**.
 
+## ⚠ Shipped vs live — read this before quoting a phase as done
+
+| | |
+| :-- | :-- |
+| **ehdb v0.5.0** | ✅ tagged + released 2026-10-08, `FORMAT_VERSION` still 1 |
+| **server adoption** | ✅ v3.124.0, both pins moved together, **live in prod** (`build_info{version="3.124.0"}`) |
+| **P1–P6 capabilities** | ⚠ **adopted, NOT live.** `discover(`, `watch_since`, `register_kind`, `list_live_at` and `refresh_state_gauges` have **0** callers in `noetl/server` — the APIs exist in the linked library and nothing calls them |
+| **state gauges** | ⚠ **not scraping on v3.124.0** — 0 `ehdb_l0_*` series; the server never called the renderer. Wired in **v3.125.0** |
+| **#391 compaction** | ⚠ **inapplicable to the server by construction** — it uses only `D1EventLog` (which deliberately does not opt in) and has **0** `VectorStore` references. This is why "existing behaviour unchanged" passes, and it is not a win to claim |
+
+*Adopting a library is not reaching its capability.* Deploy log:
+[noetl/ai-meta#456](https://github.com/noetl/ai-meta/issues/456).
+
 ## Recent activity
 
 | date | what | where |

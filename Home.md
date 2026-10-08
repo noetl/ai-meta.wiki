@@ -22,7 +22,7 @@ what's in flight, what shipped, what's next.
 [server-wiki]: https://github.com/noetl/server/wiki
 [ops-wiki]: https://github.com/noetl/ops/wiki
 
-## ✅ Verified state — measured 2026-10-07, not read from notes
+## ✅ Verified state — measured 2026-10-08, not read from notes
 
 Everything in this block was read from the live system or the repo in one pass. The
 *Sessions log* below is an append-only history where each entry was correct on its date;
@@ -32,10 +32,15 @@ Everything in this block was read from the live system or the repo in one pass. 
 
 | | verified value | how |
 | :-- | :-- | :-- |
-| server | **v3.123.2** | `noetl_server_build_info{version="3.123.2"}` on the serving pod |
-| digest | `49eb47fc` | pod `imageID` |
-| health | 1/1, **restarts 0** | pod status |
-| env count | **67** | STS container env |
+| server | **v3.124.0** | `noetl_server_build_info{version="3.124.0"}` on the serving pod, read 2026-10-08T19:1xZ |
+| digest | `4ff11f5d` | pod `imageID` (rolled by digest 19:16:50Z from `49eb47fc` = v3.123.2) |
+| health | 1/1, **restarts 0** | pod status; `gen=57 observed=57`, `currentRev == updateRev` |
+| env count | **67 — name-set identical to the pre-roll baseline** | STS container env |
+| **EHDB library** | **v0.5.0** (`ehdb-feed` + `ehdb-l0`, both pins, `tag=v0.5.0#d61530b2`) | `Cargo.lock` on `noetl/server@main` |
+| **EHDB `FORMAT_VERSION`** | **1 — unchanged across the upgrade**, so the layout gate did not refuse the existing store | `release-ehdb` verification build |
+| ⚠ **ehdb-l0 metrics** | **NOT scraping — 0 `ehdb_l0_*` series on prod** | `/metrics` on the serving pod; the server never called the renderer. Fixed in **v3.125.0**, not yet rolled |
+| ⚠ **P1–P6 / state gauges** | **adopted, NOT live** — `discover`/`watch_since`/`register_kind`/`list_live_at`/`refresh_state_gauges` have **0** callers in the server | grep of `noetl/server@main` |
+| what v3.124.0 actually changed | the **`ToolSpec.params` sequence fix** — it rejected all **53 adiona playbooks**, which are now runnable in prod | `git log v3.123.2..v3.124.0` = 2 commits |
 | chain gates | **ARMED and working** — `NOETL_CHAIN_{POPULATE,ADVANCE,SOURCE}` present in the process; `chain_populate{extended}=229` | `kubectl exec … env` + `/metrics` |
 | chain bad states | **0** (diverged / fork / multiple_roots / stale_log) | `/metrics` |
 | eventlog divergence | **7**, `kind=count` only, with `mirror_attempt{unavailable}` **pinned at 2** | `/metrics` |
