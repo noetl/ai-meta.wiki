@@ -8,6 +8,110 @@ pick up where the last one ended.
 
 
 
+## 2026-10-08 — the registry became discoverable, and five measurement gaps closed
+
+**Umbrella:** [#455](https://github.com/noetl/ai-meta/issues/455) ·
+[Umbrella: EHDB north-star registry](Umbrella-EHDB-North-Star-Registry)
+**Landed:** ehdb [#385](https://github.com/noetl/ehdb/pull/385),
+[#386](https://github.com/noetl/ehdb/pull/386),
+[#387](https://github.com/noetl/ehdb/pull/387) · ehdb-wiki `916e947`
+**Filed:** [ehdb#388](https://github.com/noetl/ehdb/issues/388),
+[ehdb#389](https://github.com/noetl/ehdb/issues/389)
+**1,188 tests passing**, clippy `-D warnings` clean.
+
+### North star P2–P5
+
+`RuntimeKind {Server, Gateway, Ehdb, Worker, Playbook, Execution}` with
+**`discover(kind, now, ttl)`** turns D8 from a worker table into a service registry —
+without discovery by kind, *"where are the gateways"* means inferring kind from the shape of
+an id, which is a naming convention masquerading as a schema. `watch_since` gives a
+resumable cursor whose load-bearing property is that **resuming returns nothing when nothing
+changed** (a watch that re-delivers the whole log every poll is a scan, and the two look
+identical in any test that only polls from 0). An `Execution` registers ephemerally and
+vanishes **by not being renewed** — no tombstone, no reaper. `SecretRef` is
+`provider://path[#version]` and **cannot render material, because the type never holds
+any**.
+
+⚠⚠ **A real bug the tests caught:** `heartbeat` reset the kind to `Worker`, so a renewed
+`Execution` silently stopped being discoverable **one heartbeat after registration** — a
+registration that disappears while being actively renewed.
+
+⚠ **An inert guard in my own new code:** disabling `MATERIAL_MARKERS` entirely left every
+test green, because each material case was refused by a *different* rule. Fixed by adding
+the three cases only it can catch — material smuggled inside an otherwise valid reference.
+
+### The measurement pass
+
+⭐ **Memory is O(parts), not O(records)** — exponent **0.52**, fitting ~16.6 KB fixed +
+~1.8 KB per part, so 1 M records at `seal_max_records=1024` holds ~**1.7 MiB**. Part count
+is the memory signal and **merge is the memory control**. The control ran *first*, because a
+counting allocator that is not installed reports a confident **0 bytes of growth** — which
+is also the ideal result.
+
+⚠⚠ **No `ehdb-l0` test had ever spawned a thread.** The engine is a single writer by
+construction (`append_record(&mut self)`), and throughput *falls* 10% from 1 to 8 threads.
+And **a shared `AtomicU64` sequencer plus a `Mutex` is not sufficient**: minting the sort key
+before taking the append lock reorders **547 of 1,600 appends (34.2%)** while losing and
+duplicating **exactly nothing** — ids stay unique and dense, only their order is wrong,
+which is why it is invisible in production. That is
+[#362](https://github.com/noetl/ai-meta/issues/362)'s mechanism, the one that rolled back
+the v0.4.4 chain-store ramp, reproduced in **20 ms**. My own first draft asserted the
+sequencer was safe.
+
+⚠⚠ **A standing replication deficit was invisible.** The uploader assigns
+`p.replicas = locations` — the *successful* writes only — so a part holding **1 of 2** copies
+is `is_durable()`, `on_upload_done` fires, and the age-based durability window reports it
+**done**. `replica_writes` cannot fill the gap: cumulative, so it climbs while the deficit
+stands. New `parts_under_replicated` gauge, proven with a write-refusing substrate.
+
+⚠⚠ **Batching is worth 530x** on the drain path (1.353 s vs 2.55 ms for 4,000 records) —
+what [#344](https://github.com/noetl/ai-meta/issues/344)'s never-batching relay cost. And
+the batch cap that fixed [#298](https://github.com/noetl/ai-meta/issues/298)'s unbounded
+memory makes a drain **above** the cap quadratic (exponent 2.06). Both real; the tradeoff
+had never been measured.
+
+⚠ **`poll_assign` without acking is 2.86x slower than with** — the expiry scan walks the
+whole in-flight `BTreeMap` (keyed by sort key, not deadline) on every poll, so lazy acking
+is O(n²) in the consumer. Doing less work costs more.
+
+⚠ **`inflight` is not derivable from lag**: measured lag **10** with 0 in flight (stalled)
+and lag **10** with 4 in flight (busy) — identical lag, opposite conditions. The accessor had
+existed all along with **no `render_*` emitting it**.
+
+### Benches now run in CI
+
+CI ran `cargo bench --no-run` — it compiled every bench and executed none. **Running them is
+most of the value**, because each case asserts in its timed region that it got the records it
+claims; that is what caught `ChangeFeed::poll` returning **2,000 of a 10,000** backlog.
+`ci/bench_ratios.py` gates the **denominator** (`expected=13 parsed=13`) and
+**monotonicity**, and *reports* the headline ratios — gating those would fail CI the day
+somebody improves the drain path.
+
+⭐ **Cross-machine, first run:** batch ordering **530.5x local vs 528.3x on the runner**
+(machine-independent); per-poll cost **32.0x vs 16.4x** (factor of two). A "per-poll ≥ 25x"
+threshold would have failed on the runner, not the code.
+
+### ⚠ Six of my own instruments were wrong before they were right
+
+A part count that matched the `parts` *directory* (**1 part for 16,000 records**, wrong by
+~60x and plausible-looking); a `println!` whose labels did not match its arguments, printing
+`under_replicated=200` on a single healthy replica; a `SERIES` row count of 10 against a real
+**31**, because only 10 rows are short enough for rustfmt to keep the string on the
+opening-paren line — **a line-oriented grep over Rust source counts formatting, not code**; a
+gauge called inert by a test dataset that defines no `dedupe_key`; a "not measured yet" list
+that understated work already shipped; and an awk summary printing `failed=0` with a FAILED
+line on screen, because `ok.` and `FAILED.` shift the field positions.
+
+### ⚠ Owner decision surfaced, not actioned
+
+`noetl/server` pins **both** `ehdb-feed` and `ehdb-l0` at **`v0.4.5`**, and the two must move
+together (different tags put two `ehdb-l0` versions in the graph). ehdb has **no
+`semantic-release.yml`**, so its tag is manual. **None of P1–P5 or the new gauges reach the
+server until a tag is cut and both pins move.** P7 (unsealed-tail replication) and P8 (writer
+election + fencing) remain **specced and deliberately not started**.
+
+---
+
 ## 2026-10-07 (late) — three prod actions completed, and SIX defects in one playbook that all looked like "empty"
 
 All three items done and verified. The headline is not the completions — it is that
