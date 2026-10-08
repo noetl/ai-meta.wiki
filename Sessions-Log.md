@@ -110,6 +110,35 @@ together (different tags put two `ehdb-l0` versions in the graph). ehdb has **no
 server until a tag is cut and both pins move.** P7 (unsealed-tail replication) and P8 (writer
 election + fencing) remain **specced and deliberately not started**.
 
+### Later the same day — ehdb#391 and release automation
+
+[ehdb#392](https://github.com/noetl/ehdb/pull/392) + [ehdb#393](https://github.com/noetl/ehdb/pull/393).
+
+**RED first:** 2,400 records before, 2,400 after — the merge ran and collapsed nothing.
+`Dataset::supersede_key` + a compacting `merge_once`: **4,608 stored records / 65.02 ms →
+500 / 7.13 ms**, converging to exactly the live set, per-record cost identical across every
+sealed row.
+
+⚠⚠ **Eligibility was narrower than the issue assumed.** Only `VectorDataset` may opt in.
+**`RuntimeDataset` (D8) is disqualified by `watch_since`** — the op-log reader I added in P2
+— because compacting it would delete the history a watcher resumes from. **One history
+reader disqualifies a dataset.**
+
+**ehdb is releasable.** It had no release automation; every `v0.4.x` tag was hand-pushed.
+GH006 and the bot-tag-doesn't-trigger trap are both avoided by construction. ⚠⚠ Gated off
+behind `EHDB_RELEASE_ENABLED` and verified by merging: the job **skipped**, tag still
+**v0.4.5**. Next version computes as **v0.5.0** — cutting it and moving the server's two
+pins together is an owner decision, and nothing reaches prod until it happens.
+
+⭐ The dry-run guard **caught a real defect in its own first two runs**: semantic-release
+reads its branch from **env-ci** (`GITHUB_REF`), not git HEAD, so a `pull_request` event
+reported `refs/pull/N/merge`, matched no `--branches`, analysed nothing — and exited **0**.
+Checking out the head ref changed nothing, which located the mechanism.
+
+⚠ #393's first push produced **zero workflow runs** at all; an empty commit dispatched it.
+Same symptom as catalog#28's "zero CI runs ever dispatched" — several probes went into
+hunting a YAML defect that did not exist.
+
 ---
 
 ## 2026-10-07 (late) — three prod actions completed, and SIX defects in one playbook that all looked like "empty"

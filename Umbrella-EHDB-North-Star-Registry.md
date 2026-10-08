@@ -56,6 +56,8 @@ They are **flagged rather than started**.
 | 2026-10-08 | **B6/B7**: memory is **O(parts) not O(records)**; concurrency measured for the first time | [ehdb#386](https://github.com/noetl/ehdb/pull/386) |
 | 2026-10-08 | **B8/C6/D5**: drain benches (**530x**), state gauges, benches running in CI | [ehdb#387](https://github.com/noetl/ehdb/pull/387) |
 | 2026-10-08 | **P6**: recall is **1.0 by construction**; query cost is **O(ops) not O(live points)**; compaction **cannot** help | [ehdb#390](https://github.com/noetl/ehdb/pull/390) |
+| 2026-10-08 | **ehdb#391**: `Dataset::supersede_key` — compaction takes 4,608 records / 65.02 ms to **500 / 7.13 ms** | [ehdb#392](https://github.com/noetl/ehdb/pull/392) |
+| 2026-10-08 | **release automation** — ehdb had none; now gated off behind `EHDB_RELEASE_ENABLED`, verified skipped, tag still v0.4.5 | [ehdb#393](https://github.com/noetl/ehdb/pull/393) |
 | 2026-10-08 | findings filed: [ehdb#388](https://github.com/noetl/ehdb/issues/388) lazy-ack O(n²), [ehdb#389](https://github.com/noetl/ehdb/issues/389) drain attribution + the #298 cap tradeoff | — |
 
 ## What the measurement pass actually found
@@ -100,12 +102,30 @@ it*, 378x over the same 500 written once.
 primitive**, and it is **broader than vectors**: `RuntimeStore`'s D8 folds and the catalog's
 attribute/relation folds share the pattern. [ehdb#391](https://github.com/noetl/ehdb/issues/391).
 
+⭐⭐ **ehdb#391 is closed, and the eligibility answer was narrower than expected.** The
+compacting merge works — **4,608 stored records / 65.02 ms → 500 / 7.13 ms**, converging to
+exactly the live set, with per-record cost identical across every sealed row. But of the
+three consumers the issue named, only **one** may opt in: **`RuntimeDataset` (D8) is
+disqualified by `watch_since`**, the op-log reader added in P2, because compacting it would
+delete the history a watcher resumes from. **One history reader disqualifies a dataset.**
+`D1EventLog` is excluded by platform rule. The catalog folds remain a candidate but that is
+the catalog's semantic call.
+
+✅ **ehdb is releasable.** It had no release automation at all — every `v0.4.x` tag was
+pushed by hand. `semantic-release.yml` + `release-ehdb` now exist and avoid both known traps
+**by construction**: `.releaserc.json` omits `@semantic-release/git` so GH006 cannot occur,
+and the tag workflow is dispatched explicitly because a `GITHUB_TOKEN`-pushed tag does not
+trigger workflows. ⚠⚠ **Gated off** behind `EHDB_RELEASE_ENABLED` and verified by merging
+it: the job ran on main and was **skipped**, tag still **v0.4.5**.
+
 ## Next concrete steps
 
-1. **[ehdb#391](https://github.com/noetl/ehdb/issues/391) — the key-level compaction hook.**
-   The highest-value next piece, because three separate consumers (vectors, the D8 registry,
-   the catalog folds) all pay O(ops) per read today with no way to reclaim history. An ANN
-   index would be premature while this stands.
+1. ⚠⚠ **OWNER DECISION — cut v0.5.0 and move the server's pins.** The next version computes
+   as **v0.5.0**. `noetl/server` pins **both** `ehdb-feed` and `ehdb-l0` at `v0.4.5` and they
+   **must move together** (different tags put two `ehdb-l0` versions in one graph); the server
+   also *vendors* ehdb-feed, so the bump needs re-vendoring. Until this happens **none of
+   P1–P6, the state gauges, or the compaction fix reaches prod.** Enable with
+   `EHDB_RELEASE_ENABLED=true`, or one `workflow_dispatch` with `dry_run=false`.
 2. **A5** — fold determinism has **no engine-side enforcement point**. It is measured and
    proven order- and completeness-sensitive by test, but nothing in the engine refuses or
    counts a non-deterministic fold at runtime.
