@@ -41,7 +41,7 @@ link. Existence is not reachability.
 | **P3** | `watch(after_seq)` poll API + stated latency | low | ✅ ehdb#385 |
 | **P4** | ephemeral execution registration with TTL | low | ✅ ehdb#385 |
 | **P5** | `secret_ref` type + refuse-material validation | low | ✅ ehdb#385 |
-| **P6** | vectors on catalog objects + **recall@k** | med | ⬜ next |
+| **P6** | vectors on catalog objects + **recall@k** | med | ✅ [ehdb#390](https://github.com/noetl/ehdb/pull/390) — and it **reframed the deliverable** |
 | **P7** | **unsealed-tail replication** | **high** | ⬜ specced, deliberately not started |
 | **P8** | writer election + fencing on the production path | **high** | ⬜ specced, deliberately not started |
 
@@ -55,6 +55,7 @@ They are **flagged rather than started**.
 | 2026-10-08 | **P2–P5**: `RuntimeKind`, `discover(kind, now, ttl)`, `watch_since`, ephemeral units, `SecretRef` | [ehdb#385](https://github.com/noetl/ehdb/pull/385) |
 | 2026-10-08 | **B6/B7**: memory is **O(parts) not O(records)**; concurrency measured for the first time | [ehdb#386](https://github.com/noetl/ehdb/pull/386) |
 | 2026-10-08 | **B8/C6/D5**: drain benches (**530x**), state gauges, benches running in CI | [ehdb#387](https://github.com/noetl/ehdb/pull/387) |
+| 2026-10-08 | **P6**: recall is **1.0 by construction**; query cost is **O(ops) not O(live points)**; compaction **cannot** help | [ehdb#390](https://github.com/noetl/ehdb/pull/390) |
 | 2026-10-08 | findings filed: [ehdb#388](https://github.com/noetl/ehdb/issues/388) lazy-ack O(n²), [ehdb#389](https://github.com/noetl/ehdb/issues/389) drain attribution + the #298 cap tradeoff | — |
 
 ## What the measurement pass actually found
@@ -84,12 +85,27 @@ and lag **10** with 4 in flight (busy) — identical lag, opposite operational c
 at `seal_max_records=1024` holds ~**1.7 MiB**. Part count is the memory signal and **merge
 is the memory control**.
 
+⭐⭐ **P6 reframed its own deliverable.** `top_k` is an **exact brute-force scan**, so
+**recall@k is 1.0 by construction** — a reported 1.0 proves only that an exhaustive scan was
+exhaustive, and recall becomes falsifiable when an ANN index exists and **not before**. The
+number that actually bounds the design is **cost**, and it tracks **op-log depth rather than
+live points**: 500 points re-embedded 10x (5,000 ops) costs **64.9 ms**, within **2%** of
+5,000 written once (**66.1 ms**) — so *re-embedding a collection is as expensive as growing
+it*, 378x over the same 500 written once.
+
+⚠⚠ **And compaction cannot fix it.** A merge made the 10x case **9% worse**, because
+`live_points` reads every op ever written and folds latest-wins, `VectorDataset` has no
+`dedupe_key`, and **the `Dataset` trait exposes no supersede hook at all** — merge combines
+**parts**, not keys. The prerequisite for vectors at scale is a **key-level compaction
+primitive**, and it is **broader than vectors**: `RuntimeStore`'s D8 folds and the catalog's
+attribute/relation folds share the pattern. [ehdb#391](https://github.com/noetl/ehdb/issues/391).
+
 ## Next concrete steps
 
-1. **P6** — attach embeddings to catalog objects, a similarity-ranked query path, and an
-   **honest recall@k** against a known-answer set. The arithmetic already exists in three
-   places (`ehdb-l0::cosine`, `ehdb-reference`, `ehdb-retrieval`); what is missing is
-   integration and a recall number. *"Semantic search works" is unfalsifiable without one.*
+1. **[ehdb#391](https://github.com/noetl/ehdb/issues/391) — the key-level compaction hook.**
+   The highest-value next piece, because three separate consumers (vectors, the D8 registry,
+   the catalog folds) all pay O(ops) per read today with no way to reclaim history. An ANN
+   index would be premature while this stands.
 2. **A5** — fold determinism has **no engine-side enforcement point**. It is measured and
    proven order- and completeness-sensitive by test, but nothing in the engine refuses or
    counts a non-deterministic fold at runtime.
