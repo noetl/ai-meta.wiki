@@ -32,14 +32,17 @@ Everything in this block was read from the live system or the repo in one pass. 
 
 | | verified value | how |
 | :-- | :-- | :-- |
-| server | **v3.124.0** | `noetl_server_build_info{version="3.124.0"}` on the serving pod, read 2026-10-08T19:1xZ |
-| digest | `4ff11f5d` | pod `imageID` (rolled by digest 19:16:50Z from `49eb47fc` = v3.123.2) |
-| health | 1/1, **restarts 0** | pod status; `gen=57 observed=57`, `currentRev == updateRev` |
+| server | **v3.125.0** | `noetl_server_build_info{version="3.125.0"}` on the serving pod |
+| digest | `b1912d2d` | pod `imageID` (rolled by digest; prior `4ff11f5d`=v3.124.0, `49eb47fc`=v3.123.2) |
+| health | 1/1, **restarts 0** | pod status; `gen=58 observed=58`, `currentRev == updateRev` |
 | env count | **67 — name-set identical to the pre-roll baseline** | STS container env |
 | **EHDB library** | **v0.5.0** (`ehdb-feed` + `ehdb-l0`, both pins, `tag=v0.5.0#d61530b2`) | `Cargo.lock` on `noetl/server@main` |
 | **EHDB `FORMAT_VERSION`** | **1 — unchanged across the upgrade**, so the layout gate did not refuse the existing store | `release-ehdb` verification build |
-| ⚠ **ehdb-l0 metrics** | **NOT scraping — 0 `ehdb_l0_*` series on prod** | `/metrics` on the serving pod; the server never called the renderer. Fixed in **v3.125.0**, not yet rolled |
-| ⚠ **P1–P6 / state gauges** | **adopted, NOT live** — `discover`/`watch_since`/`register_kind`/`list_live_at`/`refresh_state_gauges` have **0** callers in the server | grep of `noetl/server@main` |
+| **ehdb-l0 metrics** | ✅ **34 series scraping**, incl. all four C6 state gauges | `/metrics` on the serving pod (0 before v3.125.0 — the server never called the renderer) |
+| **`ehdb_l0_manifest_parts`** | **311** — non-zero and read from the live manifest, so the gauge is reading real state rather than pinned-at-zero decoration (~576 KB held, per the ~1.8 KB/part model) | `/metrics` |
+| **`ehdb_l0_parts_under_replicated`** | **0** — the signal that had no reporter now reports, and reports healthy | `/metrics` |
+| ⚠ **P1–P6 APIs** | **adopted, NOT reached** — `discover`/`watch_since`/`register_kind`/`list_live_at` have **0** callers in the server | grep of `noetl/server@main` |
+| ⚠ **#391 compaction** | **inapplicable by construction** — the server uses only `D1EventLog` (does not opt in) and has **0** `VectorStore` refs, so `records_superseded = 0` is the correct reading | grep + `/metrics` |
 | what v3.124.0 actually changed | the **`ToolSpec.params` sequence fix** — it rejected all **53 adiona playbooks**, which are now runnable in prod | `git log v3.123.2..v3.124.0` = 2 commits |
 | chain gates | **ARMED and working** — `NOETL_CHAIN_{POPULATE,ADVANCE,SOURCE}` present in the process; `chain_populate{extended}=229` | `kubectl exec … env` + `/metrics` |
 | chain bad states | **0** (diverged / fork / multiple_roots / stale_log) | `/metrics` |

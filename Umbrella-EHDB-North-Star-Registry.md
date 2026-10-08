@@ -53,9 +53,9 @@ They are **flagged rather than started**.
 | | |
 | :-- | :-- |
 | **ehdb v0.5.0** | ✅ tagged + released 2026-10-08, `FORMAT_VERSION` still 1 |
-| **server adoption** | ✅ v3.124.0, both pins moved together, **live in prod** (`build_info{version="3.124.0"}`) |
+| **server adoption** | ✅ **v3.125.0 live in prod** (`build_info{version="3.125.0"}`); v3.124.0 adopted the library, v3.125.0 exposed its metrics |
 | **P1–P6 capabilities** | ⚠ **adopted, NOT live.** `discover(`, `watch_since`, `register_kind`, `list_live_at` and `refresh_state_gauges` have **0** callers in `noetl/server` — the APIs exist in the linked library and nothing calls them |
-| **state gauges** | ⚠ **not scraping on v3.124.0** — 0 `ehdb_l0_*` series; the server never called the renderer. Wired in **v3.125.0** |
+| **state gauges** | ✅ **LIVE and verified in prod** on server **v3.125.0** — 34 `ehdb_l0_*` series, `manifest_parts=311` (a real reading, not decoration), `parts_under_replicated=0` |
 | **#391 compaction** | ⚠ **inapplicable to the server by construction** — it uses only `D1EventLog` (which deliberately does not opt in) and has **0** `VectorStore` references. This is why "existing behaviour unchanged" passes, and it is not a win to claim |
 
 *Adopting a library is not reaching its capability.* Deploy log:
