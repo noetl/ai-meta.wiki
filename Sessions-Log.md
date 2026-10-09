@@ -8,6 +8,98 @@ pick up where the last one ended.
 
 
 
+## 2026-10-09 (later) — a retention + archival tier, proven against a real GCS emulator
+
+**Umbrella:** [#459](https://github.com/noetl/ai-meta/issues/459) (new) · closes
+[#457](https://github.com/noetl/ai-meta/issues/457)
+**Landed:** [server#508](https://github.com/noetl/server/pull/508) ·
+[#509](https://github.com/noetl/server/pull/509) ·
+[#510](https://github.com/noetl/server/pull/510) ·
+spec `noetl/ehdb design/retention-archival-tier.md` ·
+noetl-server-wiki `35fe938`
+**Also filed:** [#458](https://github.com/noetl/ai-meta/issues/458)
+**1440 tests, clippy clean. Flags default-off — nothing in prod deletes anything.**
+
+### The audit came first, and it halved the work
+
+Four things already existed and were **not rebuilt**: the retention **planner**
+(`plan_retention` — drops whole parts below a sort-key floor and **never splits a part**),
+its **executor** (`apply_retention`), a **GCS client already live in prod**
+(`ObjectBackend`/`GcsBackend`, ADC via Workload Identity, 21,569 objects written), and the
+archive bucket itself. So: no new object client, no new auth, no credential handling.
+
+⚠⚠ Four did not exist: **no cloud `DurableSubstrate`** (only `LocalFs` + `InMemory`, so
+nothing goes off-box and prod's "second replica" is the **same PVC**); **`apply_retention`
+had zero callers in the server** — built-and-dormant, the
+[#332](https://github.com/noetl/ai-meta/issues/332) pattern, verified with a control grep;
+no time- or completion-based floor; no per-execution layout, date index or config.
+
+### The constraint that shaped the design
+
+`partition = shard_for_execution(execution_id, 1)` and `index_key = execution_id`, so **a
+part holds many executions interleaved by append sequence**. An execution owns no part,
+`execution_bloom` cannot enumerate, and ⚠⚠ **dropping an old part would destroy the early
+events of a still-running execution** — data loss, since `noetl.event` is append-only with
+replay as the source of truth.
+
+**Resolution:** archive **per execution** (exact), prune **per part** (coarse), with a
+**floor** as the bridge — `min(global_sequence)` over everything not yet safe to prune.
+
+### Proven, on a real engine and a real emulator
+
+```
+BEFORE: parts=9 bytes=10736
+pinned floor: keep_from=2, pinned by execution 1002 (2 of 3 safe)
+  dropped=0                        ← nothing pruned while a live execution is unarchived
+  live events: 20 of 20 survive    ← the data-loss case, proven impossible
+open floor: keep_from=101 (all archived)
+  dropped=9  parts 9→0  bytes 10736→0  reclaimed=10736
+```
+
+Against fake-gcs-server through the production client: 120 records round-tripped
+set-equal; `date=…` listing `keys_seen=12 ids=12 unrecognised=0`; and with the hot store
+pruned, **served from archive 6 of 6** and **fetched 6 of 6 discovered ids**. Verified
+independently with curl so my own reader was not the only witness.
+
+### ⭐ The bug my own test caught
+
+The all-archived floor branch used `max(min_sequence)+1` — the highest **first** sequence,
+far below the log tip — so a fully-archived log reclaimed **nothing while every call
+returned `Ok`**. Caught **only** because the end-to-end test asserts on *reclaimed bytes*
+rather than on the call succeeding.
+
+### ⚠⚠ Two scope corrections I made rather than let stand
+
+- The store this prunes is a **SHADOW**. Verified with a control grep: its only readers are
+  the shadow writer and the parity verifier, and `GET /api/executions/{id}` reads Postgres
+  `noetl.event`, which is append-only and never purged. **So pruning it cannot make API
+  history unreadable**, and wiring a retrieval fall-through into that endpoint would have
+  been an instrument that cannot see its own target. The archive routes are for
+  EHDB-format history, which is a real need — just a narrower one than the brief assumed.
+- The parity verifier **already** has `ReadVerdict::OutOfCoverage`, so a prune will not make
+  it report a false divergence. Nothing was needed there.
+
+### Design decisions worth keeping
+
+- ⭐⭐ **Two independent flags** for archive and prune, both default-off, so a state exists
+  where the archive is provably complete and nothing has been deleted. Prune-with-archive-off
+  is **refused**.
+- ⭐⭐ **One date-index object per execution**, not an appended per-day manifest: GCS has no
+  append, so that would be read-modify-write and lose entries. 60 concurrent archives on one
+  date all survive.
+- **Order is the guarantee**: upload → read-back verify → record durably → *then* prune.
+- ⚠⚠ The **pinned-floor** hazard is a metric, not an assumption: one stuck execution blocks
+  all reclamation while every counter reads healthy. The alert pairs two series —
+  *archiving succeeding while reclaimed bytes stay 0*.
+- **Three read states**, never two: an empty hot result is a **miss that falls through**, and
+  a broken archive is an **error**, never a clean 404.
+
+### Blocked on one owner action
+
+The server SA has **no IAM binding** on the archive bucket, so archiving fails closed. The
+exact `gcloud` command is on [#459](https://github.com/noetl/ai-meta/issues/459). Then:
+deploy → archive-only → check → prune → measure.
+
 ## 2026-10-09 — the fleet is discoverable in prod, and the hook I shipped yesterday could never fire
 
 **Umbrella:** [#455](https://github.com/noetl/ai-meta/issues/455) ·
