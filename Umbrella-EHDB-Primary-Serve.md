@@ -2,6 +2,70 @@
 
 ## Recent activity
 
+### 2026-10-09 (evening) — the hot volume becomes a window, and durability gets honest gauges
+
+**Archival is live and draining on prod.** `ARCHIVE_ENABLED=true` on server v3.137.2:
+**1,766 of 6,253** archivable executions archived so far, every one also `verified_durable`
+**and** `indexed`, **0** failures, 5,320 real GCS puts.
+
+⚠⚠ **No disk reclaim is claimed.** The prune floor refuses while any archivable execution is
+unarchived — correctly — so enabling prune today reclaims **nothing**. Reclaim is gated on the
+drain, not on code, and the number that closes
+[#457](https://github.com/noetl/ai-meta/issues/457) does not exist yet.
+
+**The floor is wired** ([server#516](https://github.com/noetl/server/pull/516)).
+`compute_prune_floor` had shipped with **zero production callers**. Three refusals make the
+wiring safe: an unarchived backlog, an **incomplete candidate listing** (the paging cap was
+silent, and a floor from a partial population can sit *above* an execution never classified),
+and an absent footprint. The footprint comes from the **manifest**, not from reading records —
+the obvious implementation reads tens of MB under the append lock every pass on the one
+process hosting both buses, and bloom false positives only **lower** the floor, so the error
+direction is safe.
+
+⚠ Two defects found by controls rather than reasoning: the **all-archived case returned
+`NoFootprint`**, which is exactly the steady state the drain produces, so the whole prune path
+would have reclaimed **zero** while every call returned `Ok`; and the put metric's "pin" was
+`observe(0.0)` on a **histogram** — a fabricated sample, and in prod the only reading below
+50 ms was that invented zero.
+
+⭐ **The measurement that closed a decision.** In-region GCS put **p50 77 ms, p99 234 ms**
+(n=300) — ~19x a ~4 ms local fsync. [#460](https://github.com/noetl/ai-meta/issues/460)
+decision (i), synchronous per-record remote append, had been rejected on an *estimate* of
+"tens of ms"; the measurement closes it harder.
+
+**A2 — off-box replication** ([server#518](https://github.com/noetl/server/pull/518),
+[#519](https://github.com/noetl/server/pull/519)). `GcsSubstrate` declares
+`Remote{provider:"gcs"}`, which is what flips `survives_node_loss`. Proved by **moving bytes,
+not metadata**: the log **cold-loads from GCS alone**, confirmed outside the test as 6 sealed
+part objects spanning sequences 1-48 plus the manifest chain, control bucket at 0. ⚠ Two GCS
+buckets are **one** domain and **do** survive node loss, so `domains_distinct` — not
+`single_point_of_failure` — is the gauge that catches a two-bucket plan.
+
+**B2 — age-based sealing** ([server#520](https://github.com/noetl/server/pull/520)) existed in
+ehdb and was **unreachable from the server**: no config, no caller outside ehdb's own tests.
+Both halves now ship together, guarded including the spawn in `main.rs`.
+
+⚠⚠ **And my own B2 gauge understated its exposure** ([#521](https://github.com/noetl/server/pull/521)):
+it stops at *sealing*, but replication is asynchronous so a sealed part still has a local-only
+window. `unreplicated_snapshot()` has computed the **whole** window all along with zero server
+callers.
+
+**The durability statement, unchanged.** Sealed parts survive node loss. The unsealed tail does
+not. Replication is asynchronous. Recovery is a bounded-loss **consistent prefix** — B2 bounds
+it, B3 (not built) would remove it. Not "no data loss".
+
+#### Next concrete steps
+
+1. **Let the drain finish**, then deploy v3.140.1+ and enable `PRUNE_ENABLED=true`. Measure the
+   **actual PVC reclaim** — that is the number for #457/#459.
+2. **A3** needs a replica bucket + IAM grant. Owner-gated; exact commands on #460.
+3. **B3** (streaming tail replica) removes the remaining RF=1 window. Sequenced after A2, with
+   B2 shrinking the exposure in between.
+4. ⚠⚠⚠ **C2+C3 (election + fencing) stay HELD** until the A/B replication story is verified in
+   prod. Election must be live and *minting* epochs, verified in shadow, **before** fencing
+   flips to enforce — enforcing against an unminted epoch is an immediate outage.
+
+
 ### 2026-08-29 — the fold is measurable: recovery reads the durable tier (server v3.92.0)
 
 [#307](https://github.com/noetl/ai-meta/issues/307) option 2 shipped
