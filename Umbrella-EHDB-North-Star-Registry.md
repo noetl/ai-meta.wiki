@@ -132,23 +132,80 @@ and the tag workflow is dispatched explicitly because a `GITHUB_TOKEN`-pushed ta
 trigger workflows. ⚠⚠ **Gated off** behind `EHDB_RELEASE_ENABLED` and verified by merging
 it: the job ran on main and was **skipped**, tag still **v0.4.5**.
 
+## Recent activity — 2026-10-09: the fleet is discoverable in prod
+
+| what | where | state |
+| :-- | :-- | :-- |
+| ehdb **v0.5.0** cut; both server pins moved + re-vendored | server v3.124.0 | **live** |
+| L0 state gauges on `/metrics` | server v3.125.0 | **live** |
+| server self-registration + `GET /api/runtime/topology` | server v3.126.0 | **live**, `Server: 1` |
+| worker-pool registrations mirrored into D8 | server v3.128.0 | **live**, `Worker: 5`, TTL expiry observed 8→5 |
+| heartbeat throttle + **P4** ephemeral executions | server v3.129.0 | **live**, one execution observed live then expired |
+| `Ehdb` hook on the events publish | server v3.130.0 | ⚠⚠ **shipped and unreachable** — see below |
+| `Ehdb` hook on the command publish (`Landed` only) + per-address throttle | server#506 → v3.130.1 | **deployed**, awaiting first dispatch |
+| **P2 `Gateway`** self-registration | gateway#55 → v3.13.0 | ✅ **reached** — `Gateway: 1`, id = the exact pod |
+| **P5** catalog refuses secret material | server#507 → v3.131.0 | **released**, not yet deployed |
+
+### ⚠⚠ The lesson worth keeping: gating is not reach
+
+v3.130.0's `Ehdb` registration was **correct in every respect except where it was called
+from**. It fired only on a successful publish, never from configuration, used the address
+actually routed to — and measured **0** on prod, because `should_publish` skips system
+executions and those are *all* of prod's regular traffic
+(`publish_skipped{reason="system_execution"}` = 22, `event_ingest_total` **absent**,
+`command_publish_total{pool="system"}` = 4).
+
+**Two structural tests covering it passed throughout.** Both assert the call site is
+correctly *gated*; neither asserts anything *reaches* it. This is
+[#326](https://github.com/noetl/ai-meta/issues/326) recurring, in the same change whose
+commit message cited #326 as the reason a *different* hook was placed correctly.
+
+Two sub-lessons:
+
+- **`Deferred` is not liveness.** It means the on-path budget elapsed and a background
+  task is still retrying; the writer may be down. The hook sits on `Landed` only.
+- **One cap for two addresses.** `EHDB_LAST_SEEN` was a single global timestamp, so
+  whichever bus published first throttled the other out for a whole floor interval, leaving
+  a live tier unregistered while every counter read healthy — the same shape as one cap for
+  two directions (worker#314).
+
+### P5's false positive, and why the denominator mattered
+
+The guard **refuses** registrations, so its false-positive rate matters more than its
+recall. Measured over **26,081 string values in 494 real playbooks** before shipping: it
+produced **one** finding and the finding was **wrong** — `vertex-ai.yaml` embeds Python
+that *reads* a service-account credential, so credential-handling code names both of its
+keys while holding no material. Requiring a PEM body took it to **0 in 26,081**.
+
+⭐ And a run against prod's 1527 catalog entries reported **0 findings with
+`scalars_scanned=0`**, because `/api/catalog/list` omits `content`. Without the published
+denominator, that was a clean bill of health computed over zero bytes.
+
 ## Next concrete steps
 
-1. ⚠⚠ **OWNER DECISION — cut v0.5.0 and move the server's pins.** The next version computes
-   as **v0.5.0**. `noetl/server` pins **both** `ehdb-feed` and `ehdb-l0` at `v0.4.5` and they
-   **must move together** (different tags put two `ehdb-l0` versions in one graph); the server
-   also *vendors* ehdb-feed, so the bump needs re-vendoring. Until this happens **none of
-   P1–P6, the state gauges, or the compaction fix reaches prod.** Enable with
-   `EHDB_RELEASE_ENABLED=true`, or one `workflow_dispatch` with `dry_run=false`.
-2. **A5** — fold determinism has **no engine-side enforcement point**. It is measured and
-   proven order- and completeness-sensitive by test, but nothing in the engine refuses or
-   counts a non-deterministic fold at runtime.
-3. **ehdb#388 / #389** — the two drain findings.
-4. ⚠ **Owner decision: the work is behind a tag.** `noetl/server` pins **both**
-   `ehdb-feed` and `ehdb-l0` at **`v0.4.5`** (and the pins must move together — different
-   tags put two `ehdb-l0` versions in the graph). ehdb has **no `semantic-release.yml`**, so
-   its tag is manual. None of P1–P5 or the new gauges reach the server until a tag is cut
-   and the pins move. Flagged, not actioned.
+1. **Observe `discover(Ehdb)`.** v3.130.1 is deployed; the fresh pod's
+   `command_publish_total` is **absent** (pruned, not zero) and the dispatch period is tens
+   of minutes. **Volume is not duration** — a sized window, not faster polling. Report it
+   either way rather than inferring.
+2. **Deploy v3.131.0** (P5) and prove it end-to-end: a planted material-shaped value is
+   refused, an alias-referencing entry still registers.
+3. **P6 vectors on catalog objects.** ⚠ Reframed: `top_k` is an exact brute-force scan so
+   recall@k is 1.0 **by construction**, and the number that bounds the design is **cost**,
+   which tracks **op-log depth, not live points**.
+4. **A5** — fold determinism has **no engine-side enforcement point**. Measured and proven
+   order- and completeness-sensitive by test, but nothing in the engine refuses or counts a
+   non-deterministic fold at runtime.
+5. **ehdb#388 / #389** — the two drain findings.
+6. ⚠ **Not observed: a `Gateway` row expiring.** TTL expiry is proven live for `Worker` and
+   `Execution` via the same `list_live_at` path; restarting prod's user-facing gateway to
+   watch a timer already demonstrated on two other kinds was not worth it. Recorded as
+   not-yet-observed for that kind.
+7. **Owner-gated:** the **shadow→enforce auth flip**, which now gates write endpoints,
+   execution data **and** `POST /api/runtime/register` — an enforce flip needs a service
+   credential on the gateway or registration starts failing fail-soft. Plus
+   [#457](https://github.com/noetl/ai-meta/issues/457) (disk headroom) and
+   [#458](https://github.com/noetl/ai-meta/issues/458) (26 stale project references).
+   **P7 (tail replication) / P8 (election + fencing) stay specced.**
 
 ## Related
 

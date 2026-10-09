@@ -8,6 +8,126 @@ pick up where the last one ended.
 
 
 
+## 2026-10-09 — the fleet is discoverable in prod, and the hook I shipped yesterday could never fire
+
+**Umbrella:** [#455](https://github.com/noetl/ai-meta/issues/455) ·
+[Umbrella: EHDB north-star registry](Umbrella-EHDB-North-Star-Registry)
+**Landed:** [server#506](https://github.com/noetl/server/pull/506) → **v3.130.1** ·
+[server#507](https://github.com/noetl/server/pull/507) → **v3.131.0** ·
+[gateway#55](https://github.com/noetl/gateway/pull/55) → **v3.13.0** ·
+noetl-server-wiki `30810c6` · noetl-gateway-wiki `aafbbe4`
+**Filed:** [#458](https://github.com/noetl/ai-meta/issues/458)
+**Prod:** server **v3.130.1** (`sha256:86283cb5…`, rollback `sha256:4fc8053c…`) ·
+gateway **v3.13.0** (`sha256:8d91c62f…`, rollback `sha256:02756b57…`)
+
+### ✅ `discover(Gateway)` is reached
+
+The gateway identified itself to the server in **no way at all** before this — zero
+references to any registration endpoint, no `component_type`, no background task in
+`main.rs`. So the registry could describe every component except the one users reach.
+
+`GET /api/runtime/topology` on prod now returns `Server: 1 · Gateway: 1 · Worker: 5`,
+with the Gateway id equal to the **exact new pod** (`gateway-6c585b4784-tzlmw`), so it is
+the registration and not a stale row.
+
+⭐ The heartbeat interval is read from the server's `ttl_secs` **response** rather than
+configured on the gateway. A TTL duplicated on both sides is a representation that drifts
+the moment one changes, and an interval derived from a stale copy would expire the lease it
+exists to renew. A missing `ttl_secs` is an error, not a default.
+
+### ⚠⚠ The correction: a correctly-gated hook on a path nothing reaches
+
+v3.130.0's `Ehdb` registration measured **0** on prod across 18 minutes. The hook sat on
+the **events** publish, and `should_publish` skips system executions — which is **all** of
+prod's regular traffic:
+
+```
+noetl_event_ingest_publish_skipped_total{reason="system_execution"} 22
+noetl_event_ingest_total                                            (absent — family pruned)
+noetl_command_publish_total{pool="system",route="legacy"}            4
+```
+
+**Two structural tests passed the whole time.** Both assert the call site is correctly
+*gated*; neither asserts anything *reaches* the gated path. That is
+[#326](https://github.com/noetl/ai-meta/issues/326) — existence is not reachability —
+committed in the same change whose message quoted #326 as the reason a *different* hook
+was placed correctly. The guard I trusted was measuring the wrong half.
+
+Fixed on the command publish's **`Landed`** arm only. `Deferred` means the on-path budget
+elapsed and a background task is still retrying, so the writer may be down — registering
+there would claim liveness from a timeout, the same misclassification as `tier-load`
+reporting `ok: true` for an explicit refusal.
+
+Adding the second call site exposed a real defect: `EHDB_LAST_SEEN` was a **single global**
+timestamp, so whichever bus published first throttled the other out for a full floor
+interval, leaving a live tier unregistered while every counter read healthy. **One cap
+serving two addresses is the same defect as one cap serving two directions**
+(worker#314). Now keyed per address and extracted as `tier_seen_due` so the decision is
+assertable instead of buried in a `static`. RED proven at runtime first, not as a missing
+symbol.
+
+### ✅ P5 — catalog registration refuses secret material
+
+Registration is the last point at which the answer can still be "no": the catalog is
+EHDB-backed and `noetl.event` is append-only and never purged, so an inline credential
+cannot be removed later. ⭐ The scan runs **before** the write — the log keeps it either
+way, so the **order is the guarantee** (proven by mutation). ⚠⚠ The error carries the YAML
+**path and marker class only, never the value, not even a 12-char prefix**: a validator
+that quotes the secret into its error writes it to the log.
+
+⚠⚠ **Measured against 26,081 string values in 494 real playbooks before shipping a hard
+refusal — it produced one finding and the finding was wrong.** `vertex-ai.yaml` embeds
+Python that *reads* a service-account credential, so credential-handling code names both
+keys while holding no material at all; the naive rule would have broken a legitimate
+registration. Requiring a PEM body took it to **0 findings in 26,081 values**, and the
+false positive is kept as a regression test. ⭐ That fix then made the class
+**unreachable** behind the bare-PEM test — caught only because the test asserts the class
+is *not* `PemBlock` rather than merely `is_some()`.
+
+### ⏳ `discover(Ehdb)` — shipped, not yet reached
+
+The fresh pod's `noetl_command_publish_total` is **absent** (family pruned — absent, not
+zero), and the prior pod had accumulated only 4 publishes, so the dispatch period is tens
+of minutes. **Volume is not duration**: the fix is a window sized to the mechanism's
+period, not faster polling. Reported as not-reached rather than inferred.
+
+⚠ My first poll conflated absent with zero by summing matching lines; corrected to count
+series explicitly.
+
+### Instruments that were wrong this session
+
+- A **topology parser** looking for a flat `members` reported `live members: 0` against a
+  response that actually carried 6 — the shape is `kinds[]`. The data was right.
+- An **unauthenticated GHCR probe** 404'd on a tag that demonstrably exists; with auth it
+  still 404'd on all four tags **including a deliberate fake**, so the probe had zero
+  discriminating power. The digest came from the build log instead.
+- A `grep --include=*.rs` **unquoted** in zsh returned "no matches found" for a file that
+  exists.
+- A Python `str.replace` **silently matched nothing** (a line-continuation that had been
+  collapsed on write) and reported success; the test kept reading the old value.
+- A lock-count assertion read **4 where the answer was 2**, because the doc comments
+  mention `try_lock`. Comments standing in for callers, again.
+- One of my own new tests was **decorative**: it re-implemented the enable predicate
+  inline instead of calling it, so it would have passed against any change to the real
+  arms. Split out as `disabled_by` and confirmed by mutation.
+
+### Also filed
+
+[#458](https://github.com/noetl/ai-meta/issues/458) — **26 ops files still name the
+retired `noetl-demo-19700101`** (vs 19 naming the live project, as a control), including
+`automation/agents/mcp/firestore.yaml` with a **hardcoded fallback** at line 879. A wrong
+GCP project returns an **empty collection, not an error**, and the planner's 404-tolerance
+disguises it. ⚠ Whether the *registered* version matches the repo file is deliberately
+left open — drift here runs in both directions ([#295](https://github.com/noetl/ai-meta/issues/295)).
+
+### Still the owner's
+
+The **shadow→enforce auth flip** — it now gates write endpoints, execution data, **and**
+`POST /api/runtime/register`, so an enforce flip needs a service credential on the gateway
+or registration starts failing (fail-soft: it keeps serving, and goes missing from
+discovery). [#457](https://github.com/noetl/ai-meta/issues/457) disk headroom ·
+[#458](https://github.com/noetl/ai-meta/issues/458) · P7/P8 stay specced.
+
 ## 2026-10-08 — the registry became discoverable, and five measurement gaps closed
 
 **Umbrella:** [#455](https://github.com/noetl/ai-meta/issues/455) ·
