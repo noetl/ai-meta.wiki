@@ -8,6 +8,82 @@ pick up where the last one ended.
 
 
 
+## 2026-10-09 (evening) — P7/P8 audited: prod runs RF=1 and says it is fine
+
+**Umbrella:** [#455](https://github.com/noetl/ai-meta/issues/455) ·
+new tracking issue [#460](https://github.com/noetl/ai-meta/issues/460)
+**Landed:** `noetl/ehdb design/p7-p8-distribution-frontier.md` (`ece9ac7`)
+**Design only — nothing built, no prod changes, no durability-semantics changes.**
+
+### ⚠⚠⚠ The finding
+
+Both of prod's "replicas" are on **device 66320** (`/dev/nvme0n5`), and every durability
+signal reads healthy: `replica_domain_violations=0`, `parts_under_replicated=0`,
+`parts_local_only=0`.
+
+**That 0 was never evaluated.** `L0Engine::open` wraps the substrate in a replica set of
+*exactly one*, and the failure-domain check is gated on `if replicas.len() >= 2` — "one
+replica makes no spreading claim". The server calls `open()`, so the check short-circuits
+and the healthy path pins the counter at 0.
+
+The code names the rung above: *"an RF of N over one domain is an RF of 1 wearing a larger
+number."* Prod is one rung below, where the check that would say so is unreachable.
+
+⭐ Same shape again: `FailureDomain::Remote` exists in the enum and is constructed **in
+tests only**; `survives_node_loss` requires it, so that predicate is **false by
+construction for every deployment**, with no production caller either.
+
+### ⚠⚠ The exposure is the tail, and the reassuring number is about other engines
+
+Verified in code rather than recalled: `with_seal_max_age` is called at exactly three sites
+(`command_bus.rs:225`, `event_bus.rs:262`, `eventlog_backend.rs:1379`), and
+`ehdb/tier_store.rs` calls it **zero** times. So the two buses and the eventlog backend all
+get the 5 s bound, and the **tier** — the store at risk — gets `TIER_SEAL_MAX_BYTES` =
+256 MiB and **no age bound at all**: up to 256 MiB of acked events on one PVC for as long as
+it takes to accumulate.
+
+### The bounds, stated rather than softened
+
+- ⭐ **EHDB is not etcd-with-sharding; it is a WAL with a lease.** etcd has consensus and no
+  shards; EHDB has shards and no consensus.
+- **FLP** ⇒ a failover window can be *bounded*, never eliminated.
+- **CAP** ⇒ P8 **reduces write availability**: a partitioned writer must stop accepting,
+  which is the opposite of today's behaviour. The owner's trade.
+- **CALM** ⇒ appends are monotonic so the append path stays coordination-free (a real
+  result) — but **there is no coordination-free linearizable cross-shard read, ever.** A
+  theorem, not a gap. The coordination-free offer is a monotonic consistent-prefix read,
+  which is what replay, projection and audit need.
+- Two claims to avoid afterwards: **P8 gives mutual exclusion, not consensus**, and **a
+  second copy is not a quorum**.
+
+### ⚠⚠ The #459 archive is not P7
+
+Terminal+expired executions only, lagging by the retention window, and **downstream of
+sealing** — so it can never hold what the hot store lost. ⭐ What it does is retire the
+dependency blocker: `DurableSubstrate` is a **sync trait** and the substrate write runs on
+the uploader's **dedicated `std::thread`, not the append path**, so `GcsSubstrate` can be
+implemented in the *server* crate (where a GCS client is already live in prod) and
+**injected** — `ehdb` gains nothing. That is the option `second-substrate-choice.md` parked
+on and did not consider.
+
+### P8's risk is placement, not algorithm
+
+The state machine is already proven. The 2026-09 M5 incident is the proof of where the risk
+is: fencing that was **"ACTIVE, ENFORCING" still served a superseded writer**, because the
+guard sat on a path the publish skips. So the acceptance test is enumerating **every**
+durable-state mutation path — the bullet skipped last time.
+
+### Next
+
+**A1 / B1 / C1 are pure measurement** and unblocked — all three replace an inferred belief
+with a number, and two address a signal that is green for the wrong reason. **B3**
+(streaming tail replica) and **C3** (enforcing the fence) change semantics and are
+owner-gated, with three decisions listed on #460.
+
+⚠ One claim deliberately left marked as an **estimate**: the GCS-put latency that option
+(i) was provisionally rejected on is unmeasured, so B1 owes a real number from the writer
+pod before the rejection is treated as settled.
+
 ## 2026-10-09 (later) — a retention + archival tier, proven against a real GCS emulator
 
 **Umbrella:** [#459](https://github.com/noetl/ai-meta/issues/459) (new) · closes
