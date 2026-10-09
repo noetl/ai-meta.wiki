@@ -8,6 +8,64 @@ pick up where the last one ended.
 
 
 
+## 2026-10-09 (night) — the C1 guard, and the honest stop
+
+**Umbrella:** [#455](https://github.com/noetl/ai-meta/issues/455) · [#460](https://github.com/noetl/ai-meta/issues/460)
+**Landed:** [noetl/worker#348](https://github.com/noetl/worker/pull/348) (`d135e97d`) — a
+structural guard, **zero `src` changes**.
+
+### The guard
+
+`build_durable_stack` wraps the shared backend when `NOETL_EHDB_FENCING` is set, and a
+decorator cannot be skipped by a caller who forgot. ⚠⚠ But it *can* be bypassed by
+**constructing the store somewhere else** — invisible to every runtime test, because a
+second site works perfectly and simply is not fenced. That is the M5 shape one level up.
+
+Four guards, the two substantive ones RED-proven: a second `FilesystemSharedBackend::open`
+fails; a new unregistered `append*` in the durable-write modules fails. It prints its
+denominator (6 scanned) and asserts its own test-stripping slice is plausible before
+asserting anything about it.
+
+### ⚠⚠ Three guards written and deliberately NOT shipped
+
+"Build the stack from `plain`" and "read the setting after the wrap" are both
+**compiler-guaranteed** — `plain` is *moved* in both match arms, and the wrap is
+`match setting {…}`, a data dependency. My mutants failed to compile or were
+self-defeating, and **a mutant that does not compile is not a caught mutant**. Shipping
+those assertions would have been checks that cannot fire for the reason they claim. The
+finding is recorded in the test file: within `build_durable_stack` the bypass is impossible
+by construction.
+
+⚠ And an over-constraint caught by its own control: my first ordering assertion failed a
+mutant that merely **hoisted a read earlier** — harmless. An over-constrained guard teaches
+people to delete the test rather than read it.
+
+### The ehdb skew: drift, not a correctness risk
+
+`FORMAT_VERSION` is **1 at both pins**; `ehdb-service/src` is **unchanged** between v0.3.2
+and v0.5.0; `ehdb-feed/src` differs only in the KEDA `scaler.rs`; `ehdb-l0/src` is
+4161 insertions against **2 deletions**. And the two do not share a volume. ⭐ The real
+consequence is **capability, not correctness** — the worker cannot use the D8 registry,
+`supersede_key` or the state gauges until its pins move, which is why **C2 has a pin bump
+and a worker release in front of it**.
+
+### The GCS-put number is gated on a deploy, not on traffic
+
+Prod runs **v3.131.0**; the latest tag is **v3.135.0**. Four releases are built and sitting
+in AR undeployed — the retention tier (P1–P4), its metrics (P6), archive retrieval (P5),
+and the A1/B1 instruments. ⭐ **One deploy delivers all four.** Until then option (i)'s
+rejection still rests on an **estimate**, and it stays labelled as one.
+
+### ⛔ The honest stop
+
+**P7/P8 is now blocked on user decisions (#460) plus the IAM grant for archival — there is
+no further safe autonomous work.** What remains all changes durability or safety semantics:
+C2 (election + a dependency decision + a pin bump), C3 (⚠⚠⚠ an *immediate outage* with no
+election live, so C2 strictly precedes it), B2 (a new feature on a primary-serving store),
+B3 (a replication protocol), A2/A3 (the injection decision, then RF>1).
+
+Not building any of them speculatively, and not inventing adjacent work to avoid idling.
+
 ## 2026-10-09 (late) — A1/B1/C1 measured, and two of my own framings corrected
 
 **Umbrella:** [#455](https://github.com/noetl/ai-meta/issues/455) · [#460](https://github.com/noetl/ai-meta/issues/460)
