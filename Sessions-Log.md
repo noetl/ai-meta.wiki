@@ -8,6 +8,103 @@ pick up where the last one ended.
 
 
 
+## 2026-10-09 (evening) — the archive backlog drains, the floor is wired, and four of my own instruments were wrong
+
+**Headline:** the retention/archival tier is **live and draining on prod** — 1,472 of 6,251
+archivable executions archived, every one also `verified_durable` **and** `indexed`, 0
+failures, 4,431 real GCS puts. ⚠⚠ **The disk-reclaim number is NOT measured and is not
+claimed**: the prune floor *correctly* refuses while any archivable execution is unarchived,
+so enabling prune today reclaims **nothing**. Reclaim is gated on the drain finishing (~4 h),
+not on code.
+
+**Deployed:** server **v3.137.2**, by digest `a3bb8087` (rollback `c46a032a` recorded first).
+1/1, `gen==observed=69`, revisions match, env **71 = baseline**, 0 restarts, `PRUNE` absent.
+
+**The measurement #460 was decided without.** Real GCS-put latency, n=300 in-region: **p50
+77 ms**, p90 98 ms, p95 139 ms, p99 234 ms. Roughly **19x** a ~4 ms local fsync, against a
+provisional estimate of "tens of ms" — so decision (i), synchronous per-record remote append,
+is closed harder than the guess closed it.
+
+**Two fixes proved themselves on the first pass after the roll:**
+
+| | before | after |
+| :-- | :-- | :-- |
+| drain ([server#514](https://github.com/noetl/server/pull/514)) | `archived=0 already=100` — stuck at `max_per_pass` | `archived=100…1472`, 0 failures |
+| archive path measured ([#515](https://github.com/noetl/server/pull/515)) | histogram at its seed while ~300 objects reached GCS | 301 puts on pass one |
+
+### Four defects found by controls rather than by reasoning
+
+1. **The prune floor would have reclaimed ZERO.** `compute_prune_floor` returned
+   `NoFootprint` when every archivable execution is archived — which is exactly the steady
+   state this drain produces. Every call would have returned `Ok`. Caught only by a
+   **positive control** asserting that a fully-archived log *does* reclaim; without it, every
+   negative test is satisfied by a prune that never prunes. This is also why
+   `HotExecution::max_sequence` exists — added for this case, then never read.
+2. **`collect_candidates` could silently truncate.** Capped at 200x100 and returned `Ok` on a
+   short list. A floor computed from a partial population can sit **above** an execution never
+   classified, and its records are then deleted. Completeness now travels with the data.
+3. **The put metric's "pin" fabricated samples.** `observe(0.0)` on a **histogram** records a
+   measurement never taken. `inc_by(0)` on a counter is harmless; this is not. In prod the
+   **only** sample below 50 ms was that invented zero — on the very number the #460 decision
+   turns on. Replaced with a pinned *counter*.
+4. **My own B2 gauge understated its own exposure.** It stops at *sealing*, but replication is
+   asynchronous, so a sealed part still has a window where the only copy is local.
+   `L0Engine::unreplicated_snapshot()` has computed the **whole** durability window all along
+   and had **zero server callers**.
+
+### A2 — the off-box replica, proved by moving bytes
+
+[server#518](https://github.com/noetl/server/pull/518) / [#519](https://github.com/noetl/server/pull/519).
+`GcsSubstrate` implements ehdb's `DurableSubstrate` and declares `Remote{provider:"gcs"}`. It
+lives in the **server**, not `ehdb-l0`: the storage core has no HTTP client and a deliberately
+lean dependency set, and `DurableSubstrate` is the extension point for exactly this. ⚠
+`ehdb-core` becomes a **third pin that must move with `ehdb-l0`** — a different tag puts two
+`EhdbError` types in the graph.
+
+⭐ The unit tests establish the domain algebra, which a substrate that declared `Remote` while
+silently dropping every upload would also pass. So the proof is a **cold-load of the log from
+GCS alone**, confirmed by listing the bucket *outside* the test: 6 sealed part objects spanning
+sequences 1-48, the `FORMAT_VERSION` guard and the manifest chain — 14 objects / 26,159 bytes,
+control bucket **0**.
+
+⚠ **A correction:** two GCS buckets are **one** failure domain, but they **do** survive node
+loss (both are off-node, and `is_single_point_of_failure()` is `!survives_node_loss`). The
+gauge that would catch a two-bucket plan is **`domains_distinct`**, not the
+single-point-of-failure one. Reading redundancy off the wrong gauge is how a correlated
+replica set reads as safe.
+
+### B2 — built in ehdb, unreachable from the server
+
+[server#520](https://github.com/noetl/server/pull/520). `seal_max_age` + `seal_aged_parts()`
+existed; the server configured **neither** and called the sealer from **nowhere**. ehdb's own
+doc names the trap: `should_seal` is consulted only on append, so a configured age with no
+timer is *"inert on exactly the shard it was added for."* Both halves now ship together,
+guarded including the spawn in `main.rs`. The exposure gauges publish **unconditionally** —
+including with the trigger off, because the tail is an RF=1 exposure either way.
+`manifest_parts` is the deliberate **counterweight**: smaller parts is the trade B2 makes, and
+that is the shape that filled the cmdbus PVC.
+
+### The honest durability statement
+
+**Sealed parts survive node loss. The unsealed tail does not. Replication is asynchronous.**
+Recovery is a bounded-loss **consistent prefix**; B2 bounds it, B3 (not built) would remove it.
+Not "no data loss".
+
+### Shipped / state
+
+server **#514–#521**; releases **v3.137.2 (DEPLOYED)** through **v3.140.1** (not deployed).
+Wiki: `noetl-server-wiki` — the floor's three refusals, the put-instrument lessons, and a new
+`off-box-replication-and-sealing` page.
+
+⚠ **Owner-gated:** A3 needs a replica bucket + IAM grant (exact commands on
+[#460](https://github.com/noetl/ai-meta/issues/460)); and
+[PR #355](https://github.com/noetl/ai-meta/pull/355) carries **38 commits stranded on a design
+branch**, including pointer bumps for several prod rolls, now CONFLICTING — all four gitlink
+conflicts measured as "this branch is strictly ahead", `STATUS.md` needs a human call.
+
+⚠⚠⚠ **C2+C3 (election + fencing) remain HELD**; election must be live and *minting* epochs,
+verified in shadow, before fencing flips to enforce.
+
 ## 2026-10-09 (deploy) — v3.135.0 LIVE: the EHDB retention work is deployed, and prod now says it is a single point of failure
 
 **Umbrella:** [#455](https://github.com/noetl/ai-meta/issues/455) ·
