@@ -8,6 +8,70 @@ pick up where the last one ended.
 
 
 
+## 2026-10-09 (deploy) — v3.135.0 LIVE: the EHDB retention work is deployed, and prod now says it is a single point of failure
+
+**Umbrella:** [#455](https://github.com/noetl/ai-meta/issues/455) ·
+[#456](https://github.com/noetl/ai-meta/issues/456) ·
+[#459](https://github.com/noetl/ai-meta/issues/459) ·
+[#460](https://github.com/noetl/ai-meta/issues/460)
+**Prod:** `noetl_server_build_info{version="3.135.0"}` · digest `sha256:231e8eeb…` ·
+rollback `sha256:94bf4efb…` (v3.135.0 ← v3.131.0)
+
+Closed a **four-release gap** in one roll — v3.132.0 (retention config, #459 P1–P4),
+v3.133.0 (retention metrics, P6), v3.134.0 (archive retrieval, P5) and v3.135.0 (the #460
+A1/B1 instruments) had all been built and sitting in AR while prod ran v3.131.0.
+
+### Health vs the pre-roll baseline
+
+1/1 ready, **0 restarts**, gen 64/64 → 65/65 with `currentRev==updateRev`, **67 env vars
+identical**, all three chain gates still armed, **divergence 0 before and after**. The 2
+ERROR lines were my own probe requests — `tower_http` logging the two correct 503s from the
+archive endpoints; zero in the previous container.
+
+### ⭐⭐⭐ The number that was green for the wrong reason
+
+```
+noetl_ehdb_replica_set_size                1
+noetl_ehdb_survives_node_loss              0
+noetl_ehdb_replica_single_point_of_failure 1
+noetl_ehdb_replica_domains_distinct        1   (vacuous at RF=1, labelled so)
+```
+
+And on the real pod:
+
+```
+WARN embedded event-log store is a SINGLE POINT OF FAILURE: no replica is in an off-node
+failure domain … reality=replica_set_size=1 survives_node_loss=false
+domains_distinct=true (vacuous at RF=1) domains=[local-device:66320]
+```
+
+**The redundancy did not change. Its visibility did.** What read as a green
+`ehdb_l0_replica_domain_violations 0` now reads `single_point_of_failure 1` — because that
+0 was an unevaluated pin (the engine's check is gated on `replicas.len() >= 2` and
+`L0Engine::open` makes a set of one), and this 1 is a verdict.
+
+### ⚠⚠ Archiving did NOT start — confirmed, not assumed
+
+**0** archive/prune/retention env vars on the StatefulSet, and all 14 retention series
+**present and zero** — `archived=0 pruned=0 prune_bytes_reclaimed_total=0`. Which is
+exactly what the unconditional pinning was for: a 0 that means *checked and nothing ran*
+rather than *absent*.
+
+The retrieval endpoints answer **503 with the variable to set**, and 400 on a malformed
+date — "not configured" and "nothing archived" stay different facts, verified on prod.
+
+### ⚠⚠ A flaw in my own instrument, found by reading it
+
+`noetl_object_store_put_seconds_count{backend="gcs",outcome="ok"} 1` with `sum 0` is **my
+init seed, not traffic**. `observe(0.0)` makes a histogram label set present — and for a
+counter `inc_by(0)` is harmless, but **for a histogram it is a fabricated data point**, so a
+naive mean is skewed toward zero by a sample I injected.
+
+⭐ And the pre-seed is **unnecessary for a histogram**: `build_info{version}` already tells a
+reader whether this build has the metric. The pins are right for counters and gauges and
+wrong here. Not hot-fixed — the seed is subtractable, the first real number will be reported
+with it subtracted and said so, and the next server change drops the pre-seed.
+
 ## 2026-10-09 (night) — the C1 guard, and the honest stop
 
 **Umbrella:** [#455](https://github.com/noetl/ai-meta/issues/455) · [#460](https://github.com/noetl/ai-meta/issues/460)
