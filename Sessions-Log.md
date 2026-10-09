@@ -8,6 +8,88 @@ pick up where the last one ended.
 
 
 
+## 2026-10-09 (late) — A1/B1/C1 measured, and two of my own framings corrected
+
+**Umbrella:** [#455](https://github.com/noetl/ai-meta/issues/455) · [#460](https://github.com/noetl/ai-meta/issues/460)
+**Landed:** [server#511](https://github.com/noetl/server/pull/511) (`1753084b`) ·
+spec `5ff3511`
+**Observability + audit only. Nothing armed, no semantics changed.**
+
+### ✅ A1 — the RF=1 reality now evaluates
+
+Four always-computed gauges, **seeded pessimistically** (`survives_node_loss=0`,
+`single_point_of_failure=1`) because until something evaluates the replica set, "we do not
+know" must not read as "safe". ⭐ The alert keys on `survives_node_loss`, **not on
+"RF < 2"** — two replicas on one device also die with the node, and an RF<2 alert would
+have missed prod entirely.
+
+A real bug the tests caught: distinctness first used the derived `Eq` on `FailureDomain`,
+which includes `root`, so prod's two copies on device 66320 compared as **distinct**. Now
+uses ehdb's own `label()`. ⭐ Which collapses `Remote` to its **provider** — so **two GCS
+buckets are one domain**, and any "spread across two buckets" plan must reckon with that.
+
+### ⚠⚠ Correction 1 — the tier is not an L0 engine
+
+I had said the tail fix was to wire `with_seal_max_age` into the tier. True that
+`tier_store.rs` never calls it; **misleading**, because the tier is a **JSONL append file
+with segment sealing by rename**, and `with_seal_max_age` is an `L0Config` knob. The
+equivalent — **age-based segment sealing — does not exist**, and would be a new feature on
+a primary-serving store. So it stays specced and flagged rather than built, and must
+default off per `tier_seal_max_bytes`'s own fail-safe-off rule.
+
+### ✅ B1 — the tail, measured
+
+```
+/data/eventbus  19.5G total, 12.7G used (65%)   ehdb-tier 11.4G
+13 sealed eventlog segments, all 256.0–256.8 MiB   ← byte sealing works as configured
+ACTIVE: eventlog 62.0 MiB · projection 129.0 MiB · catalog 7.1 MiB, UNSEALED ~7 HOURS
+```
+
+⭐ `catalog.jsonl` is the age exposure made concrete: a byte-only trigger bounds the
+**high**-rate tiers and leaves the **quiet** ones arbitrarily exposed — the opposite of the
+intuition that low traffic means low risk.
+
+⚠ And one of my own errors: I read `df /data`, got the overlay at `/`, and briefly concluded
+the tier was on **ephemeral** storage. `/data` is not a mount; the PVCs are at
+`/data/{cmdbus,eventbus,eventkv}`. Checking the mount table rather than publishing the first
+reading caught it.
+
+### ⚠⚠ Correction 2 — I checked the wrong binary for the fence
+
+I had said the server links neither election nor fencing. True, and **the wrong binary**:
+the **writer** does link `ehdb-reference`, and the fence is already a **selectable
+decorator** (`NOETL_EHDB_FENCING` ∈ Off/Shadow/Enforce). **What is missing is the election
+that mints tokens, not the fence that checks them.**
+
+⭐⭐ And the writer's own metric HELP text already states it: *"0 means single-writer rests
+on StatefulSet replicas:1 alone, and fencing enforce would be an outage."* Prod has the var
+**unset**, so the decorator is `Off`.
+
+⚠⚠⚠ Which sharpens C3: **with no election live, enforcing the fence is an immediate
+outage**, not merely reduced availability — the writer would fence itself against an epoch
+nobody mints. **C2 strictly precedes C3.**
+
+### ✅ C1 — five durable-state mutation paths, none wrapped
+
+`tier_store::{append, append_with_seal, append_batch}`, `tier_shadow::append`,
+`dataplane::append_domain_record`, `eventlog_backend::append_selected` — consistent with
+`ehdb_fencing_active 0`. Remaining work is a **structural guard** so a path added later
+cannot bypass the fence silently, which is the M5 shape. ⭐ A decorator is the right answer
+to M5 because it cannot be skipped by a caller that forgot.
+
+⚠ Worker pins ehdb at **v0.3.2**; server is at **v0.5.0**.
+
+### A CI failure of mine, and how it was diagnosed
+
+A P6 test went red in CI while passing locally. **The signature named the cause** —
+`left: 0, right: 4242`, and only a concurrent `init_…_series()` writes 0 there. My first
+hypothesis (a collision with the negative-age test, which writes `5`) was **wrong**, and the
+`0` ruled it out. The race would not reproduce naturally: **0 failures in 82 attempts**
+across three control configurations. Forcing the interleaving reproduced it in **47 of
+20,000 reads** — a ~0.24% window, which is why 82 single-read attempts missed it and one CI
+run caught it. Fixed with a file-scoped mutex; my new test file had the identical latent
+race and happened to pass.
+
 ## 2026-10-09 (evening) — P7/P8 audited: prod runs RF=1 and says it is fine
 
 **Umbrella:** [#455](https://github.com/noetl/ai-meta/issues/455) ·
