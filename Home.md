@@ -32,8 +32,8 @@ Everything in this block was read from the live system or the repo in one pass. 
 
 | | verified value | how |
 | :-- | :-- | :-- |
-| server | **v3.126.0** | `noetl_server_build_info{version="3.126.0"}` on the serving pod |
-| digest | `ca5ac571` | pod `imageID` (rolled by digest; prior `b1912d2d`=v3.125.0, `4ff11f5d`=v3.124.0, `49eb47fc`=v3.123.2) |
+| server | **v3.135.0** | `noetl_server_build_info{version="3.135.0"}` on the serving pod (verified 2026-10-09 16:27Z) |
+| digest | `231e8eeb` | pod `imageID` (rolled by digest; rollback `94bf4efb`=v3.131.0. ⚠⚠ v3.135.0 makes prod report `replica_single_point_of_failure 1` / `survives_node_loss 0` — redundancy unchanged, **visibility** new; and the retention/archival tier is **deployed with flags OFF**) |
 | health | 1/1, **restarts 0** | pod status; `gen=59 observed=59`, `currentRev == updateRev` |
 | env count | **67 — name-set identical to the pre-roll baseline** | STS container env |
 | **EHDB library** | **v0.5.0** (`ehdb-feed` + `ehdb-l0`, both pins, `tag=v0.5.0#d61530b2`) | `Cargo.lock` on `noetl/server@main` |
