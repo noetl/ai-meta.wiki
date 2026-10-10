@@ -8,6 +8,65 @@ pick up where the last one ended.
 
 
 
+## 2026-10-10 (later) — B3: the unsealed tail leaves the node, and I caught my own latency defect
+
+ehdb **v0.8.0** ([#404](https://github.com/noetl/ehdb/pull/404)) +
+**v0.8.1** ([#405](https://github.com/noetl/ehdb/pull/405)), server **v3.142.0**
+([#531](https://github.com/noetl/server/pull/531)). Design PR
+[ehdb#394](https://github.com/noetl/ehdb/pull/394) closed as superseded by the
+wiki page rather than merged — a design doc duplicating a maintained page is a
+second representation of one thing.
+
+**The gap, measured not argued.** A2/A3 covered *sealed* history. A part is
+local-only until it seals, so the window was the seal interval, which B2 bounds
+and cannot close. On prod: `SEAL_MAX_AGE=900`, `oldest_unsealed_age=719`,
+`unreplicated_oldest_age=0` — nothing waiting to upload, ~12 minutes of records
+on one disk.
+
+`replicate_tail` writes the pending records as write-once per-batch objects
+under `tail/` (never `parts/`, or `plan_retention` could drop them) and
+`cold_load_replicated` replays them, deduping by sort key against the
+manifest's `max_sequence` — the overlap is expected, since a part sealing after
+its tail objects makes them redundant by design. Per-batch rather than
+re-uploading the active part, which would be quadratic over a part's life. And
+**no new read path**: `read_partition_after_limited` already reads the active
+writer, which is the discovery that shaped the whole design.
+
+⭐ **Window: 900 s → the tick. Bounded, not zero.**
+
+⚠ **The RED control carries the file.** With replication off, 16 of 21 records
+come back — the loss is real, so every green result is falsifiable. With it on,
+destroying the local root and cold-loading from the replica alone returns 21 of
+21, and 13 of 13 against a real GCS emulator. Four compiling mutants with
+distinct kills, including one that kills *only* the read-side tests and one that
+kills *only* the overlap test.
+
+⚠⚠ **A defect I introduced and caught before enabling anything.** My v0.8.0
+driver performed the remote put while holding the engine lock — and that lock is
+taken by `shadow_append` inside `emit_events` on the **live write path**. Every
+append colliding with a tick would have waited out the put: p50 **77 ms**, p99
+**234 ms**, once per tick, indefinitely. A durability feature becoming a
+write-path latency regression. The measurement was already on #460 from the A2
+work, and ehdb's uploader thread had documented the rule the entire time. v0.8.1
+splits prepare (no I/O) → upload (free function) → commit (no I/O), with a
+source guard asserting the driver cannot regress and a RED control that restores
+the defect.
+
+⚠⚠⚠ **And a correction to my own shipped default.** Prod's measured append rate
+is **314/hour**, so a 15 s tick carries ~1.3 records per object and writes 5,760
+objects/day — the object count is driven by the tick, not the data. **60 s** is
+the better choice: still 15× better than 900 s, at a quarter of the objects. I
+chose 15 s before measuring the rate.
+
+**Stopped at emulator-proven-and-ready; not enabled on prod.** Enable needs D1
+(the tick) and D2 (tail-object cleanup — a data-deletion policy on the event
+log), both owner calls, now with measured numbers and exact commands on #460.
+D3 resolved as recommended: a failing tail put fails nothing, the watermark
+stays put so the next tick re-drives, and the failure gets its own counter
+because a failing replicator and an idle one both leave `tail_batches` flat.
+
+**C2+C3 remain HELD.** Election-before-enforce is absolute.
+
 ## 2026-10-10 — the off-box replica was armed, and the acceptance proof found the defect
 
 **Landed.** [server#528](https://github.com/noetl/server/pull/528) (`vendor/` removed,

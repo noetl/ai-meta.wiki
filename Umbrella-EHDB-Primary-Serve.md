@@ -2,6 +2,54 @@
 
 ## Recent activity
 
+### 2026-10-10 (later) — B3: the unsealed tail now leaves the node
+
+ehdb **v0.8.0** + **v0.8.1**, server **v3.142.0**. Flag off; **not enabled on
+prod.**
+
+A2/A3 covered sealed history. The remaining exposure was the unsealed tail, and
+it was live: `SEAL_MAX_AGE=900` with `oldest_unsealed_age=719` **and**
+`unreplicated_oldest_age=0` — nothing waiting to upload, ~12 minutes of records
+on a single disk.
+
+| | worst-case loss window |
+| :-- | :-- |
+| before B2 | unbounded in time |
+| after B2 | the seal interval — **900 s** |
+| after B3 | the replicator **tick** |
+
+⭐ **Bounded, not zero.** No remote ack gates the local append.
+
+Proof: the **RED control** first (flag off → 16 of 21 recovered, so the loss is
+real and the greens are falsifiable), then all records recovered from the
+replica alone with the local root destroyed — 21 of 21 in ehdb, **13 of 13
+through a real GCS emulator**, tail objects counted from the bucket under
+`tail/` and absent from `parts/`.
+
+⚠⚠ **A defect I introduced in v0.8.0 and caught before enabling:** the driver
+held the engine lock across the remote put, and that lock is taken by
+`shadow_append` on the **live write path** — p50 77 ms / p99 234 ms injected
+into any colliding append, once per tick. v0.8.1 splits prepare / upload /
+commit so only the middle phase does I/O and it holds nothing. The rule was
+already written in ehdb's uploader; I had to be reminded by reading my own code
+against it.
+
+### Next concrete steps
+
+1. **D1 — the tick.** Prod measures **314 appends/hour**, so 15 s carries ~1.3
+   records/object (5,760 objects/day) while **60 s** gives a 60 s window at a
+   quarter of the objects. ⚠ I recommend 60 s and believe the 15 s default I
+   shipped is mis-set; the one-line change is ready on request.
+2. **D2 — cleanup.** Nothing deletes tail objects today (~1,440/day at 60 s).
+   Cost is negligible, but it is a data-deletion policy on the event log, so it
+   is an owner call. Recommendation: delete gated on the covering part being
+   confirmed durable, with its own counter so "cleanup is not running" is
+   visible rather than inferred from bucket size.
+3. **Then** roll v3.142.0 by digest and set the two env vars — exact commands on
+   [#460](https://github.com/noetl/ai-meta/issues/460).
+4. **C2+C3 stay HELD.** Election must be live and *minting* epochs, verified in
+   shadow, before fencing enforces.
+
 ### 2026-10-10 — A2 armed on prod, and the acceptance proof found the defect
 
 **A2 is live against a genuine second failure domain.**
