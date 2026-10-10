@@ -2,6 +2,41 @@
 
 ## Recent activity
 
+### 2026-10-10 (evening) — B3+D2 LIVE on prod
+
+Server **v3.143.0** / ehdb **v0.9.0**. `NOETL_EHDB_TAIL_REPLICATION=true`,
+`TICK_SECS=60`, cleanup default on. Rolled by digest `sha256:a5adb800`
+(rollback `sha256:2fbbc8be`), gen/obs=80/80, 0 restarts, env name-set identical.
+
+⭐⭐ **The whole chain, measured on prod over 32 minutes:**
+
+| t | appends | seals | batches | records | reclaimed | retained | bucket `tail/` |
+| --: | --: | --: | --: | --: | --: | --: | --: |
+| 1458 s | 188 | 0 | 2 | 174 | 0 | 4 | **3** |
+| 1555 s | 188 | 0 | **3** | **188** | 0 | 6 | 3 |
+| **1845 s** | 188 | **1** | 3 | 188 | **6** | **0** | **0** |
+
+188 unsealed records off-box, then all 6 objects reclaimed once a durable part
+covered them. `tail_failed=0`. Bucket counted externally with `gcloud`.
+
+⚠ **Window: 60 s instead of 900 s — bounded, not zero.** No remote ack gates
+the local append.
+
+⚠ The first ~400 s read `appends=0` — the window, not the code: prod had no
+execution traffic (only `runtime_heartbeat`). Not worth triggering an execution
+to move a metric.
+
+### Next concrete steps
+
+1. ⛔ **The worker prod roll is blocked on a release that produces no image.**
+   Two failures (v6.2.2, v6.2.3) from a floating `noetl-tools` range that
+   `--locked` could not fix, because `cargo chef cook` writes its own lock.
+   Exact pin merged ([worker#351](https://github.com/noetl/worker/pull/351));
+   waiting on v6.2.4 reaching AR, then roll with the #460 baseline/rollback.
+2. **#466** — no alert watches any PVC utilisation (0 of 19 policies).
+3. **C2+C3 stay HELD.** Election must be live and *minting* epochs, verified in
+   shadow, before fencing enforces.
+
 ### 2026-10-10 (later) — B3: the unsealed tail now leaves the node
 
 ehdb **v0.8.0** + **v0.8.1**, server **v3.142.0**. Flag off; **not enabled on

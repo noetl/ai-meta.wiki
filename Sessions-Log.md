@@ -8,6 +8,60 @@ pick up where the last one ended.
 
 
 
+## 2026-10-10 (evening) — B3+D2 live on prod, and two worker releases that produced no image
+
+ehdb **v0.9.0**, server **v3.143.0**, worker **v6.2.4**. Closed
+[#457](https://github.com/noetl/ai-meta/issues/457); opened
+[#466](https://github.com/noetl/ai-meta/issues/466).
+
+**D2 cleanup, owner-approved and shipped.** Delete-after-sealed. The design is
+the refusal, not the deletion: `contiguous_durable_watermarks` **stops at the
+first non-durable part**, because `max`-over-durable skips a local-only part in
+the middle and would authorise deleting a tail object whose records exist
+nowhere off-box. Both mutants — the naive watermark and delete-regardless — are
+caught by that one safety test. The consumer's flag defaults **ON**, the only
+one here that does, because omitting cleanup grows a bucket forever while the
+deletion is safe by construction.
+
+⭐⭐ **B3+D2 proven on prod with real data.** Tick 60 s (not the shipped 15 s:
+at prod's measured 314 appends/hour, 15 s carries ~1.3 records/object and
+writes 5,760/day). A 32-minute sampler caught the whole chain — **188 unsealed
+records out in 3 batches**, objects under `tail/` counted externally with
+`gcloud`, the age seal at ~900 s, then **all 6 objects reclaimed** (3 per
+replica × 2), `retained` 6→0, bucket 3→0, `tail_failed=0`.
+
+⚠ The first ~400 s read `appends=0`. That was **the window, not the code**:
+measured independently, prod had no execution traffic at all — only
+`runtime_heartbeat` writes. I did not trigger an execution to move a metric.
+
+✅ **#457 closed on measurement** — `/data` **31% → 9%**, `local` 1.2 G → 11.9 M,
+`substrate` 1.2 G → 75.5 M. Its "is growth linear or decelerating" question is
+**moot rather than answered**: retention changed the shape deliberately. ⚠ One
+goal item was genuinely not done — **0 of 19** alert policies reference any
+volume metric — so it was carved out as #466 rather than disappearing with the
+close.
+
+⛔⛔ **The prod worker roll is blocked by a broken release, and my first fix was
+wrong.** `release-worker` failed for **v6.2.2 and v6.2.3**, each ~45 min in,
+producing no image — on commits whose `cargo test --locked` was green.
+`noetl-tools = "~4.0"` floated to 4.0.6, which needs `async-nats 0.47` against
+this crate's 0.38 ⇒ two incompatible `Context` types in one graph. It surfaced
+now only because 4.0.6 was published after the last good release (2026-10-02),
+so the break was waiting for whoever released next.
+
+⚠ **Adding `--locked` did not fix it.** `cargo chef cook` works from
+`recipe.json`, a skeleton reconstruction, and **writes its own `Cargo.lock` over
+the one copied in** — so the cook stage resolved 4.0.6 with `--locked` passed
+and the real lock in place. The durable fix is an **exact pin** (`=4.0.1`),
+which removes the resolver from the decision; verified by building the real
+image (1,008 crates, 0 errors, one `async-nats`).
+
+⚠ Also corrected: **the pools already run v6.2.1**, not v6.0.0. I had read
+`build_info` off the writer — the only pod with a reachable `:9090` — and
+generalised it to the pools. The skew was one patch, not two minors.
+
+**C2+C3 remain HELD.** Election-before-enforce is absolute.
+
 ## 2026-10-10 (later) — B3: the unsealed tail leaves the node, and I caught my own latency defect
 
 ehdb **v0.8.0** ([#404](https://github.com/noetl/ehdb/pull/404)) +
