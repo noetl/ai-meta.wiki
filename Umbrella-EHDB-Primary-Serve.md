@@ -2,6 +2,87 @@
 
 ## Recent activity
 
+### 2026-10-10 — A2 armed on prod, and the acceptance proof found the defect
+
+**A2 is live against a genuine second failure domain.**
+`NOETL_EHDB_REPLICA_GCS_BUCKET=shastaratech-noetl-prod-eventlog-replica` on
+`noetl-server-rust-embedded-0` (env 73→74, image unchanged, 1/1, 0 restarts). The bucket and
+the `roles/storage.objectAdmin` binding for `noetl-result-tier@…` were created in this
+session with no permission denials.
+
+```
+domains=[local-device:66320, remote-gcs]
+replica_set_size        1 → 2
+survives_node_loss      0 → 1
+replica_single_point_of_failure  1 → 0
+```
+
+**New seals replicate — measured.** A 1853s sampler; the denominator is stated because a
+window shorter than the ~900s seal period would have proved nothing:
+
+| t | seals | unsealed_age | bucket objs | bucket `.eslog` |
+| --: | --: | --: | --: | --: |
+| 857s | 0 | 869 | 1 | 0 |
+| **934s** | **1** | 0 | **4** | **1** |
+
+Object counts taken **externally** with `gcloud`, not from the engine's own view.
+
+⚠⚠ **The acceptance proof then refused to pass**, which is the entire reason for having
+one. Read back from the remote's own durable manifest:
+
+| | |
+| :-- | :-- |
+| parts listed in the remote manifest | **40** |
+| `replica_count == 1` | **39** |
+| `replica_count == 2` | **1** |
+
+Uploads are enqueued at exactly one site — `register_and_upload`, on seal — so attaching a
+substrate to an existing store replicates only what is sealed afterwards. Nothing retries,
+because nothing considers it outstanding. And every aggregate gauge above read healthy the
+whole time, because each is computed from `self.replicas`, the **declared replica set**, not
+from the parts: `survives_node_loss` is a statement about configuration that was being read
+as a statement about data. The only part-level signal was `parts_under_replicated` sitting
+at a non-zero constant, which is indistinguishable from a backlog draining slowly.
+
+⚠⚠⚠ **The state is worse than an empty remote.** `write_manifest_to_all` ships the manifest
+on every upload, so the bucket holds a manifest naming all 40 parts and the bytes of one. A
+cold load from it alone resolves 39 parts to a replica it does not have — so the bucket
+**reads as a complete store and is not a recoverable one**. That makes the backfill a
+correctness prerequisite, and it means *cold-load from the remote alone* is **not yet
+claimable on prod**.
+
+**Fixed rather than redefined.** [ehdb#400](https://github.com/noetl/ehdb/issues/400) →
+**v0.6.0** `backfill_under_replicated`, which enqueues every under-replicated part onto the
+existing background uploader (so startup is not blocked). Its own trap sat one level down:
+`Manifest::durable_view` stores `local_path: None` and the durable view is what seeds the
+in-RAM manifest at open, so after any restart a repair path that only knew
+`fs::read(local_path)` would have compiled, run, reported success and copied nothing — the
+same defect repeated. Hence `UploadSource::Replica`.
+
+Backfills carry **their own** counters (`backfill_uploads`, `backfill_upload_bytes`). A part
+sealed in an earlier process has no seal→durable interval; folding it into
+`upload_lag_micros_total` would divide the real total by a larger denominator and deflate a
+mean that a capacity decision reads.
+
+**A second defect fell out of the worker pin bump.** v0.3.2 → v0.5.2 had exactly one compile
+break across two minors — the new `ShardLag.inflight`. Defaulting it to `0` was refused:
+`render_snapshot` publishes the field and high lag with zero in-flight is specifically the
+*stalled consumer* reading, so a hardcoded zero makes a healthy bus publish an outage signal
+on every scrape. [ehdb#402](https://github.com/noetl/ehdb/issues/402) → **v0.7.0** adds
+`ClaimCoordinator::inflight()`.
+
+⚠ **Three of my own mutants did not compile before one did.** The first two "RED controls"
+on the server wiring guard proved nothing; only removing the call block in a form that built
+actually killed the test.
+
+**Still open / next:** [server#529](https://github.com/noetl/server/pull/529) carries the
+v0.7.0 pins plus `NOETL_EHDB_REPLICA_BACKFILL` (default off) — merge, release, roll by
+digest, then run the backfill and only then attempt the cold-load-from-remote-alone proof.
+The worker v0.7.0 bump needs its kind validation. **C2+C3 stay HELD**;
+election-before-enforce is absolute.
+
+## Recent activity
+
 ### 2026-10-09 (evening) — the hot volume becomes a window, and durability gets honest gauges
 
 **Archival is live and draining on prod.** `ARCHIVE_ENABLED=true` on server v3.137.2:

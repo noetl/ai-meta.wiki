@@ -8,6 +8,63 @@ pick up where the last one ended.
 
 
 
+## 2026-10-10 — the off-box replica was armed, and the acceptance proof found the defect
+
+**Landed.** [server#528](https://github.com/noetl/server/pull/528) (`vendor/` removed,
+closing [#463](https://github.com/noetl/ai-meta/issues/463)),
+[ehdb#401](https://github.com/noetl/ehdb/pull/401) → **v0.6.0**,
+[ehdb#403](https://github.com/noetl/ehdb/pull/403) → **v0.7.0**,
+[server#529](https://github.com/noetl/server/pull/529) (pins + backfill wiring).
+Prod: the replica bucket and IAM binding were created and A2 was armed
+(`NOETL_EHDB_REPLICA_GCS_BUCKET`, env 73→74, image unchanged, 1/1, 0 restarts).
+
+**A2 reached a real second domain** — `domains=[local-device:66320, remote-gcs]`,
+`replica_set_size` 1→2, `survives_node_loss` 0→1, `single_point_of_failure` 1→0 — and new
+seals replicate: over a **1853s** window (the denominator is stated because a window
+shorter than the ~900s seal period would have proved nothing) the age seal fired at t=934s
+and the part, the manifest `LATEST` and a versioned snapshot reached the bucket, counted
+**externally** with `gcloud` rather than from the engine's own view.
+
+⚠⚠ **Then the acceptance proof refused to pass.** Read back from the remote's own manifest:
+**40 parts listed, 39 at `replica_count` 1**, one at 2. Uploads are enqueued at exactly one
+site — on seal — so arming a replica replicates nothing that already exists, and nothing
+retries because nothing considers it outstanding. Every durability gauge read healthy
+throughout, because they are computed from the **declared replica set**, not from the parts:
+`survives_node_loss` is a claim about configuration and was being read as a claim about
+data. ⚠⚠⚠ The resulting state is **worse than an empty remote** — `write_manifest_to_all`
+ships the manifest on every upload, so the bucket holds a manifest naming all 40 parts and
+the bytes of **one**. It reads as a complete store and is not a recoverable one, which makes
+the backfill a correctness prerequisite rather than an optimization, and means the
+cold-load-from-remote-alone headline is **not yet claimable on prod**.
+
+**Fixed, not redefined.** `backfill_under_replicated` enqueues every under-replicated part
+onto the existing background uploader. Its own trap was one level down: `durable_view`
+stores `local_path: None` and the durable view is what seeds the in-RAM manifest at open, so
+after **any** restart a repair path that only knew `fs::read(local_path)` would have
+compiled, run, reported success and copied nothing. Hence `UploadSource::Replica`. Backfills
+carry **separate** counters because a part sealed in an earlier process has no seal→durable
+interval, and folding it into `upload_lag_micros_total` would divide the real total by a
+larger denominator and deflate a mean a capacity decision reads.
+
+**The worker bump produced the second fix.** v0.3.2 → v0.5.2 had exactly **one** compile
+break across two minor versions: the new `ShardLag.inflight`. Defaulting it to `0` was
+refused on purpose — `render_snapshot` publishes that field and high lag with zero in-flight
+is specifically the *stalled consumer* reading, so a hardcoded zero makes a healthy bus
+publish an outage signal on every scrape. `ClaimCoordinator::inflight()` now exists.
+
+⚠ **Three of my own mutants did not compile before one did**, and a mutant that does not
+compile is not a caught mutant — the first two "RED controls" on the server wiring proved
+nothing until the third removed the call block in a form that built.
+
+⚠⚠ **Rule 0a drift, found on the dashboard itself:** Home's Active-umbrellas section was
+missing **#457, #459, #460, #462 and #463** — every umbrella opened in the previous two
+sessions, including the one this session was about. Fixed in the same change set.
+
+**C2+C3 (election + fencing) remain HELD.** Election-before-enforce is absolute. Framing
+kept honest: a backfilled sealed part survives node loss; the unsealed tail stays RF=1 and
+replication is async, so this is a **bounded-loss consistent prefix of sealed history**, not
+"no data loss".
+
 ## 2026-10-09 (evening) — the archive backlog drains, the floor is wired, and four of my own instruments were wrong
 
 **Headline:** the retention/archival tier is **live and draining on prod** — 1,472 of 6,251
