@@ -1,6 +1,8 @@
 # Umbrella: Local Agent Runtime
 
-**Issue:** [noetl/ai-meta#474](https://github.com/noetl/ai-meta/issues/474) · **Opened:** 2026-10-17 · **Status:** shipped through noetl 5.3.0; two follow-up PRs open.
+**Issue:** [noetl/ai-meta#474](https://github.com/noetl/ai-meta/issues/474) · **Opened:** 2026-10-17 · **Status:** ✅ **CLOSED 2026-10-17**: shipped through noetl CLI 5.3.1 / noetl-tools 4.2.0 / PyPI 5.3.0.
+
+> **Closing summary.** NoETL now runs AI agents in `--runtime local` as playbooks, with no Python. `framework: claude` bills an API key, and NoETL runs each tool as a sub-playbook; `framework: claude-code` runs headless `claude -p` on a Claude subscription. There's a local credential store with `google_oauth`. The [agent-playbooks](https://github.com/noetl/agent-playbooks) showcase triages four real Gmail inboxes at ~2–3¢/run. Two defects surfaced by the work were fixed: a max_tokens cut-off returning empty "success" (tools 4.2.0), and `render_template` re-expanding substituted values (CLI 5.3.1). Distributed `kind: agent` remains out of scope.
 
 ## Goal
 
@@ -31,6 +33,7 @@ Run AI agents with NoETL in `--runtime local`, written as playbooks, with no Pyt
 | 2026-10-17 | CLI pass-through → CLI **5.3.0**, executor 0.13.0 | [cli#97](https://github.com/noetl/cli/pull/97) |
 | 2026-10-17 | PyPI wrapper **5.3.0** (CLI 5.3.0), verified via `pip` in a fresh venv | [noetl#711](https://github.com/noetl/noetl/pull/711) |
 | 2026-10-17 | Showcase repo + wiki (tutorial, architecture, Connect Gmail) | [noetl/agent-playbooks](https://github.com/noetl/agent-playbooks) |
+| 2026-10-17 | Single-pass `render_template` + spool-test deflake → CLI **5.3.1**, executor 0.13.1 | [cli#98](https://github.com/noetl/cli/pull/98), [cli#99](https://github.com/noetl/cli/pull/99) |
 
 ## What the measurements said
 
@@ -40,10 +43,10 @@ Run AI agents with NoETL in `--runtime local`, written as playbooks, with no Pyt
 
 ## Next concrete steps
 
-- [ ] Merge [cli#98](https://github.com/noetl/cli/pull/98): single-pass template rendering (executor 0.13.1).
-- [ ] Merge [cli#99](https://github.com/noetl/cli/pull/99): deflake the subscribe spool test.
+- [x] [cli#98](https://github.com/noetl/cli/pull/98): single-pass template rendering, released in CLI 5.3.1 / executor 0.13.1.
+- [x] [cli#99](https://github.com/noetl/cli/pull/99): spool test deflaked (released with 5.3.1).
 - [ ] Owner: publish the Google OAuth app (project `akuksin`) or re-authorize weekly. In Testing, refresh tokens expire after 7 days.
-- [ ] Later: remove `defang_template_markers` once #98 has shipped. Optional: a Secret Manager backend for the credential store.
+- [ ] Later: remove `defang_template_markers` (no longer load-bearing since 5.3.1); PyPI wrapper to CLI 5.3.1. Optional: a Secret Manager backend for the credential store.
 
 ## Related pages
 

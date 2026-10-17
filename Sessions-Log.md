@@ -8,6 +8,17 @@ pick up where the last one ended.
 
 
 
+## 2026-10-17 (later) — #474 closed: single-pass templates in CLI 5.3.1
+
+[cli#98](https://github.com/noetl/cli/pull/98) and [cli#99](https://github.com/noetl/cli/pull/99) merged; semantic-release cut CLI **5.3.1** / executor **0.13.1** on every channel.
+
+- `render_template` no longer re-scans substituted values.
+- The subscribe spool test no longer depends on a 10 ms wall-clock window.
+
+Wikis now describe the template gap as fixed (agent-playbooks Security and Architecture; cli `agent-steps` and `executor-crate-architecture`). The follow-up pointer bump closes [#474](https://github.com/noetl/ai-meta/issues/474).
+
+**Left for later:** the PyPI wrapper still bundles CLI 5.3.0, without the template fix; `defang_template_markers` can go.
+
 ## 2026-10-16/17 — local agent runtime: `kind: agent` in Rust, a credential store, and a live Gmail showcase
 
 Opened [#474](https://github.com/noetl/ai-meta/issues/474) ([Umbrella](Umbrella-Local-Agent-Runtime)).

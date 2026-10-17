@@ -13,6 +13,7 @@ Maintained alongside submodule pointer bumps.
 
 ## Timeline (all repos, last 14 days)
 
+| **2026-10-17** | `noetl/cli` | **v5.3.1** | **Single-pass `render_template`** ([cli#98](https://github.com/noetl/cli/pull/98)). Up to 5.3.0 a substituted value was re-scanned for `{{ }}` in `HashMap` order, so untrusted data could read other variables. `noetl-executor` **0.13.1**. Also deflakes the subscribe spool test ([cli#99](https://github.com/noetl/cli/pull/99)). |
 | **2026-10-17** | `noetl/noetl` | **pypi-v5.3.0** | Wheel re-locked onto CLI 5.3.0 / noetl-tools 4.2.0 / executor 0.13.0 ([noetl#711](https://github.com/noetl/noetl/pull/711)); `pip install noetl==5.3.0` verified in a fresh venv (`noetl credential list`, a live four-inbox agent run). |
 | **2026-10-17** | `noetl/cli` | **v5.3.0** | Agent `thinking` / `effort` / `prompt_cache` pass-through ([cli#97](https://github.com/noetl/cli/pull/97)); `noetl-executor` **0.13.0**. |
 | **2026-10-17** | `noetl/tools` | **v4.2.0** | Prompt caching (default on), `thinking` / `effort`, and a max_tokens cut-off with no text is now an **error** instead of an empty success ([tools#113](https://github.com/noetl/tools/pull/113)). |
