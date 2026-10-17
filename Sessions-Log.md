@@ -8,6 +8,18 @@ pick up where the last one ended.
 
 
 
+## 2026-10-17 (evening) — #477 closed: one render per local shell/http step (CLI 5.3.2)
+
+Verifying PyPI 5.3.1 with a re-expansion probe showed the first fix had worked: 5.3.0 leaked 30/30, 5.3.1 leaked 0/30. But it also showed 5.3.1 printing `x ` instead of the literal. In local runs the CLI renders `shell`/`http` steps, then noetl-tools re-renders that output with minijinja (`shell.rs`, `http.rs`), and the flat `workload.x` context keys don't resolve there, so data templates were **erased**.
+
+Opened [#477](https://github.com/noetl/ai-meta/issues/477). Fixed by a separate session with option (c), which you approved: the bridge escapes CLI-rendered config ([cli#100](https://github.com/noetl/cli/pull/100)). Released as CLI **5.3.2** / executor **0.13.2**.
+
+**Verified on the release build:**
+- probe literal 30/30;
+- a live four-inbox Gmail triage still `ok`, which exercises templated URLs, `google_oauth` and rhai steps.
+
+PyPI wrapper 5.3.2: [noetl#713](https://github.com/noetl/noetl/pull/713). Wikis: cli `agent-steps` and `executor-crate-architecture`, agent-playbooks Security, Architecture and Home.
+
 ## 2026-10-17 (later) — #474 closed: single-pass templates in CLI 5.3.1
 
 [cli#98](https://github.com/noetl/cli/pull/98) and [cli#99](https://github.com/noetl/cli/pull/99) merged; semantic-release cut CLI **5.3.1** / executor **0.13.1** on every channel.
