@@ -13,6 +13,7 @@ Maintained alongside submodule pointer bumps.
 
 ## Timeline (all repos, last 14 days)
 
+| **2026-10-17** | `noetl/noetl` | **pypi-v5.3.1** | Wheel on CLI 5.3.1 / **noetl-executor 0.13.1** ([noetl#712](https://github.com/noetl/noetl/pull/712)). ⚠ The executor had to be updated explicitly: noetl requires only `^0.13`, so updating `noetl` alone kept 0.13.0 and would have shipped "5.3.1" without the fix. Verified from PyPI with a re-expansion probe: 5.3.0 leaked 30/30, 5.3.1 0/30. The probe also exposed a second render layer in local `shell`/`http` steps ([#477](https://github.com/noetl/ai-meta/issues/477)). |
 | **2026-10-17** | `noetl/cli` | **v5.3.1** | **Single-pass `render_template`** ([cli#98](https://github.com/noetl/cli/pull/98)). Up to 5.3.0 a substituted value was re-scanned for `{{ }}` in `HashMap` order, so untrusted data could read other variables. `noetl-executor` **0.13.1**. Also deflakes the subscribe spool test ([cli#99](https://github.com/noetl/cli/pull/99)). |
 | **2026-10-17** | `noetl/noetl` | **pypi-v5.3.0** | Wheel re-locked onto CLI 5.3.0 / noetl-tools 4.2.0 / executor 0.13.0 ([noetl#711](https://github.com/noetl/noetl/pull/711)); `pip install noetl==5.3.0` verified in a fresh venv (`noetl credential list`, a live four-inbox agent run). |
 | **2026-10-17** | `noetl/cli` | **v5.3.0** | Agent `thinking` / `effort` / `prompt_cache` pass-through ([cli#97](https://github.com/noetl/cli/pull/97)); `noetl-executor` **0.13.0**. |

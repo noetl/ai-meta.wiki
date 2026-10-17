@@ -46,7 +46,8 @@ Run AI agents with NoETL in `--runtime local`, written as playbooks, with no Pyt
 - [x] [cli#98](https://github.com/noetl/cli/pull/98): single-pass template rendering, released in CLI 5.3.1 / executor 0.13.1.
 - [x] [cli#99](https://github.com/noetl/cli/pull/99): spool test deflaked (released with 5.3.1).
 - [ ] Owner: publish the Google OAuth app (project `akuksin`) or re-authorize weekly. In Testing, refresh tokens expire after 7 days.
-- [ ] Later: remove `defang_template_markers` (no longer load-bearing since 5.3.1); PyPI wrapper to CLI 5.3.1. Optional: a Secret Manager backend for the credential store.
+- [x] PyPI wrapper 5.3.1 (CLI 5.3.1, executor 0.13.1; [noetl#712](https://github.com/noetl/noetl/pull/712)), verified with a re-expansion probe: 5.3.0 leaked 30/30, 5.3.1 0/30.
+- [ ] Keep `defang_template_markers` until [#477](https://github.com/noetl/ai-meta/issues/477) is fixed: `shell` / `http` steps are rendered a second time by noetl-tools in local mode. Optional: a Secret Manager backend for the credential store.
 
 ## Related pages
 
