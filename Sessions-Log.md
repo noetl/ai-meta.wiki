@@ -8,6 +8,37 @@ pick up where the last one ended.
 
 
 
+## 2026-10-16/17 — local agent runtime: `kind: agent` in Rust, a credential store, and a live Gmail showcase
+
+Opened [#474](https://github.com/noetl/ai-meta/issues/474) ([Umbrella](Umbrella-Local-Agent-Runtime)).
+
+**What shipped:**
+- noetl-tools **4.1.0** ([#112](https://github.com/noetl/tools/pull/112)) and **4.2.0** ([#113](https://github.com/noetl/tools/pull/113)).
+- CLI **5.1.0** ([#95](https://github.com/noetl/cli/pull/95)), **5.2.0** ([#96](https://github.com/noetl/cli/pull/96)) and **5.3.0** ([#97](https://github.com/noetl/cli/pull/97)), with noetl-executor 0.11 → 0.13.
+- PyPI wrapper **5.2.0** ([noetl#710](https://github.com/noetl/noetl/pull/710)) and **5.3.0** ([noetl#711](https://github.com/noetl/noetl/pull/711)).
+
+**Design.**
+- `AgentSession` is turn-by-turn because the CLI runs each agent tool as a sub-playbook, and its runner enters tokio itself.
+- `framework: claude` bills an API key, and NoETL sees every tool call.
+- `framework: claude-code` runs headless `claude -p` on a Claude subscription, with the API-key env stripped so it can't fall back to API billing.
+- No Python anywhere, per the user's standing rule.
+
+**Credentials.** Alias `X` resolves from `NOETL_CREDENTIAL_X` or a mode-600 file. `http` gains `bearer` / `api_key` / `google_oauth`. `noetl credential google` runs the installed-app OAuth flow with PKCE and stores a refresh token; a refresh token can never be sent as a bearer value.
+
+**Live.** Four real Gmail inboxes, read-only, triaged through the published `pip install noetl==5.3.0`.
+
+**Cost.** **$0.35 → ~2–3¢ per run.** Haiku, `thinking: disabled`, the Primary tab, compacted tool output and prompt caching. Tokens: 87,715 in / 6,148 out → 8 in + 8,158 cache-write + 2,126 cache-read / 2,667 out.
+
+**Defects the work found in itself:**
+- ⚠ Haiku spent a summary turn on a `thinking` block and the run was reported as **successful with empty text**. Now an error that names the block types (tools 4.2.0).
+- ⚠ `render_template` re-expanded substituted values in `HashMap` order. Found by the agent e2e test, stopgapped by defanging model input; fix in [cli#98](https://github.com/noetl/cli/pull/98).
+- ⚠ The member-version guard failed cli#95 on an unmoved executor version. That's correct behaviour; bumped to 0.11.0.
+
+**Open:** [cli#98](https://github.com/noetl/cli/pull/98), [cli#99](https://github.com/noetl/cli/pull/99) (flaky spool test). Owner: publish the Google OAuth app, or re-authorize weekly.
+
+**Wikis:** [tools: AgentTool](https://github.com/noetl/tools/wiki/agent-tool), [cli: kind: agent](https://github.com/noetl/cli/wiki/agent-steps), [cli: Credentials](https://github.com/noetl/cli/wiki/credentials), [agent-playbooks](https://github.com/noetl/agent-playbooks/wiki).
+
+
 ## 2026-10-10 (evening) — B3+D2 live on prod, and two worker releases that produced no image
 
 ehdb **v0.9.0**, server **v3.143.0**, worker **v6.2.4**. Closed
