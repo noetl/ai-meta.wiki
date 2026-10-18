@@ -8,6 +8,20 @@ pick up where the last one ended.
 
 
 
+## 2026-10-17 (night) — #470: the writer's readiness probe can now see a non-serving endpoint
+
+The writer's readiness *and* liveness probes were `tcpSocket` on cmdbus-claim, and **a port that accepts a connection and then answers nothing passes a TCP probe forever** — [#469](https://github.com/noetl/ai-meta/issues/469) ran that way for over a day across two pod generations, `Ready`, `restarts=0`, zero ERROR lines. Proven in kind rather than argued: freezing the serving process (`kill -STOP` from the kind node, state read back as `T (stopped)`) leaves `tcpSocket` **OPEN** on :9090/:9101/:9103 while `httpGet /readyz` times out.
+
+Landed as two PRs, **no prod change**: [noetl/worker#360](https://github.com/noetl/worker/pull/360) adds a monotonic, instance-stamped heartbeat per serving face — packed `(timestamp_ms << 12) | sequence`, with `instance_id` as a **label** so a reader can tell a restart (id changed) from a wedge (id frozen) — and makes `/readyz` require warmup **and** bound listeners **and** freshness, answering 503 with a body naming the failed check. The bump sits in a ticker `select!`ed against the serving future **in the same task**, pinned, so it asserts *this task was polled* rather than *a connection arrived*. [noetl/ops#335](https://github.com/noetl/ops/pull/335) stages the probe swap; liveness deliberately stays TCP.
+
+⚠⚠ **Kind caught a defect in the staged gate.** The `startupProbe` was sized from a measured 2.6 s bind window — but `/readyz` also gates on **boot warmup**, a separate and much longer quantity, so at 62 s the writer **crash-looped** (`Startup probe failed: HTTP probe failed with statuscode: 503`, SIGTERM at exactly 61 s). Raised to 300 s. ⚠ Not isolated: the first container on a new image took >62 s, every later one ~16 s, nothing logged in the gap.
+
+⚠ **Three measurement traps in one session.** Pod `startTime` is not container start — 72 s of a 73.6 s "bind window" was image pull, overstating the fast faces ~28x. `:9104` event claim binds at **308 s**, and since a NotReady pod leaves *every* Service that selects it, requiring it would cost **+303 s of fleet-wide unreachability per restart** — the same arithmetic that rejected C3 enforce; hence a two-face default required set. And a predicate requiring bus faces unconditionally would have held **every non-writer pool permanently NotReady**, on the endpoint #130 added for their cold start.
+
+⚠⚠ Two findings from diffing the **full** rendered object rather than the changed fields: `kubectl apply` **cannot** replace a probe handler (`readinessProbe.tcpSocket` is owned by the `noetl-iac` field manager → `Forbidden: may not specify more than 1 handler type`), and the committed memory limit was `4Gi` against a live `12Gi` on a writer that OOMs at 4Gi — the probe change would have taken the single-writer host down. A targeted check of the probe fields read clean. ⚠ The first reading of that diff was *empty output*, which looked clean and was the error being eaten by a `grep '^[+-]'`; a positive control against a deliberately altered copy returned the identical 160 bytes.
+
+Verification: 878 lib tests, clippy clean under `-D warnings`, three mutation batteries at **19/21** against baselines asserted green first — one survivor found a real hole (the first ticker test asserted a single advance, which `mark_bound`'s entry bump satisfies alone, so it could not see the ticker it exists to prove). Wiki: `noetl/worker` deployment-specification gained a Serving heartbeats section and both env vars per Rule 2a. Step 6 (prod roll) and the two tunables are gated on the owner.
+
 ## 2026-10-17 (evening) — #477 closed: one render per local shell/http step (CLI 5.3.2)
 
 Verifying PyPI 5.3.1 with a re-expansion probe showed the first fix had worked: 5.3.0 leaked 30/30, 5.3.1 leaked 0/30. But it also showed 5.3.1 printing `x ` instead of the literal. In local runs the CLI renders `shell`/`http` steps, then noetl-tools re-renders that output with minijinja (`shell.rs`, `http.rs`), and the flat `workload.x` context keys don't resolve there, so data templates were **erased**.
