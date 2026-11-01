@@ -1,4 +1,4 @@
-**Last refreshed:** 2026-10-17 (Claude session — ⭐ **#470**: the writer's readiness probe can now see a **non-serving** endpoint. Per-face monotonic, instance-stamped heartbeats + a freshness self-check behind `/readyz` ([worker#360](https://github.com/noetl/worker/pull/360)), with the probe swap staged and **not applied** ([ops#335](https://github.com/noetl/ops/pull/335)). Proven in kind: a frozen serving process leaves `tcpSocket` **OPEN** on three faces while `httpGet /readyz` times out. ⚠⚠ Kind also caught a defect in my own staged gate — a `startupProbe` sized from the 2.6 s *bind* window crash-looped the writer, because `/readyz` also gates on **warmup**; budget raised 62 s → 300 s. ⚠⚠ And two things found only by diffing the FULL object: `kubectl apply` cannot replace a probe handler, and the committed `4Gi` memory limit against a live `12Gi` would have OOMed the single-writer host. Step 6 + both tunables gated. · **Previous refresh 2026-10-17:** ✅ **#477 CLOSED**: CLI **5.3.2** / executor 0.13.2 stops noetl-tools re-rendering CLI-rendered `shell`/`http` config ([cli#100](https://github.com/noetl/cli/pull/100)); probe prints the literal 30/30. · ✅ **#474 CLOSED**: CLI **5.3.1** / executor 0.13.1 makes `render_template` single-pass ([cli#98](https://github.com/noetl/cli/pull/98)) and deflakes the spool test ([cli#99](https://github.com/noetl/cli/pull/99)). · ⭐ **NoETL runs AI agents locally, as playbooks, with no Python** ([#474](https://github.com/noetl/ai-meta/issues/474), [Umbrella](Umbrella-Local-Agent-Runtime)). `kind: agent` is back in Rust: noetl-tools **4.1.0 → 4.2.0**, CLI **5.1.0 → 5.3.0** (executor 0.11 → 0.13), PyPI wrapper **5.2.0 → 5.3.0**. Two frameworks: `claude` (API key; NoETL runs each tool as a sub-playbook) and `claude-code` (headless `claude -p` on a Claude subscription). Plus a local credential store with `http` `bearer` / `api_key` / `google_oauth` and `noetl credential google`. Live: four real Gmail inboxes triaged at ~2–3¢/run (from $0.35). ⚠ Two defects found by the work itself: a max_tokens cut-off with no text was reported as success (fixed in tools 4.2.0), and `render_template` re-expanded substituted values ([cli#98](https://github.com/noetl/cli/pull/98), open). Showcase: [noetl/agent-playbooks](https://github.com/noetl/agent-playbooks). · **Previous refresh 2026-10-10:** B3 + D2 live on prod; see [Sessions Log](Sessions-Log).)
+**Last refreshed:** 2026-11-01 (Claude session: #503, the ~6 s server stall every 14 s, is fixed on prod in server v3.146.1. ⚠ The rest of this page was last verified 2026-10-17 or earlier; the Active-umbrella table was not reconciled this session.)
 **Refresh cadence:** every session that lands meaningful cross-repo work (per `agents/rules/wiki-maintenance.md` Rule 0a)
 
 > **Standing direction (2026-06-04).** Per [memory entry][m-rust-only],
@@ -32,7 +32,7 @@ Everything in this block was read from the live system or the repo in one pass. 
 
 | | verified value | how |
 | :-- | :-- | :-- |
-| server | **v3.135.0** | `noetl_server_build_info{version="3.135.0"}` on the serving pod (verified 2026-10-09 16:27Z) |
+| server | **v3.146.1** | `noetl_server_build_info{version="3.146.1"}` on the serving pod (verified 2026-11-01 19:37Z) |
 | digest | `231e8eeb` | pod `imageID` (rolled by digest; rollback `94bf4efb`=v3.131.0. ⚠⚠ v3.135.0 makes prod report `replica_single_point_of_failure 1` / `survives_node_loss 0` — redundancy unchanged, **visibility** new; and the retention/archival tier is **deployed with flags OFF**) |
 | health | 1/1, **restarts 0** | pod status; `gen=59 observed=59`, `currentRev == updateRev` |
 | env count | **67 — name-set identical to the pre-roll baseline** | STS container env |
@@ -209,6 +209,8 @@ Python-era deploy legacy cleanup ([#97](https://github.com/noetl/ai-meta/issues/
 [#303](https://github.com/noetl/ai-meta/issues/303) the credential API answers **200 with decrypted data and no `Authorization` header**, reachable from the user worker pool (not internet-exposed; a router-level gate now ships in **shadow**, rejecting nothing); [#306](https://github.com/noetl/ai-meta/issues/306) `rbac.yaml` declares an **unapplied** ClusterRole binding the worker SA to cluster-wide delete on namespaces and secrets — so the **DR procedure itself** is the escalation vector (scoped-down proposal in [ops#281](https://github.com/noetl/ops/pull/281), left as a **draft**); [#307](https://github.com/noetl/ai-meta/issues/307) projection recovery coverage was **~0 by construction** — the comparator runs against completed executions and the spine route only holds in-flight ones — **fixed in server v3.92.0, prod live in `verify`** (folds from the durable tier, digests compared, `served_tier` still 0; the flip to serve is a separate decision); [#305](https://github.com/noetl/ai-meta/issues/305) `noetl-cmdbus-writer-1` is 0-replica debris with no IaC holding a bound 20Gi PVC; [#304](https://github.com/noetl/ai-meta/issues/304) the prod Postgres password wants rotating; [#300](https://github.com/noetl/ai-meta/issues/300) `noetl-secret` carries an orphan `POSTGRES_PASSWORD` key nothing binds.
 
 ### Also open, not yet folded into an umbrella narrative
+
+- [#503](https://github.com/noetl/ai-meta/issues/503) — reconcile-tick stall: fixed on prod in server v3.146.1; open for the upstream ehdb `list_prefix` fix and `/data/ehdb-chain` retention.
 
 Rule 0a asks that **every** open `ai-task` issue appear here, so that comparing
 this table against `gh issue list --label ai-task` is a real check rather than a
@@ -630,6 +632,7 @@ Chronological notes on what each session accomplished — see
 
 **Most recent (top of log):**
 
+- **2026-11-01** — *#503: the ~6 s server stall every 14 s is fixed on prod.* [server#548](https://github.com/noetl/server/pull/548), v3.146.1. `/health` max 7.99 s → 0.89 s; `concierge/turn` p50 16.73 → 9.34 s (n=4 each).
 - **2026-10-17 (evening)** — *✅ **#477 closed.** CLI 5.3.2: no second render of local `shell`/`http` steps.*
 - **2026-10-17 (later)** — *✅ **#474 closed.** CLI 5.3.1 (single-pass templates, spool deflake); pointer bump closes the umbrella.*
 - **2026-10-16/17** — *⭐ **Local agent runtime.** `kind: agent` in Rust (tools [#112](https://github.com/noetl/tools/pull/112), [#113](https://github.com/noetl/tools/pull/113); cli [#95](https://github.com/noetl/cli/pull/95), [#96](https://github.com/noetl/cli/pull/96), [#97](https://github.com/noetl/cli/pull/97); PyPI [#710](https://github.com/noetl/noetl/pull/710), [#711](https://github.com/noetl/noetl/pull/711)), local credential store + Google OAuth, and the [agent-playbooks](https://github.com/noetl/agent-playbooks) showcase; live four-inbox Gmail triage at ~2–3¢/run.* ([#474](https://github.com/noetl/ai-meta/issues/474))
@@ -907,6 +910,7 @@ to GitHub Releases pages.
 
 Recent:
 
+- **2026-11-01** — `noetl/server` **v3.146.1** — chain reads list one execution's keys, off the runtime ([#548](https://github.com/noetl/server/pull/548)).
 - **2026-10-17** — `noetl/noetl` **pypi-v5.3.2** — wheel on CLI 5.3.2; probe literal 30/30 from PyPI ([#713](https://github.com/noetl/noetl/pull/713)).
 - **2026-10-17** — `noetl/cli` **v5.3.2** (executor 0.13.2) — bridged `shell`/`http` config rendered once ([#100](https://github.com/noetl/cli/pull/100)).
 - **2026-10-17** — `noetl/cli` **v5.3.1** (executor 0.13.1) — single-pass `render_template` ([#98](https://github.com/noetl/cli/pull/98)); spool test deflaked ([#99](https://github.com/noetl/cli/pull/99)).

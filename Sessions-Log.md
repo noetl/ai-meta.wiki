@@ -8,6 +8,16 @@ pick up where the last one ended.
 
 
 
+## 2026-11-01 — #503: the ~6 s server stall is fixed on prod (server v3.146.1)
+
+The reconcile tick's chain read walked all of `/data/ehdb-chain` (557,185 files) twice, freezing the server about 6 s every 14 s while executions ran. [server#548](https://github.com/noetl/server/pull/548) scopes the listing to one execution and runs the locked work off the async workers.
+
+- **Rolled:** 19:37Z by digest `sha256:32b77ccd…` onto `noetl-server-rust-embedded`, 0 restarts. Rollback: `sha256:7c0b999d…` (v3.146.0).
+- **Validation:** kind first (555,667 files, `/health` max 43 ms). On prod, `/health` max 7.99 s → 0.89 s over ~12 periods; `concierge/turn` p50 16.73 → 9.34 s and `chats/mine` p50 6.11 → 4.31 s (n=4 each); travel planner `_smoke-` turns passed before and after. The signed-in travel check still needs a person.
+- **Open:** [#503](https://github.com/noetl/ai-meta/issues/503) for the upstream ehdb `list_prefix` fix and `/data/ehdb-chain` retention.
+- **Also reviewed:** ten open server PRs, none merged; the recommendation is in the session report.
+- **Docs:** server wiki `execution-chain-store`.
+
 ## 2026-10-17 (night) — #470: the writer's readiness probe can now see a non-serving endpoint
 
 The writer's readiness *and* liveness probes were `tcpSocket` on cmdbus-claim, and **a port that accepts a connection and then answers nothing passes a TCP probe forever** — [#469](https://github.com/noetl/ai-meta/issues/469) ran that way for over a day across two pod generations, `Ready`, `restarts=0`, zero ERROR lines. Proven in kind rather than argued: freezing the serving process (`kill -STOP` from the kind node, state read back as `T (stopped)`) leaves `tcpSocket` **OPEN** on :9090/:9101/:9103 while `httpGet /readyz` times out.
