@@ -3,7 +3,7 @@
 Per-repo release history with links to GitHub Releases pages.
 Maintained alongside submodule pointer bumps.
 
-**Last refreshed:** 2026-11-01 (server v3.146.1: #503 stall fix live on prod)
+**Last refreshed:** 2026-11-02 (server v3.147.0 live on prod)
 
 > **How this page stays current.** Every `chore(sync): bump <repo>
 > to <sha>` commit in ai-meta should add a line here if the bumped
@@ -13,6 +13,9 @@ Maintained alongside submodule pointer bumps.
 
 ## Timeline (all repos, last 14 days)
 
+| **2026-11-02** | `noetl/server` | **v3.147.0** | GCS size and exists read metadata ([server#544](https://github.com/noetl/server/pull/544), [#479](https://github.com/noetl/ai-meta/issues/479)). On prod. |
+| **2026-11-02** | `noetl/server` | **v3.146.3** | WAL snapshot no longer folds events twice ([server#545](https://github.com/noetl/server/pull/545), [#335](https://github.com/noetl/ai-meta/issues/335)). |
+| **2026-11-02** | `noetl/server` | **v3.146.2** | Prune bytes metric fed and verdict logged ([server#524](https://github.com/noetl/server/pull/524)); first build through the lockfile changes (#542, #543). |
 | **2026-11-01** | `noetl/server` | **v3.146.1** | **Chain reads list one execution's keys, off the async runtime** ([server#548](https://github.com/noetl/server/pull/548), [#503](https://github.com/noetl/ai-meta/issues/503)). Ends the ~6 s stall every 14 s on prod; live 2026-11-01 19:37Z. |
 | **2026-10-17** | `noetl/noetl` | **pypi-v5.3.2** | Wheel on CLI 5.3.2 / executor 0.13.2 ([noetl#713](https://github.com/noetl/noetl/pull/713)). Verified from PyPI with the re-expansion probe, 30 runs each: 5.3.0 leaked, 5.3.1 erased, 5.3.2 literal. |
 | **2026-10-17** | `noetl/cli` | **v5.3.2** | **Bridged `shell`/`http` config is rendered once** ([cli#100](https://github.com/noetl/cli/pull/100), [#477](https://github.com/noetl/ai-meta/issues/477)). Local runs used to render a step in the CLI and again in noetl-tools (minijinja), so `{{ … }}` in data was evaluated twice. `noetl-executor` **0.13.2**. Probe: literal 30/30. |

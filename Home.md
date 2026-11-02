@@ -1,4 +1,4 @@
-**Last refreshed:** 2026-11-01 (Claude session: #503, the ~6 s server stall every 14 s, is fixed on prod in server v3.146.1. ⚠ The rest of this page was last verified 2026-10-17 or earlier; the Active-umbrella table was not reconciled this session.)
+**Last refreshed:** 2026-11-02 (Claude session: server v3.147.0 on prod, with the #335 WAL double-apply fix and the #503 stall fix. ⚠ The rest of this page was last verified 2026-10-17 or earlier; the Active-umbrella table was not reconciled this session.)
 **Refresh cadence:** every session that lands meaningful cross-repo work (per `agents/rules/wiki-maintenance.md` Rule 0a)
 
 > **Standing direction (2026-06-04).** Per [memory entry][m-rust-only],
@@ -32,7 +32,7 @@ Everything in this block was read from the live system or the repo in one pass. 
 
 | | verified value | how |
 | :-- | :-- | :-- |
-| server | **v3.146.1** | `noetl_server_build_info{version="3.146.1"}` on the serving pod (verified 2026-11-01 19:37Z) |
+| server | **v3.147.0** | `noetl_server_build_info{version="3.147.0"}` on the serving pod (verified 2026-11-02 03:30Z) |
 | digest | `231e8eeb` | pod `imageID` (rolled by digest; rollback `94bf4efb`=v3.131.0. ⚠⚠ v3.135.0 makes prod report `replica_single_point_of_failure 1` / `survives_node_loss 0` — redundancy unchanged, **visibility** new; and the retention/archival tier is **deployed with flags OFF**) |
 | health | 1/1, **restarts 0** | pod status; `gen=59 observed=59`, `currentRev == updateRev` |
 | env count | **67 — name-set identical to the pre-roll baseline** | STS container env |
@@ -210,6 +210,7 @@ Python-era deploy legacy cleanup ([#97](https://github.com/noetl/ai-meta/issues/
 
 ### Also open, not yet folded into an umbrella narrative
 
+- [#504](https://github.com/noetl/ai-meta/issues/504) — a worker result is dropped when the server stays down past ~3.5 s of retries, and the execution stays RUNNING (kind; prod untested).
 - [#503](https://github.com/noetl/ai-meta/issues/503) — reconcile-tick stall: fixed on prod in server v3.146.1; open for the upstream ehdb `list_prefix` fix and `/data/ehdb-chain` retention.
 
 Rule 0a asks that **every** open `ai-task` issue appear here, so that comparing
@@ -627,6 +628,7 @@ production topology to match.
 
 ## Sessions log
 
+- **2026-11-02** — *Six server PRs merged, v3.147.0 on prod.* #335 sequential-loop stall reproduced on kind 3 of 3 and fixed 3 of 3 ([server#545](https://github.com/noetl/server/pull/545)). [Log](Sessions-Log).
 Chronological notes on what each session accomplished — see
 [Sessions Log](Sessions-Log).
 
@@ -905,6 +907,7 @@ Chronological notes on what each session accomplished — see
 
 ## Releases
 
+- **2026-11-02** — `noetl/server` **v3.147.0** — GCS metadata reads ([#544](https://github.com/noetl/server/pull/544)); includes v3.146.3 (WAL double-apply fix, [#545](https://github.com/noetl/server/pull/545)) and v3.146.2 (prune metric, [#524](https://github.com/noetl/server/pull/524)).
 See [Releases](Releases) for the per-repo release log with links
 to GitHub Releases pages.
 

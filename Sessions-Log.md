@@ -8,6 +8,14 @@ pick up where the last one ended.
 
 
 
+## 2026-11-02 — Six server PRs merged; v3.147.0 on prod with the #335 fix
+
+Merged #542, #543, #524, #525, #545, #544. Closed #538, #480, #481 unmerged. #473 held for a rebase. Prod rolled by digest `sha256:a32b3289…` at 03:30Z; rollback `sha256:32b77ccd…` (v3.146.1). The diff showed only the image.
+
+Kind, prod's WAL settings, sequential loop, server killed mid-loop: v3.146.1-equivalent stalled 3 of 3; v3.147.0 completed 3 of 3. The fix was not exercised on prod after the roll. Before/after on prod (n=4): `concierge/turn` p50 9.14 → 9.36 s, `chats/mine` 4.56 → 5.03 s, planner 17.0–19.3 → 16.9–17.2 s (n=2), no latency regression beyond noise.
+
+New: [#504](https://github.com/noetl/ai-meta/issues/504), found during the test: a worker result is dropped when the server stays down past its retries.
+
 ## 2026-11-01 — #503: the ~6 s server stall is fixed on prod (server v3.146.1)
 
 The reconcile tick's chain read walked all of `/data/ehdb-chain` (557,185 files) twice, freezing the server about 6 s every 14 s while executions ran. [server#548](https://github.com/noetl/server/pull/548) scopes the listing to one execution and runs the locked work off the async workers.
