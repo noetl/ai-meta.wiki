@@ -25,7 +25,11 @@ pick up where the last one ended.
 - ext4 resize adds inodes.
 - The sweeper deletes finished-and-old, keeps finished-and-young and active-and-old, and the active run completes.
 
-**Next:** the owner arms the sweeper on prod (server roll). Until then, re-run the runbook weekly. RFC P0b and P2–P5 are not started.
+**Then (same day):**
+- **Stood down on prod server rolls:** the #504 session owns the combined roll. I posted the v3.148.0 digest `sha256:296e5b1d…` and `NOETL_CHAIN_RETENTION_HOURS=168` to [#506](https://github.com/noetl/ai-meta/issues/506).
+- **P0b, late events:** 0 of 594 terminal executions had a post-terminal event.
+- **P0b, stuck floor:** explained as a bloom false positive on the oldest part, reproduced exactly from the prod manifest. The fix is [server#550](https://github.com/noetl/server/pull/550) → **v3.149.0**, `NOETL_EHDB_FLOOR_EXACT`, default OFF.
+- **P2/P3 prep:** in the RFC addendum ([#512](https://github.com/noetl/ai-meta/pull/512)).
 
 ## 2026-11-02 (night) — #504: a worker keeps a step's result through a server restart
 
