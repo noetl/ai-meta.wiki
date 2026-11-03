@@ -3,7 +3,7 @@
 Per-repo release history with links to GitHub Releases pages.
 Maintained alongside submodule pointer bumps.
 
-**Last refreshed:** 2026-11-03 (server v3.148.0 released, not deployed; prod stays v3.147.0)
+**Last refreshed:** 2026-11-03 (server v3.148.0 and worker v6.11.2 on prod)
 
 > **How this page stays current.** Every `chore(sync): bump <repo>
 > to <sha>` commit in ai-meta should add a line here if the bumped
@@ -15,6 +15,7 @@ Maintained alongside submodule pointer bumps.
 
 | Date | Repo | Version | Headline |
 |---|---|---|---|
+| **2026-11-03** | `noetl/server` + `noetl/worker` | **v3.148.0 → PROD**, **v6.11.2 → PROD** | Server `sha256:296e5b1d…` with chain retention ON (168 h); worker `sha256:3db767ba…` on all three pools. Rollbacks: server v3.147.0 `sha256:a32b3289…`, user pool v6.2.4 `sha256:2084ac3a…`, system pools v6.9.4 `sha256:a00c4954…`. |
 | **2026-11-02** | `noetl/worker` | **v6.11.2** | **A step result survives a server restart** ([worker#389](https://github.com/noetl/worker/pull/389), [#504](https://github.com/noetl/ai-meta/issues/504)): outage retries up to 120 s (`NOETL_EVENT_EMIT_OUTAGE_BUDGET_SECS`). GHCR multi-arch `6.11.2` published (arm64 `sha256:991cb914…`); ⚠ `publish-ar` Cloud Build **timed out** (2400 s). Not deployed. |
 | **2026-11-03** | `noetl/server` | **v3.149.0** | Exact retention-floor holder, `NOETL_EHDB_FLOOR_EXACT`, default OFF ([server#550](https://github.com/noetl/server/pull/550), [#506](https://github.com/noetl/ai-meta/issues/506) P0b): a bloom false positive on an old part had pinned the prune floor for days. Not on prod. |
 | **2026-11-03** | `noetl/server` | **v3.148.0** | Chain-store retention sweeper, `NOETL_CHAIN_RETENTION_HOURS`, default OFF ([server#549](https://github.com/noetl/server/pull/549), [#506](https://github.com/noetl/ai-meta/issues/506)). Kind-validated. Not on prod (prod stays v3.147.0). |

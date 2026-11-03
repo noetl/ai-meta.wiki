@@ -8,6 +8,28 @@ pick up where the last one ended.
 
 
 
+## 2026-11-03 (early) — #504 closed on prod: worker v6.11.2, server v3.148.0 + chain retention ON, 8 forced stragglers delivered
+
+**Worker roll.** All three pools moved to v6.11.2 (`noetl-worker-rust@sha256:3db767ba…`), with an image-only diff per Deployment. AR got the image by crane copy because the release's Cloud Build timed out. Rollbacks: user v6.2.4 `sha256:2084ac3a…`, system v6.9.4 `sha256:a00c4954…`.
+
+⚠ **First attempt rolled both system pools together, and every drive stalled.** Each fresh system-pool pod answers `off-server drive (stateless): WAL chain incomplete` for every drive for ~7–10 min while its state builder replays the event feed from offset 0. The warm pods before the roll logged 0 such lines. I misread it as a v6.11.2 regression and rolled everything back. It recovered at the same point on v6.9.4, which proved it was the restart. Second attempt: user pool first, then **one system pool at a time**. During catch-up smoke ran slow (planner ~110–127 s) but never stalled. Measurement posted on [#166](https://github.com/noetl/ai-meta/issues/166#issuecomment-6595454122).
+
+**Server roll.** v3.148.0 (`server-rust@sha256:296e5b1d…`, AR tag `v3.148.0`) with `NOETL_CHAIN_RETENTION_HOURS=168`. The full-object dry-run diff was exactly the image plus that env var. Rollback: v3.147.0 `sha256:a32b3289…`; to disable the sweeper, unset the env.
+
+**Sweeper.** Validated on kind first, with 1 h retention, 30 s interval and backdated `wm` files:
+- deletes only finished partitions with `cov`;
+- keeps active partitions (43 `skipped_active` with `wm` held 2 h old); both active runs completed 40/40 with 0 duplicates;
+- keeps partitions without `cov` until `cov` returns (positive control);
+- a deleted execution still reads COMPLETED with all events.
+
+Prod first pass: `examined=761 deleted=4 skipped_young=753 skipped_no_cov=4 skipped_active=0 failed=0`, about 62 ms, exactly as the `wm` age histogram predicted. Inodes went 127,491 → 126,452 (19%).
+
+**Frequent-roll validation.** 8 graceful server rolls back to back, each 5 s into a 15 s step. All 8 rolls produced a `call.done` that finished while the server was down, and each was delivered after **13.3–23.9 s** (`Event emitted after waiting out a server outage`). Result: 8/8 COMPLETED, 0 duplicate ids, 0 `Command execution failed`. The 2 real executions in the window (incl. `saqbit/playbooks/qaoa-maxcut`) completed. Of the last 100 executions, none are RUNNING.
+
+**Found.** [#511](https://github.com/noetl/ai-meta/issues/511): a worker that gets SIGTERM drops claimed and in-flight commands. It hit a smoke run on my rollback and another on a KEDA 5→2 scale-in.
+
+**Test writes.** Catalog `tests/roll_504` (v1, v2). Executions are listed on the #504 closing comment. `_smoke-504-*` planner threads and ranch concierge turns are in Firestore.
+
 ## 2026-11-03 — #506: prod `/data` inodes 92% → 19%; chain-store retention sweeper shipped OFF
 
 **Headline.** The server's `/data` PVC was at **92% of its inodes and 33% of its bytes**, about 3 days from ENOSPC, and nothing alerted. The cause: the chain store keeps 2 files per event + 6 inodes per execution, and nothing deleted a partition.
