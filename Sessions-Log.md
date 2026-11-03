@@ -8,6 +8,21 @@ pick up where the last one ended.
 
 
 
+## 2026-11-03 (morning) — #511 closed on prod; #506 P3 built, kind-proven, live in shadow
+
+**#511.** Worker v6.11.3 (worker#390) drains on SIGTERM: stop claiming (only the idle bus park races the drain; the server-side claim never does), wait for in-flight commands up to `NOETL_WORKER_DRAIN_TIMEOUT_SECS` (150 s) with the heartbeat running, then deregister and seal. ops#360 sets `terminationGracePeriodSeconds` 30 → 180.
+- Kind: v6.11.2 FAILED 2/2 (roll, real scale-in) "execution orphaned"; the fix COMPLETED 4/4 plus the released image 2/2.
+- Prod, pool by pool (user 07:41, system 07:46, shard1 07:57; each diff = image + grace; smoke PASS each time; ~10 min index catch-up per system pool).
+- Prod validation: a real ReplicaSet scale-in and a roll, each with a 60 s step in flight — both COMPLETED, drains ~52 s, 0 duplicates.
+- Found #514: deregistration used POST, the server routes DELETE (405) — never worked; fixed in worker#391 (v6.11.4), not rolled.
+
+**#506 P0b.** The floor moved exactly to the predicted next bloom false positive (`374120205363716096`, 06:22Z). Late events re-measured after the roll train: 0/400. ⚠ The floor gauge is f64 and drops digits — read the log line.
+
+**#506 P3** (server#551 → v3.150.0, `NOETL_EHDB_ARCHIVE_RETOUCH`). Kind with fake-gcs found two design errors before merge: no-memory detection made 10/10 executions suspects every pass; a "starts above" fix missed a late record sealed into a part straddling the archive. Final: "ends above" + memory of the newest cleared part + newest-first reads. Kind: in-process confirm in 58 s; restart path confirmed when the execution aged back in, re-archived complete 30 s later (manifest 30 records, the original object kept). Prod 09:22Z in `shadow` (content-checked digest, control 0 hits).
+- ⚠ Every restart re-verifies the whole archived backlog (~10k candidates, ~4/s, ~40 min); prune and detection wait for it. RFC question 5 — the next P item worth building.
+
+**Not done:** P2 48 → 24 h (next roll); `NOETL_EHDB_FLOOR_EXACT` (deletes engine-part backlog — needs an explicit go).
+
 ## 2026-11-03 (early) — #504 closed on prod: worker v6.11.2, server v3.148.0 + chain retention ON, 8 forced stragglers delivered
 
 **Worker roll.** All three pools moved to v6.11.2 (`noetl-worker-rust@sha256:3db767ba…`), with an image-only diff per Deployment. AR got the image by crane copy because the release's Cloud Build timed out. Rollbacks: user v6.2.4 `sha256:2084ac3a…`, system v6.9.4 `sha256:a00c4954…`.

@@ -15,6 +15,9 @@ Maintained alongside submodule pointer bumps.
 
 | Date | Repo | Version | Headline |
 |---|---|---|---|
+| **2026-11-03** | `noetl/server` | **v3.150.0 → PROD** | Archive re-touch, P3 ([server#551](https://github.com/noetl/server/pull/551)); `NOETL_EHDB_ARCHIVE_RETOUCH=shadow`. Digest `sha256:2d354e7b…`; rollback v3.148.0 `sha256:296e5b1d…`. Also carries v3.149.0 floor-exact (OFF). |
+| **2026-11-03** | `noetl/worker` | **v6.11.4** | Deregister with DELETE ([worker#391](https://github.com/noetl/worker/pull/391), #514). Not deployed. |
+| **2026-11-03** | `noetl/worker` | **v6.11.3 → PROD** | Drain on SIGTERM ([worker#390](https://github.com/noetl/worker/pull/390), #511), all pools, grace 180. Digest `sha256:8d6b2c69…`; rollback v6.11.2 `sha256:3db767ba…` + grace 30. |
 | **2026-11-03** | `noetl/server` + `noetl/worker` | **v3.148.0 → PROD**, **v6.11.2 → PROD** | Server `sha256:296e5b1d…` with chain retention ON (168 h); worker `sha256:3db767ba…` on all three pools. Rollbacks: server v3.147.0 `sha256:a32b3289…`, user pool v6.2.4 `sha256:2084ac3a…`, system pools v6.9.4 `sha256:a00c4954…`. |
 | **2026-11-02** | `noetl/worker` | **v6.11.2** | **A step result survives a server restart** ([worker#389](https://github.com/noetl/worker/pull/389), [#504](https://github.com/noetl/ai-meta/issues/504)): outage retries up to 120 s (`NOETL_EVENT_EMIT_OUTAGE_BUDGET_SECS`). GHCR multi-arch `6.11.2` published (arm64 `sha256:991cb914…`); ⚠ `publish-ar` Cloud Build **timed out** (2400 s). Not deployed. |
 | **2026-11-03** | `noetl/server` | **v3.149.0** | Exact retention-floor holder, `NOETL_EHDB_FLOOR_EXACT`, default OFF ([server#550](https://github.com/noetl/server/pull/550), [#506](https://github.com/noetl/ai-meta/issues/506) P0b): a bloom false positive on an old part had pinned the prune floor for days. Not on prod. |
