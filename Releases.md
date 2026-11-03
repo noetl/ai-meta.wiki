@@ -15,6 +15,9 @@ Maintained alongside submodule pointer bumps.
 
 | Date | Repo | Version | Headline |
 |---|---|---|---|
+| **2026-11-03** | `noetl/server` | **v3.151.0 → PROD** | Archived-set snapshot, Q5 ([server#552](https://github.com/noetl/server/pull/552)); `on` since 12:32Z; EHDB retention 24 h. Digest `sha256:cd6ee866…`; rollback v3.150.0 `sha256:2d354e7b…` (or `KNOWN_PERSIST=shadow` / unset retention). |
+| **2026-11-03** | `noetl/worker` | **v6.11.5** | `publish-ar` copies GHCR → AR with a digest check ([worker#392](https://github.com/noetl/worker/pull/392), #515). First fully green release in four. Not deployed (CI-only change). |
+| **2026-11-03** | `noetl/worker` | **v6.11.4 → PROD (user pool)** | Deregister with DELETE (#514). Digest `sha256:c78ae572…`; rollback v6.11.3 `sha256:8d6b2c69…`. |
 | **2026-11-03** | `noetl/server` | **v3.150.0 → PROD** | Archive re-touch, P3 ([server#551](https://github.com/noetl/server/pull/551)); `NOETL_EHDB_ARCHIVE_RETOUCH=shadow`. Digest `sha256:2d354e7b…`; rollback v3.148.0 `sha256:296e5b1d…`. Also carries v3.149.0 floor-exact (OFF). |
 | **2026-11-03** | `noetl/worker` | **v6.11.4** | Deregister with DELETE ([worker#391](https://github.com/noetl/worker/pull/391), #514). Not deployed. |
 | **2026-11-03** | `noetl/worker` | **v6.11.3 → PROD** | Drain on SIGTERM ([worker#390](https://github.com/noetl/worker/pull/390), #511), all pools, grace 180. Digest `sha256:8d6b2c69…`; rollback v6.11.2 `sha256:3db767ba…` + grace 30. |

@@ -8,6 +8,25 @@ pick up where the last one ended.
 
 
 
+## 2026-11-03 (midday) — #506 Q5 on + P2 retention 24 h; #515 closed; #514 on the user pool
+
+**Q5: the archived set across restarts** (server#552 → v3.151.0, `NOETL_EHDB_ARCHIVE_KNOWN_PERSIST`). Prod sequence:
+- `shadow` at 10:48Z; the snapshot was complete by 11:37 (7,199 archived, 2,578 out-of-coverage).
+- The 11:42 restart measured it: `confirmed=7199 unconfirmed=0`.
+- `on` at 12:32Z.
+- Result: the first archive pass after a restart went from **~34 min to ~3 min**, and the prune no longer refuses for ~50 min after every roll.
+
+**P2 step 1: EHDB retention 48 h → 24 h** (11:42Z, env only).
+- 154 newly archivable executions archived and verified, 0 failures.
+- The floor left the P0b bloom false positive (`…363716096` → `…261891584`), and the existing prune dropped 59 parts (42.1 MB), all with verified GCS copies.
+- `noetl.event` is untouched; `re_touched` is still 0.
+
+**#515** (worker#392 → v6.11.5): `publish-ar` copies the GHCR manifest with `gcrane` in Cloud Build and checks the digest, instead of rebuilding past the 2400 s timeout. No IAM change: the Cloud Build SA already writes AR. v6.11.5 is the first fully green worker release in four; the AR digest equals GHCR's.
+
+**#514** (worker#391 → v6.11.4): rolled to the prod user pool (10:52Z, image-only, smoke PASS). The system pools stay on v6.11.3: each roll costs a ~10 min index catch-up, which a low-impact fix doesn't justify.
+
+**Follow-ups:** persist the re-touch `cleared` memory (a restart re-reads ~500 suspects at 32/pass); retention below 24 h after re-touch `on`; `NOETL_EHDB_FLOOR_EXACT` awaits an explicit go.
+
 ## 2026-11-03 (morning) — #511 closed on prod; #506 P3 built, kind-proven, live in shadow
 
 **#511.** Worker v6.11.3 (worker#390) drains on SIGTERM: stop claiming (only the idle bus park races the drain; the server-side claim never does), wait for in-flight commands up to `NOETL_WORKER_DRAIN_TIMEOUT_SECS` (150 s) with the heartbeat running, then deregister and seal. ops#360 sets `terminationGracePeriodSeconds` 30 → 180.
