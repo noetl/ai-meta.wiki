@@ -3,7 +3,7 @@
 Per-repo release history with links to GitHub Releases pages.
 Maintained alongside submodule pointer bumps.
 
-**Last refreshed:** 2026-11-02 (server v3.147.0 live on prod)
+**Last refreshed:** 2026-11-03 (server v3.148.0 released, not deployed; prod stays v3.147.0)
 
 > **How this page stays current.** Every `chore(sync): bump <repo>
 > to <sha>` commit in ai-meta should add a line here if the bumped
@@ -16,6 +16,7 @@ Maintained alongside submodule pointer bumps.
 | Date | Repo | Version | Headline |
 |---|---|---|---|
 | **2026-11-02** | `noetl/worker` | **v6.11.2** | **A step result survives a server restart** ([worker#389](https://github.com/noetl/worker/pull/389), [#504](https://github.com/noetl/ai-meta/issues/504)): outage retries up to 120 s (`NOETL_EVENT_EMIT_OUTAGE_BUDGET_SECS`). GHCR multi-arch `6.11.2` published (arm64 `sha256:991cb914…`); ⚠ `publish-ar` Cloud Build **timed out** (2400 s). Not deployed. |
+| **2026-11-03** | `noetl/server` | **v3.148.0** | Chain-store retention sweeper, `NOETL_CHAIN_RETENTION_HOURS`, default OFF ([server#549](https://github.com/noetl/server/pull/549), [#506](https://github.com/noetl/ai-meta/issues/506)). Kind-validated. Not on prod (prod stays v3.147.0). |
 | **2026-11-02** | `noetl/server` | **v3.147.0** | GCS size and exists read metadata ([server#544](https://github.com/noetl/server/pull/544), [#479](https://github.com/noetl/ai-meta/issues/479)). On prod. |
 | **2026-11-02** | `noetl/server` | **v3.146.3** | WAL snapshot no longer folds events twice ([server#545](https://github.com/noetl/server/pull/545), [#335](https://github.com/noetl/ai-meta/issues/335)). |
 | **2026-11-02** | `noetl/server` | **v3.146.2** | Prune bytes metric fed and verdict logged ([server#524](https://github.com/noetl/server/pull/524)); first build through the lockfile changes (#542, #543). |

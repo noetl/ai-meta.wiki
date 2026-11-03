@@ -1,4 +1,4 @@
-**Last refreshed:** 2026-11-02 (Claude session: server v3.147.0 on prod, with the #335 WAL double-apply fix and the #503 stall fix. ⚠ The rest of this page was last verified 2026-10-17 or earlier; the Active-umbrella table was not reconciled this session.)
+**Last refreshed:** 2026-11-03 (Claude session: #506 prod `/data` inodes 92% → 19%, inode alerts live, server v3.148.0 released with the chain retention sweeper OFF and not deployed. Earlier: server v3.147.0 on prod, with the #335 WAL double-apply fix and the #503 stall fix. ⚠ The rest of this page was last verified 2026-10-17 or earlier; the Active-umbrella table was not reconciled this session.)
 **Refresh cadence:** every session that lands meaningful cross-repo work (per `agents/rules/wiki-maintenance.md` Rule 0a)
 
 > **Standing direction (2026-06-04).** Per [memory entry][m-rust-only],
@@ -212,7 +212,7 @@ Python-era deploy legacy cleanup ([#97](https://github.com/noetl/ai-meta/issues/
 
 - [#504](https://github.com/noetl/ai-meta/issues/504) — a worker result was dropped when the server stayed down past ~3.5 s of retries, leaving the execution RUNNING. **Fixed in worker v6.11.2** ([worker#389](https://github.com/noetl/worker/pull/389)): retries wait out an outage for up to 120 s. Kind: 4/4 COMPLETED with the server down ~42 s mid-step (v6.2.4: all stuck). **Not rolled to prod** yet: blocked on prod API access for the smoke test.
 - [#508](https://github.com/noetl/ai-meta/issues/508) — after a snapshot rebuild, the in-process Postgres path counts loop iterations twice (`iterations_dispatched: 4` for 3), so the execution never finishes. Found during #504 kind validation; prod's off-server path is unaffected.
-- [#506](https://github.com/noetl/ai-meta/issues/506) — RFC: archive EHDB events when an execution finishes, not when a clock expires.
+- [#506](https://github.com/noetl/ai-meta/issues/506) — RFC: archive EHDB events when an execution finishes, not when a clock expires. **2026-11-03:** P0a/P1 done. Inode alerts are live, and prod `/data` went from 92% to 19% of inodes after 2,874 finished chain partitions were deleted. Server v3.148.0 carries the retention sweeper, default OFF and not deployed. P2–P5 are not started.
 - [#505](https://github.com/noetl/ai-meta/issues/505) — let pipeline tasks authenticate, then ship it in the worker.
 - [#498](https://github.com/noetl/ai-meta/issues/498) — SLM: fold trip-intake's message reading into the travel SLM (later target).
 - [#483](https://github.com/noetl/ai-meta/issues/483) — design an explicit-grant access graph for a global NoETL portal.
@@ -644,6 +644,7 @@ production topology to match.
 
 ## Sessions log
 
+- **2026-11-03** — *#506: prod `/data` inodes 92% → 19%.* Inode alerts applied ([ops#359](https://github.com/noetl/ops/pull/359)). 2,874 finished chain partitions deleted in checked batches. Server v3.148.0 adds a retention sweeper (OFF). [Session details](Sessions-Log)
 - **2026-11-02 (night)** — *#504: a worker keeps a step's result through a server restart.* [worker#389](https://github.com/noetl/worker/pull/389) → worker **v6.11.2**: result posts wait out an outage for up to 120 s instead of ~3.5 s. Kind: unfixed v6.2.4 stuck RUNNING on every run; released 6.11.2 completed 4/4 with the server down ~42 s. Found [#508](https://github.com/noetl/ai-meta/issues/508). **Not on prod**: prod API access for the smoke test is blocked. Home reconciled: 16 open ai-task issues had no row. [Session details](Sessions-Log)
 - **2026-11-02** — *Six server PRs merged, v3.147.0 on prod.* #335 sequential-loop stall reproduced on kind 3 of 3 and fixed 3 of 3 ([server#545](https://github.com/noetl/server/pull/545)). [Log](Sessions-Log).
 Chronological notes on what each session accomplished — see

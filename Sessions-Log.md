@@ -8,6 +8,25 @@ pick up where the last one ended.
 
 
 
+## 2026-11-03 — #506: prod `/data` inodes 92% → 19%; chain-store retention sweeper shipped OFF
+
+**Headline.** The server's `/data` PVC was at **92% of its inodes and 33% of its bytes**, about 3 days from ENOSPC, and nothing alerted. The cause: the chain store keeps 2 files per event + 6 inodes per execution, and nothing deleted a partition.
+
+**Landed:**
+- RFC [#507](https://github.com/noetl/ai-meta/pull/507) (`docs/rfc/ehdb-state-based-archival.md`); tracking issue [#506](https://github.com/noetl/ai-meta/issues/506) stays open.
+- Inode alerts [ops#359](https://github.com/noetl/ops/pull/359), **applied**: 80% of inodes, and a 7-day `predict_linear` runway. Live vs committed differed only by this change.
+- Runbook [#509](https://github.com/noetl/ai-meta/pull/509) plus results [#510](https://github.com/noetl/ai-meta/pull/510), `playbooks/506-chain-store-inode-cleanup/`.
+- **Prod cleanup:** 2,874 finished partitions, all last written 7 or more days ago, deleted in 16 checked batches. Every batch freed exactly its predicted `2·events+6`. Inodes used went **601,621 → 123,473**. `noetl.event` was untouched.
+- [server#549](https://github.com/noetl/server/pull/549) → **v3.148.0**: the `NOETL_CHAIN_RETENTION_HOURS` sweeper, **default OFF**. Not on prod.
+
+**Validation (kind):**
+- Deleting an active run's partition rebuilds it from the log, and the run matches an untouched control.
+- Deleting a finished one frees exactly `2e+6` inodes and it is never recreated.
+- ext4 resize adds inodes.
+- The sweeper deletes finished-and-old, keeps finished-and-young and active-and-old, and the active run completes.
+
+**Next:** the owner arms the sweeper on prod (server roll). Until then, re-run the runbook weekly. RFC P0b and P2–P5 are not started.
+
 ## 2026-11-02 (night) — #504: a worker keeps a step's result through a server restart
 
 **Problem.** A step that finished while the server was restarting lost its result. The worker retried `POST /api/events` 3 times (~3.5 s) against a ~29 s single-replica roll, so the execution sat RUNNING until the 24 h sweep marked it FAILED. Prod hit this on 2026-10-30, within 1 s of a roll.
