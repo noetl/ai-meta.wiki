@@ -8,6 +8,18 @@ pick up where the last one ended.
 
 
 
+## 2026-11-02 (night) — #504: a worker keeps a step's result through a server restart
+
+**Problem.** A step that finished while the server was restarting lost its result. The worker retried `POST /api/events` 3 times (~3.5 s) against a ~29 s single-replica roll, so the execution sat RUNNING until the 24 h sweep marked it FAILED. Prod hit this on 2026-10-30, within 1 s of a roll.
+
+**Landed.** [worker#389](https://github.com/noetl/worker/pull/389) → **v6.11.2** (merge `ce8c76ae`). Result posts keep retrying an outage (transport errors, 408/429/502/503/504) for up to `NOETL_EVENT_EMIT_OUTAGE_BUDGET_SECS` (default 120, 0 = old behaviour) with the same `event_id`; refusals (400/500) do not wait. A transient keychain failure before dispatch also waits, because the command is already acked by then. The `__orchestrate__` drive keeps the short window: a late drive would issue commands twice, and the reconcile re-drives anyway.
+
+**Validation (kind, server v3.147.0 with prod's off-server/chain flags, server taken to 0 mid-step).** Unfixed v6.2.4: every run stuck RUNNING. Released 6.11.2 arm64: 4/4 COMPLETED with ~42 s down, 0 duplicate ids; recorded results replayed with their own ids were accepted with no duplicates. Found [#508](https://github.com/noetl/ai-meta/issues/508): on kind's default Postgres rebuild path loop iterations are counted twice after a snapshot rebuild.
+
+**Not done.** Prod roll + 6–10 back-to-back server rolls: blocked on prod API access for the travel/ranch smoke test (prod port-forward refused by the permission classifier). The release's Artifact Registry Cloud Build timed out at 2400 s; prod needs a crane copy from GHCR.
+
+**Pointers.** ai-meta@a70ba44d (worker + worker wiki bump); noetl-worker-wiki@c989493 (deployment-specification, "Surviving a server restart"); [#504 comment](https://github.com/noetl/ai-meta/issues/504#issuecomment-6594514468). Home reconciled against the open ai-task list: 16 issues had no row.
+
 ## 2026-11-02 — Six server PRs merged; v3.147.0 on prod with the #335 fix
 
 Merged #542, #543, #524, #525, #545, #544. Closed #538, #480, #481 unmerged. #473 held for a rebase. Prod rolled by digest `sha256:a32b3289…` at 03:30Z; rollback `sha256:32b77ccd…` (v3.146.1). The diff showed only the image.
