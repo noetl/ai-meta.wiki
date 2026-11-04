@@ -11,14 +11,15 @@ Land the review's P0s (crash/restart paths that can lose acked data or leave a s
 | Consumer | Pin / version | State |
 | :-- | :-- | :-- |
 | server (`noetl-server-rust-embedded`) | ehdb v0.14.10 in server **v3.151.1** | kind-validated; **prod roll pending** (pre-flight + smoke definition) |
-| worker pools | ehdb v0.14.2 | worker pin bump not started |
-| `noetl-cmdbus-writer` (both bus engines) | worker image | ⛔ owner-gated restart ([#460](https://github.com/noetl/ai-meta/issues/460)) |
+| worker pools | ehdb v0.14.11 in worker **v6.11.6** | kind-validated on the user pool; **prod rolls pending** (one pool at a time) |
+| `noetl-cmdbus-writer` (both bus engines) | worker image (v6.11.6 kind-validated: SIGKILL with unsealed actives recovered both buses) | ⛔ owner-gated restart ([#460](https://github.com/noetl/ai-meta/issues/460)) |
 
 ## Recent activity
 
 | Date | What |
 | :-- | :-- |
 | 2026-11-04 | ehdb #427–#435 merged (v0.14.3–v0.14.10). server#553 → v3.151.1; kind: core 30/66 identical to v3.147.0, 202 records recovered across a restart. Pointer bump ai-meta `10240f93`. Runbook `playbooks/516-ehdb-426-rollout/`. |
+| 2026-11-04 | ⚠ #430 regression found by the worker suite (journal repair on open erased the torn-tail signal); fixed by ehdb#436 → v0.14.11. worker#393 → v6.11.6 (all ehdb pins v0.14.11), image `sha256:8b70e59a…`; kind: user pool 30/66 identical, cmdbus-writer SIGKILL recovered cmdbus 25 / events 38 records. |
 
 ## Still open on #426
 
@@ -28,5 +29,5 @@ Feed authentication; uploader/manifest-write error counters; table CRC; poison-t
 
 1. Pre-flight on prod: list/verify every `*.active` on the server volume (owner go-ahead needed for the exec).
 2. Roll server v3.151.1 by digest with smoke before/after; rollback `sha256:cd6ee866…`.
-3. Worker ehdb pin bump → pools one at a time (never both system pools together).
+3. Roll worker v6.11.6 to the pools one at a time (never both system pools together), smoke between each.
 4. Owner decision on the cmdbus-writer.

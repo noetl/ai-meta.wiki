@@ -38,6 +38,10 @@ pick up where the last one ended.
 
 Wikis: [ehdb — L0 crash & restart invariants](https://github.com/noetl/ehdb/wiki/L0-Crash-and-Restart-Invariants); [server — Embedded EHDB](https://github.com/noetl/server/wiki/Embedded-EHDB-Shadow). Pointer bump: ai-meta `10240f93`.
 
+**Later the same session — a regression of mine, and the worker.** ⚠⚠ #430 (v0.14.6) repaired a torn journal tail *during open*. Open is also a read path, including sealed segments nobody appends to, so the first read cut the torn bytes and every later read reported the file clean. Every ehdb test passed; noetl/worker's `a_torn_sealed_segment_is_reported_by_every_read_path` caught it during the pin bump. [ehdb#436](https://github.com/noetl/ehdb/pull/436) → **v0.14.11** moves the repair to the first append; the read is read-only again. Server v3.151.1 is unaffected (links only core/feed/l0, never reads a journal). Lesson: run the downstream consumers' suites before calling a library fix done.
+
+[worker#393](https://github.com/noetl/worker/pull/393) → **v6.11.6** (all five ehdb pins → v0.14.11). Image `sha256:8b70e59a…` on GHCR and AR, amd64 + arm64. Kind: user pool core 30/66, identical set; the kind cmdbus-writer was SIGKILLed from the node with unsealed active parts on both buses → cmdbus recovered 25 records, events 38, Ready in ~9 s, in-flight executions completed. **Not on prod** — same blockers as the server, plus pool rolls one at a time. Wikis: [worker — cmdbus-writer §3](https://github.com/noetl/worker/wiki/cmdbus-writer-tier-service), ehdb invariants page updated for the lazy repair.
+
 ## 2026-11-03 (midday) — #506 Q5 on + P2 retention 24 h; #515 closed; #514 on the user pool
 
 **Q5: the archived set across restarts** (server#552 → v3.151.0, `NOETL_EHDB_ARCHIVE_KNOWN_PERSIST`). Prod sequence:
