@@ -8,6 +8,34 @@ pick up where the last one ended.
 
 
 
+## 2026-11-04 (evening) — #517 floor-exact armed on prod; ehdb v0.15.0 kind-validated
+
+**Headline.** `NOETL_EHDB_FLOOR_EXACT=true` is on prod (server v3.151.2, 17:24:51Z, env-only). The retention floor now follows where hot data really starts, not wherever a bloom false positive pins it. ehdb v0.15.0, the probe-collapse fix, is released and kind-validated but not deployed.
+
+**What landed**
+- **Prod roll.**
+  - The full-object dry-run showed one hunk: env 81 → 82, image digest unchanged.
+  - Smoke before and after: e2e 7/7 COMPLETED; travel PASS (17.0 s / 20.1 s); ranch PASS (6.8 s / 7.0 s).
+  - `verify_floor.py after`: PASS. The floor moved `376057198024859648` → `376068026316890112`, 1 archived part dropped, `refined=6`, `unreadable=0`, 40 Postgres counts unchanged.
+  - Rollback: delete the env var, same digest.
+- **History found.** The Nov 3 false-positive floor released at 07:47Z when its holder (a Nov 3 07:42Z smoke run) went cold: 235 parts. At 14:02Z ordinary retention dropped the three overlapping server-store parts from #520 (they were archived; Postgres holds every event).
+- **Kind, forced stall.** Fresh embedded store, fake-gcs archive, retention 1 h.
+  - 528 executions; one id false-hit parts 9, 10 and 18.
+  - With the flag off, the floor stuck on part 9 for 6 passes. With it on, 7 then 2 parts dropped, and the floor followed the real holder (`refined` up to 103).
+- **Scripts the kind run corrected** (ai-meta#518, #522):
+  - The first `verify_floor.py` compared against the prediction's hot set, which shrinks every minute. It **would have failed a correct prod roll.** It now checks the invariant (dropped parts held only executions archived now).
+  - The Postgres sample could be empty.
+  - `unreadable` counts the OFF passes, so after a roll the check is `== 0`.
+  - `predict_floor.py` now refuses when an at-risk part overlaps a kept one (#520).
+- **ehdb v0.15.0 on kind** (server [#555](https://github.com/noetl/server/pull/555)):
+  - Release A on a legacy store: parity 30/30, writes stay scheme 0.
+  - Scheme 2: distinct-key sizing (1,024 records → 640 bits); reads spanning both formats 3/3 and 60/60, and again after a restart.
+  - False positives 0.26% against about 1% design, no false negatives.
+  - ⚠ **An old reader does not refuse a scheme-2 manifest.** It silently decodes an older snapshot, re-adopts local parts, and republishes LATEST under the same version → [ehdb#439](https://github.com/noetl/ehdb/issues/439), a prerequisite for Release B.
+- **Correction posted on #517:** "0/200k false positives" was the one-key collapse test, not the general rate.
+
+**Pointers:** [#517](https://github.com/noetl/ai-meta/issues/517) · `playbooks/517-floor-exact/` · [#520](https://github.com/noetl/ai-meta/issues/520) · [server#555](https://github.com/noetl/server/pull/555) · [ehdb#439](https://github.com/noetl/ehdb/issues/439)
+
 ## 2026-11-04 — #516 prod rollout complete: server v3.151.2 + worker v6.11.7 on every consumer (ehdb v0.14.12)
 
 The owner approved the full rollout, cmdbus-writer included. The smoke gate was e2e `--set smoke`, one travel planner turn, and one **ranch concierge turn through the live gateway** (`playbooks/516-ehdb-426-rollout/smoke.py`), run before and after each step.

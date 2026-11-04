@@ -3,7 +3,7 @@
 Per-repo release history with links to GitHub Releases pages.
 Maintained alongside submodule pointer bumps.
 
-**Last refreshed:** 2026-11-04 (ehdb v0.14.12; server **v3.151.2** and worker **v6.11.7** ON PROD; v3.151.1 / v6.11.6 skipped)
+**Last refreshed:** 2026-11-04 (ehdb v0.15.0 released, not deployed; ehdb v0.14.12; server **v3.151.2** and worker **v6.11.7** ON PROD; v3.151.1 / v6.11.6 skipped)
 
 > **How this page stays current.** Every `chore(sync): bump <repo>
 > to <sha>` commit in ai-meta should add a line here if the bumped
@@ -15,6 +15,7 @@ Maintained alongside submodule pointer bumps.
 
 | Date | Repo | Version | Headline |
 |---|---|---|---|
+| **2026-11-04** | `noetl/ehdb` | **v0.15.0** | Bloom scheme 2 ([#438](https://github.com/noetl/ehdb/pull/438), ai-meta#517): independent SplitMix64 probes, distinct-key sizing, base64 bits. Release A — default legacy, byte-identical (golden test). Kind: reads both formats; scheme 2 measured 0.26% false positives, no false negatives. **Not deployed**; server pin in [server#555](https://github.com/noetl/server/pull/555). |
 | **2026-11-04** | `noetl/worker` | **v6.11.7** | ehdb pins → v0.14.12 ([worker#394](https://github.com/noetl/worker/pull/394)). `noetl-worker-rust:6.11.7` = `sha256:3f81edaf…` (amd64 + arm64). **On prod**: user pool 06:53Z, system pool 07:01Z, shard1 07:15Z, cmdbus-writer 07:27Z. |
 | **2026-11-04** | `noetl/server` | **v3.151.2** | ehdb pins → v0.14.12 ([server#554](https://github.com/noetl/server/pull/554)). AR `sha256:166a8536…`. **On prod** 06:08Z; rollback `cd6ee866` (v3.151.0). |
 | **2026-11-04** | `noetl/ehdb` | **v0.14.12** | An active part that starts at or below the highest sealed key is never resumed as the live part ([#437](https://github.com/noetl/ehdb/pull/437)). Found by the #516 prod pre-flight. |
