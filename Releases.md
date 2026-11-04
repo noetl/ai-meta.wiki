@@ -3,7 +3,7 @@
 Per-repo release history with links to GitHub Releases pages.
 Maintained alongside submodule pointer bumps.
 
-**Last refreshed:** 2026-11-03 (server v3.148.0 and worker v6.11.2 on prod)
+**Last refreshed:** 2026-11-04 (ehdb v0.14.3–v0.14.10; server v3.151.1 released, not deployed)
 
 > **How this page stays current.** Every `chore(sync): bump <repo>
 > to <sha>` commit in ai-meta should add a line here if the bumped
@@ -15,6 +15,15 @@ Maintained alongside submodule pointer bumps.
 
 | Date | Repo | Version | Headline |
 |---|---|---|---|
+| **2026-11-04** | `noetl/server` | **v3.151.1** | ehdb pins v0.13.4 → v0.14.10 ([server#553](https://github.com/noetl/server/pull/553), [#516](https://github.com/noetl/ai-meta/issues/516)). Kind-validated in embedded mode. AR `sha256:0db699bb…`, GHCR `sha256:a7e9775a…`. **Not deployed**; rollback target when it is: v3.151.0 `sha256:cd6ee866…`. |
+| **2026-11-04** | `noetl/ehdb` | **v0.14.10** | Feed: cancel-safe frame reads, subscribe handshake cap/timeout ([#435](https://github.com/noetl/ehdb/pull/435)). |
+| **2026-11-04** | `noetl/ehdb` | **v0.14.9** | Sealed-part short frame is corruption; `LocalObjectStore` atomic publish ([#433](https://github.com/noetl/ehdb/pull/433)). |
+| **2026-11-04** | `noetl/ehdb` | **v0.14.8** | Fence ledger atomic + fsynced; under-lock re-check ([#432](https://github.com/noetl/ehdb/pull/432)). |
+| **2026-11-04** | `noetl/ehdb` | **v0.14.7** | Restart recovery; reclaim only covered parts ([#431](https://github.com/noetl/ehdb/pull/431)). |
+| **2026-11-04** | `noetl/ehdb` | **v0.14.6** | Shared journal reader; torn tail cut off disk ([#430](https://github.com/noetl/ehdb/pull/430)). |
+| **2026-11-04** | `noetl/ehdb` | **v0.14.5** | Append rollback; `seal_failed` ([#429](https://github.com/noetl/ehdb/pull/429)). |
+| **2026-11-04** | `noetl/ehdb` | **v0.14.4** | Monotone `LATEST`; newest readable manifest ([#428](https://github.com/noetl/ehdb/pull/428)). |
+| **2026-11-04** | `noetl/ehdb` | **v0.14.3** | Substrate atomic writes ([#427](https://github.com/noetl/ehdb/pull/427)). |
 | **2026-11-03** | `noetl/server` | **v3.151.0 → PROD** | Archived-set snapshot, Q5 ([server#552](https://github.com/noetl/server/pull/552)); `on` since 12:32Z; EHDB retention 24 h. Digest `sha256:cd6ee866…`; rollback v3.150.0 `sha256:2d354e7b…` (or `KNOWN_PERSIST=shadow` / unset retention). |
 | **2026-11-03** | `noetl/worker` | **v6.11.5** | `publish-ar` copies GHCR → AR with a digest check ([worker#392](https://github.com/noetl/worker/pull/392), #515). First fully green release in four. Not deployed (CI-only change). |
 | **2026-11-03** | `noetl/worker` | **v6.11.4 → PROD (user pool)** | Deregister with DELETE (#514). Digest `sha256:c78ae572…`; rollback v6.11.3 `sha256:8d6b2c69…`. |

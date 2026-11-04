@@ -8,6 +8,36 @@ pick up where the last one ended.
 
 
 
+## 2026-11-04 — ehdb#426 design-review hardening: ehdb v0.14.10, server v3.151.1 (not on prod)
+
+[noetl/ehdb#426](https://github.com/noetl/ehdb/issues/426) is a ~50-item design review of the ehdb workspace (notes on branch `review/design-notes`, comments/docs only). Umbrella: [noetl/ai-meta#516](https://github.com/noetl/ai-meta/issues/516).
+
+**Landed in ehdb** (each mutation-checked: the fix reverted, a test fails):
+
+| PR | Release | What |
+| :-- | :-- | :-- |
+| [#427](https://github.com/noetl/ehdb/pull/427) | v0.14.3 | substrate: unique temp names, atomic `put_if_absent`, directory fsync |
+| [#428](https://github.com/noetl/ehdb/pull/428) | v0.14.4 | `LATEST` only moves forward; newest readable manifest across replicas |
+| [#429](https://github.com/noetl/ehdb/pull/429) | v0.14.5 | failed append rolled back; durable append never errs; `seal_failed` counter |
+| [#430](https://github.com/noetl/ehdb/pull/430) | v0.14.6 | shared `ehdb_core::journal`: torn tail cut off disk (transaction, stream, system) |
+| [#431](https://github.com/noetl/ehdb/pull/431) | v0.14.7 | restart recovery: live active part by newest key, unuploaded parts adopted, reclaim only covered parts |
+| [#432](https://github.com/noetl/ehdb/pull/432) | v0.14.8 | fence ledger atomic + fsynced; re-check under the engine lock |
+| [#433](https://github.com/noetl/ehdb/pull/433) | v0.14.9 | sealed-part short frame is corruption; `LocalObjectStore` writes never leave partial bytes |
+| [#434](https://github.com/noetl/ehdb/pull/434) | — | HLC seed comment corrected (real fix conflicts with the M3 phase guard) |
+| [#435](https://github.com/noetl/ehdb/pull/435) | v0.14.10 | feed: cancel-safe frame reads; subscribe handshake capped 64 KiB / 10 s |
+
+**Findings worth keeping:**
+- ⚠⚠ `reclaim_orphans` was **live on prod**: `apply_retention` calls it, and it deleted any sealed part whose upload had not landed before a restart.
+- The writer reopened `part-000000.active` after every restart, stranding the real active part after the first seal — the origin of [ehdb#396](https://github.com/noetl/ehdb/issues/396)'s stranded files.
+- ⚠ The default kubectl context was `kind-noetl` this session, not prod; a context-less "prod" check read kind. Always pass `--context`.
+- ehdb `main` is strict-protected (up-to-date required): PRs merge one at a time.
+
+**Server:** [server#553](https://github.com/noetl/server/pull/553) → **v3.151.1** (AR `sha256:0db699bb…`). Kind, embedded mode on a PVC with prod flags minus GCS: e2e `core` 30/66 green on v3.147.0 (×2) and **the identical set** on v3.151.1; a restart recovered 202 active-part records, `seal_failed` 0. ⚠ `tests/storage_tiers_test` OOM-kills the 768 MiB kind worker on either image and stalls everything queued behind it — it read as a regression until an A/B ruled it out.
+
+**Not on prod.** Runbook: `playbooks/516-ehdb-426-rollout/`. Blocked on: a read-only pre-flight exec on the prod server (bit-rot in any `*.active` now fails the open), the owner's smoke definition, and the owner-gated cmdbus-writer.
+
+Wikis: [ehdb — L0 crash & restart invariants](https://github.com/noetl/ehdb/wiki/L0-Crash-and-Restart-Invariants); [server — Embedded EHDB](https://github.com/noetl/server/wiki/Embedded-EHDB-Shadow). Pointer bump: ai-meta `10240f93`.
+
 ## 2026-11-03 (midday) — #506 Q5 on + P2 retention 24 h; #515 closed; #514 on the user pool
 
 **Q5: the archived set across restarts** (server#552 → v3.151.0, `NOETL_EHDB_ARCHIVE_KNOWN_PERSIST`). Prod sequence:
