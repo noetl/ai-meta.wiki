@@ -3,7 +3,7 @@
 Per-repo release history with links to GitHub Releases pages.
 Maintained alongside submodule pointer bumps.
 
-**Last refreshed:** 2026-11-04 (ehdb v0.14.3–v0.14.11; server v3.151.1 and worker v6.11.6 released, neither deployed)
+**Last refreshed:** 2026-11-04 (ehdb v0.14.12; server **v3.151.2** and worker **v6.11.7** ON PROD; v3.151.1 / v6.11.6 skipped)
 
 > **How this page stays current.** Every `chore(sync): bump <repo>
 > to <sha>` commit in ai-meta should add a line here if the bumped
@@ -15,7 +15,10 @@ Maintained alongside submodule pointer bumps.
 
 | Date | Repo | Version | Headline |
 |---|---|---|---|
-| **2026-11-04** | `noetl/worker` | **v6.11.6** | All five ehdb pins v0.14.2 → v0.14.11 ([worker#393](https://github.com/noetl/worker/pull/393), [#516](https://github.com/noetl/ai-meta/issues/516)). GHCR `6.11.6` and AR `noetl-worker-rust:6.11.6` share digest `sha256:8b70e59a…` (amd64 + arm64). Kind-validated on the user pool and the cmdbus-writer (SIGKILL with unsealed actives → both bus engines recovered, in-flight executions completed). Not deployed. |
+| **2026-11-04** | `noetl/worker` | **v6.11.7** | ehdb pins → v0.14.12 ([worker#394](https://github.com/noetl/worker/pull/394)). `noetl-worker-rust:6.11.7` = `sha256:3f81edaf…` (amd64 + arm64). **On prod**: user pool 06:53Z, system pool 07:01Z, shard1 07:15Z, cmdbus-writer 07:27Z. |
+| **2026-11-04** | `noetl/server` | **v3.151.2** | ehdb pins → v0.14.12 ([server#554](https://github.com/noetl/server/pull/554)). AR `sha256:166a8536…`. **On prod** 06:08Z; rollback `cd6ee866` (v3.151.0). |
+| **2026-11-04** | `noetl/ehdb` | **v0.14.12** | An active part that starts at or below the highest sealed key is never resumed as the live part ([#437](https://github.com/noetl/ehdb/pull/437)). Found by the #516 prod pre-flight. |
+| **2026-11-04** | `noetl/worker` | **v6.11.6** | All five ehdb pins v0.14.2 → v0.14.11 ([worker#393](https://github.com/noetl/worker/pull/393), [#516](https://github.com/noetl/ai-meta/issues/516)). GHCR `6.11.6` and AR `noetl-worker-rust:6.11.6` share digest `sha256:8b70e59a…` (amd64 + arm64). Kind-validated on the user pool and the cmdbus-writer (SIGKILL with unsealed actives → both bus engines recovered, in-flight executions completed). ⚠ **Never deployed**, superseded by v6.11.7. |
 | **2026-11-04** | `noetl/ehdb` | **v0.14.11** | Journal torn-tail repair moved from open to the first append, so reads stay read-only ([#436](https://github.com/noetl/ehdb/pull/436)). Fixes a regression from v0.14.6 that erased the torn-tail signal on sealed segments. ⚠ Skip v0.14.6–v0.14.10 for anything that reads journals. |
 | **2026-11-04** | `noetl/server` | **v3.151.1** | ehdb pins v0.13.4 → v0.14.10 ([server#553](https://github.com/noetl/server/pull/553), [#516](https://github.com/noetl/ai-meta/issues/516)). Kind-validated in embedded mode. AR `sha256:0db699bb…`, GHCR `sha256:a7e9775a…`. **Not deployed**; rollback target when it is: v3.151.0 `sha256:cd6ee866…`. |
 | **2026-11-04** | `noetl/ehdb` | **v0.14.10** | Feed: cancel-safe frame reads, subscribe handshake cap/timeout ([#435](https://github.com/noetl/ehdb/pull/435)). |

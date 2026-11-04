@@ -8,6 +8,34 @@ pick up where the last one ended.
 
 
 
+## 2026-11-04 — #516 prod rollout complete: server v3.151.2 + worker v6.11.7 on every consumer (ehdb v0.14.12)
+
+The owner approved the full rollout, cmdbus-writer included. The smoke gate was e2e `--set smoke`, one travel planner turn, and one **ranch concierge turn through the live gateway** (`playbooks/516-ehdb-426-rollout/smoke.py`), run before and after each step.
+
+**The pre-flight stopped the first plan.** Read-only. Every non-empty `*.active` was copied out, checksummed, and every frame and record checked with ehdb's open-path reader, with a negative control. Nothing was corrupt, but prod's embedded `d1_event_log` had an **empty** live part beside a **stale non-empty** part whose keys lay below the sealed range. My #431 chose the live part by "newest last key", and an empty file has none, so v0.14.10/11 would have resumed the stale part and sealed a part overlapping a day of parts. → [ehdb#437](https://github.com/noetl/ehdb/pull/437) **v0.14.12**: a part starting at or below the highest sealed key is never live. Two regression tests; removing the guard fails both. **v3.151.1 and v6.11.6 were never rolled.**
+
+**Kind:** the prod layout was planted on the server. The open created a fresh part and left the stale one byte-identical, and 46 sealed ranges were disjoint. Writer: a stale part planted in cmdbus, then SIGKILL; Ready in 5 s, planted file untouched, 7/7 fixtures COMPLETED afterwards.
+
+**Prod**, one thing at a time, each a whole-object dry-run diff showing only the image:
+
+| step | image | ready | smoke after (e2e / travel / ranch) |
+| :-- | :-- | :-- | :-- |
+| server 06:08Z | v3.151.2 `166a8536` | 21 s | 7/7 · 19.5 s · 6.6 s |
+| user pool 06:53Z | v6.11.7 `3f81edaf` | 43 s | 7/7 · 21.2 s · 6.4 s |
+| system pool 07:01Z | v6.11.7 | 17 s | 7/7 · 21.1 s · 6.4 s |
+| system shard1 07:15Z | v6.11.7 | 17 s | 7/7 · 18.4 s · 6.7 s |
+| cmdbus-writer 07:27Z | v6.11.7 | 23 s, election 28→29 | 7/7 · 20.2 s · **1 FAIL**, then 5/5 PASS |
+
+- Server open: 527 live records recovered; the stale `part-000071` was sealed in place (overlapped nothing), so its 24 records are now readable; `seal_failed`, `open_failed` and `append_failed` stayed at 0.
+- Writer: buses opened fresh (live parts were empty); KV's 129 records were sealed by the old process on SIGTERM.
+- ⚠ **Ranch FAIL after the writer roll:** the turn **COMPLETED on the server** (`render_reply` done), but the gateway read-back returned nothing usable for 120 s. Cause unknown: the tunnel was quiet and the gateway logs nothing at its level. The next 5 turns passed at 6.0–8.1 s. One pre-roll 502 at 06:51:59Z (tunnel: origin `connection reset by peer`) passed on retry. `smoke.py` now records poll errors instead of swallowing them.
+- ⚠ The e2e validator's DB-row invariants read 0 on prod before and after: it queries `noetl.event`, and the event store is EHDB. 7/7 COMPLETED is the comparable gate.
+- ⚠ My first kind port-forward read `build_info` 3.112.3. It was kind after all: a locally built server reports its `Cargo.toml` version, which semantic-release never rewrites.
+
+**Final:** every pod is on the new digest with 0 restarts and 0 ERROR/panic lines in 60 min; the last 100 executions are all COMPLETED; inodes 20%; retention and archive flags untouched. Rollbacks: server `cd6ee866`, user `c78ae572`, system ×2 `8d6b2c69`, writer `3395fe0c`.
+
+Opened [#520](https://github.com/noetl/ai-meta/issues/520): **pre-existing** overlapping sealed parts (server store 2026-11-03; bus stores up to 2026-09-23).
+
 ## 2026-11-04 — ehdb#426 design-review hardening: ehdb v0.14.10, server v3.151.1 (not on prod)
 
 [noetl/ehdb#426](https://github.com/noetl/ehdb/issues/426) is a ~50-item design review of the ehdb workspace (notes on branch `review/design-notes`, comments/docs only). Umbrella: [noetl/ai-meta#516](https://github.com/noetl/ai-meta/issues/516).
