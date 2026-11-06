@@ -8,6 +8,28 @@ pick up where the last one ended.
 
 
 
+## 2026-11-06 — #517: ehdb v0.15.0 Release A rolled to prod (readers only)
+
+**Headline.** Every reader of every EHDB store now runs ehdb v0.15.0, so they accept the fixed bloom scheme. Nothing writes it yet: `EHDB_BLOOM_SCHEME` is unset everywhere, and every part sealed since the roll is legacy. Release B waits for the 24 h soak (from 07:34:52Z), [ehdb#439](https://github.com/noetl/ehdb/issues/439), and, for the bus engines, the owner's decision.
+
+**What landed**
+- [server#555](https://github.com/noetl/server/pull/555) → **v3.151.3**. [worker#395](https://github.com/noetl/worker/pull/395) → **v6.11.8**.
+- Prod order, one at a time with smoke before and after each:
+  1. server 04:28Z;
+  2. user pool 06:34Z;
+  3. `system-pool` 06:50Z;
+  4. `-shard1` 07:08Z;
+  5. cmdbus-writer 07:34Z.
+- e2e was 7/7 on every smoke and travel passed every time.
+- Ranch had two notes:
+  - a blip after shard1 (6.3 → 8.1 s) that cleared on its own and was not on the system-pool path;
+  - one **FAIL** after the writer roll: the gateway lost the turn's ownership record (`early eof` on its KV connection to the restarted writer). Opened [#523](https://github.com/noetl/ai-meta/issues/523). The turn had COMPLETED on the server, and the same thing happened on the #516 writer roll.
+- Writer: lease transitions 29 → 30 and every cursor resumed from persisted state. Server `d1_event_log`, cmdbus and eventbus: 0 parts with `scheme`.
+
+**Validation.** Kind, with the writer on a temporary PVC, because kind's writer `/data` is an `emptyDir` and a roll wipes it: v0.14.12 → v0.15.0 → v0.14.12 → v0.15.0 on one persisted store, with persisted cursors and e2e 7/7 at every step.
+
+**Pointers.** `playbooks/517-floor-exact/README.md` (*Release A: executed 2026-11-06*); #517 comments; worker#395 kind table.
+
 ## 2026-11-04 (evening) — #517 floor-exact armed on prod; ehdb v0.15.0 kind-validated
 
 **Headline.** `NOETL_EHDB_FLOOR_EXACT=true` is on prod (server v3.151.2, 17:24:51Z, env-only). The retention floor now follows where hot data really starts, not wherever a bloom false positive pins it. ehdb v0.15.0, the probe-collapse fix, is released and kind-validated but not deployed.

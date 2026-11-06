@@ -3,7 +3,7 @@
 Per-repo release history with links to GitHub Releases pages.
 Maintained alongside submodule pointer bumps.
 
-**Last refreshed:** 2026-11-04 (ehdb v0.15.0 released, not deployed; ehdb v0.14.12; server **v3.151.2** and worker **v6.11.7** ON PROD; v3.151.1 / v6.11.6 skipped)
+**Last refreshed:** 2026-11-06 (ehdb v0.15.0 Release A ON PROD: server **v3.151.3**, worker **v6.11.8** on every pool and the writer; Release B not armed)
 
 > **How this page stays current.** Every `chore(sync): bump <repo>
 > to <sha>` commit in ai-meta should add a line here if the bumped
@@ -15,6 +15,8 @@ Maintained alongside submodule pointer bumps.
 
 | Date | Repo | Version | Headline |
 |---|---|---|---|
+| **2026-11-06** | `noetl/worker` | **v6.11.8** | ehdb pins → v0.15.0 ([worker#395](https://github.com/noetl/worker/pull/395), ai-meta#517). `noetl-worker-rust:6.11.8` = `sha256:70c36c12…` (amd64 + arm64, same digest on GHCR and AR). **On prod**: user pool 06:34Z, system pool 06:50Z, shard1 07:08Z, cmdbus-writer 07:34Z. Writers still legacy (`EHDB_BLOOM_SCHEME` unset). |
+| **2026-11-06** | `noetl/server` | **v3.151.3** | ehdb pins → v0.15.0 ([server#555](https://github.com/noetl/server/pull/555)). AR `sha256:1a4ce455…`. **On prod** 04:28Z; rollback `166a8536` (v3.151.2). |
 | **2026-11-04** | `noetl/ehdb` | **v0.15.0** | Bloom scheme 2 ([#438](https://github.com/noetl/ehdb/pull/438), ai-meta#517): independent SplitMix64 probes, distinct-key sizing, base64 bits. Release A — default legacy, byte-identical (golden test). Kind: reads both formats; scheme 2 measured 0.26% false positives, no false negatives. **Not deployed**; server pin in [server#555](https://github.com/noetl/server/pull/555). |
 | **2026-11-04** | `noetl/worker` | **v6.11.7** | ehdb pins → v0.14.12 ([worker#394](https://github.com/noetl/worker/pull/394)). `noetl-worker-rust:6.11.7` = `sha256:3f81edaf…` (amd64 + arm64). **On prod**: user pool 06:53Z, system pool 07:01Z, shard1 07:15Z, cmdbus-writer 07:27Z. |
 | **2026-11-04** | `noetl/server` | **v3.151.2** | ehdb pins → v0.14.12 ([server#554](https://github.com/noetl/server/pull/554)). AR `sha256:166a8536…`. **On prod** 06:08Z; rollback `cd6ee866` (v3.151.0). |
