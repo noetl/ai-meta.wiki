@@ -8,6 +8,46 @@ pick up where the last one ended.
 
 
 
+## 2026-11-07 — #517: Release B live — bloom scheme 2 on prod
+
+**Headline.** New EHDB parts on prod now carry scheme-2 blooms (independent probes), retiring the legacy probe collapse that pinned the retention floor. To make that safe, ehdb#440 (v0.15.1) first made an undecodable manifest **refuse** the open instead of silently falling back, and every reader moved to it, so no rollback image can mis-open a scheme-2 store.
+
+**Gates (checked first).** The first check found: soak ✅ (29 h); ehdb#440 ❌ (open, unmerged, in no build); rollback ❌ (pinned v0.14.12 builds mis-read scheme 2). I stopped and reported. With authorisation, the path below cleared both failing gates.
+
+**What landed**
+- [ehdb#440](https://github.com/noetl/ehdb/pull/440) reviewed and merged → **ehdb v0.15.1**. Its 4 new tests all fail with the check stubbed out.
+- Pre-flight: all five prod manifests decoded with v0.15.1. That is 142k bus parts plus the server's d1 and d8, all decoding.
+- [server#558](https://github.com/noetl/server/pull/558) → **v3.151.4**. Rebased onto the concurrent ehgraph pin bump (#557); a single `ehdb-l0` remains in the lock.
+- [worker#396](https://github.com/noetl/worker/pull/396) → **v6.11.9**.
+- Prod rolls, one at a time with smoke before and after each:
+  1. user pool 15:11Z;
+  2. `system-pool` 15:20Z;
+  3. `-shard1` 15:31Z, after the first pool's catch-up settled;
+  4. server 15:43Z;
+  5. writer 15:51Z.
+- Rollback images re-pinned to v3.151.4 / v6.11.9.
+- **Arm:** server `EHDB_BLOOM_SCHEME=2` 16:09Z, then the cmdbus-writer 16:34Z. Workers are not armed because they own no store.
+- Confirmed on new parts: the first server scheme-2 part sealed 16:25Z; by 16:44Z cmdbus held 24 scheme-2 parts and eventbus 28, including the newest 5 of each.
+- Prod false-negative check: **0 false negatives**. Scheme 2 had 0 false positives; the newest legacy bus parts ran 0.37% and 0.20%.
+
+**Smokes.** e2e 7/7 at every step; travel passed every time.
+- Ranch FAILed only on the two writer restarts, each the [#523](https://github.com/noetl/ai-meta/issues/523) owner-loss artefact; those executions COMPLETED server-side and resamples were clean.
+- The system-pool catch-ups were heavier than on Nov 6 (27 and 22 INFO lines over about 7 minutes each) and settled.
+
+**Validation.** Kind with the CI images, the writer on a temporary PVC:
+- the v0.15.1 stack, 7/7;
+- arm the server, then restart it, 7/7;
+- arm the writer, then (a) restart it, (b) un-arm it, (c) roll the image back to v0.15.0 over the scheme-2 store, all 7/7. In (c) all 19 scheme-2 parts were kept, with no fallback.
+
+**Docs.**
+- ehdb wiki *Bloom-Filters* (e52e893).
+- server wiki d59939f: *Embedded-EHDB-Shadow* plus the deployment-spec `EHDB_BLOOM_SCHEME` row.
+- worker wiki 3ec1f83: *cmdbus-writer-tier-service* §3b plus the deployment-spec row.
+- [ehdb#441](https://github.com/noetl/ehdb/pull/441): `docs/spec/manifest-format-compat.md`.
+- `playbooks/517-floor-exact/README.md` (*Release B: executed 2026-11-07*).
+
+**Pointers.** #517 comments (one per step); `scheme_census` / `bloom_fp_check` readings above.
+
 ## 2026-11-06 — #517: ehdb v0.15.0 Release A rolled to prod (readers only)
 
 **Headline.** Every reader of every EHDB store now runs ehdb v0.15.0, so they accept the fixed bloom scheme. Nothing writes it yet: `EHDB_BLOOM_SCHEME` is unset everywhere, and every part sealed since the roll is legacy. Release B waits for the 24 h soak (from 07:34:52Z), [ehdb#439](https://github.com/noetl/ehdb/issues/439), and, for the bus engines, the owner's decision.

@@ -3,7 +3,7 @@
 Per-repo release history with links to GitHub Releases pages.
 Maintained alongside submodule pointer bumps.
 
-**Last refreshed:** 2026-11-06 (ehdb v0.15.0 Release A ON PROD: server **v3.151.3**, worker **v6.11.8** on every pool and the writer; Release B not armed)
+**Last refreshed:** 2026-11-07 (ehdb **v0.15.1** → server **v3.151.4**, worker **v6.11.9** on prod everywhere; **Release B armed**: `EHDB_BLOOM_SCHEME=2` on the server and the cmdbus-writer)
 
 > **How this page stays current.** Every `chore(sync): bump <repo>
 > to <sha>` commit in ai-meta should add a line here if the bumped
@@ -15,6 +15,9 @@ Maintained alongside submodule pointer bumps.
 
 | Date | Repo | Version | Headline |
 |---|---|---|---|
+| **2026-11-07** | `noetl/worker` | **v6.11.9** | ehdb pins → v0.15.1 ([worker#396](https://github.com/noetl/worker/pull/396), ai-meta#517). AR `noetl-worker-rust@sha256:f866f614…` (GHCR multi-arch `ghcr.io/noetl/worker:6.11.9`). **On prod** user pool 15:11Z, `system-pool` 15:20Z, `-shard1` 15:31Z, writer 15:51Z; writer armed `EHDB_BLOOM_SCHEME=2` 16:34Z. This is the rollback image for a scheme-2 store; never go below v6.11.8. |
+| **2026-11-07** | `noetl/server` | **v3.151.4** | ehdb pins → v0.15.1 ([server#558](https://github.com/noetl/server/pull/558)); also ships the embedded ehgraph (#556/#557, OFF). AR `sha256:6cbf2fb2…`. **On prod** 15:43Z; armed `EHDB_BLOOM_SCHEME=2` 16:09Z. |
+| **2026-11-07** | `noetl/ehdb` | **v0.15.1** | [#440](https://github.com/noetl/ehdb/pull/440) (closes #439): a well-formed manifest this build cannot decode refuses the open instead of silently falling back. |
 | **2026-11-06** | `noetl/worker` | **v6.11.8** | ehdb pins → v0.15.0 ([worker#395](https://github.com/noetl/worker/pull/395), ai-meta#517). `noetl-worker-rust:6.11.8` = `sha256:70c36c12…` (amd64 + arm64, same digest on GHCR and AR). **On prod**: user pool 06:34Z, system pool 06:50Z, shard1 07:08Z, cmdbus-writer 07:34Z. Writers still legacy (`EHDB_BLOOM_SCHEME` unset). |
 | **2026-11-06** | `noetl/server` | **v3.151.3** | ehdb pins → v0.15.0 ([server#555](https://github.com/noetl/server/pull/555)). AR `sha256:1a4ce455…`. **On prod** 04:28Z; rollback `166a8536` (v3.151.2). |
 | **2026-11-04** | `noetl/ehdb` | **v0.15.0** | Bloom scheme 2 ([#438](https://github.com/noetl/ehdb/pull/438), ai-meta#517): independent SplitMix64 probes, distinct-key sizing, base64 bits. Release A — default legacy, byte-identical (golden test). Kind: reads both formats; scheme 2 measured 0.26% false positives, no false negatives. **Not deployed**; server pin in [server#555](https://github.com/noetl/server/pull/555). |
