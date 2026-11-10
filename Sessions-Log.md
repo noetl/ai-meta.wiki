@@ -8,6 +8,53 @@ pick up where the last one ended.
 
 
 
+## 2026-11-08 → 2026-11-10 — Interop shipped to prod (MCP, agents, instance registry); ehgraph Cypher/Bolt/transactions
+
+**Headline.** The interop build plan's items 1, 2, 5, 7 and 9 are merged and rolled to prod in **server v3.156.2**. Their releases are **gateway v3.21.0** and **noetl CLI 6.0.0**.
+- On prod, `NOETL_MCP_SERVER`, `NOETL_AGENT_ENDPOINT` and `NOETL_INSTANCE_REGISTRY` are on, and the ehgraph topology writer is live.
+- `NOETL_INSTANCE_TRUSTED_IDS` and `NOETL_AGENT_CALLBACK_ORIGINS` are still **empty**. So no instance can register yet, and every agent callback is refused (polling works).
+- ehgraph gained a standard query interface: openCypher, Neo4j Query API v2, basic Bolt, multi-statement transactions, and the subgraph fix. Server v3.156.2 embeds it, and it is on the live service and on prod.
+
+**What landed**
+- **2026-11-08, DSL-KB.**
+  - Server v3.153.0: `/api/dsl/*` behind `NOETL_DSL_KB` (off), serving the schema and tool-kind manifest generated from orchestrate-core ([server#562](https://github.com/noetl/server/pull/562)).
+  - `POST /api/dsl/validate` with a parse-on-register shadow ([server#563](https://github.com/noetl/server/pull/563)).
+  - Gateway `GATEWAY_PUBLIC_DSL` ([gateway#64](https://github.com/noetl/gateway/pull/64)).
+- **2026-11-10, CLI.**
+  - [cli#103](https://github.com/noetl/cli/pull/103) → 5.6.0: `kind: playbook` `return_result` / `result_step` on the local runtime.
+  - [cli#105](https://github.com/noetl/cli/pull/105) → 5.7.0: `noetl instance` init / register / discover / handoff / serve.
+  - [cli#104](https://github.com/noetl/cli/pull/104) → **6.0.0**. This is breaking: unsupported tool kinds are refused at load, with no opt-out.
+- **2026-11-10, server and gateway.**
+  - [server#564](https://github.com/noetl/server/pull/564) → v3.154.0: `/api/mcp`, with opt-in `metadata.expose.mcp` and hand-written schemas.
+  - [gateway#65](https://github.com/noetl/gateway/pull/65) → v3.21.0: `/noetl/mcp`, filtered per user, behind `GATEWAY_MCP_PROXY`.
+  - [server#565](https://github.com/noetl/server/pull/565) → v3.155.0: `/api/agents/*`, with single-use-token callbacks.
+  - [server#566](https://github.com/noetl/server/pull/566) → v3.156.0: `/api/instances/*`. Each instance has an ML-DSA-87 identity; signed requests, discover, and pull-based handoff.
+- **Prod rolls.**
+  - **v3.156.1** ([server#570](https://github.com/noetl/server/pull/570)): with the topology writer on and no instance yet registered, the 15 s sweep logged a WARN every pass. A missing namespace is now logged at debug.
+  - **v3.156.2** ([server#571](https://github.com/noetl/server/pull/571)): embedded ehgraph pinned to `f200516`. Store format is unchanged, so a rollback still opens the graph.
+- **2026-11-10, ehgraph.**
+  - [#19](https://github.com/noetl/ehgraph/pull/19): openCypher query and mutation, the Neo4j Query API v2 shape, and a basic Bolt 5.0/4.4 listener (standalone, opt-in `[bolt]`).
+  - [#21](https://github.com/noetl/ehgraph/pull/21): the subgraph fix for #20.
+  - [#22](https://github.com/noetl/ehgraph/pull/22): transactions — `graph.tx.*`, `expect`, serializable OCC.
+  - [#23](https://github.com/noetl/ehgraph/pull/23): TCK harness. openCypher TCK 2024.3: **58.8%** of all scenarios, **84.1%** of in-model scenarios.
+  - The server's embedded graph serves Query API v2 under `/ehgraph/noetl-cluster`, and does not open Bolt.
+- **2026-11-10, quantum readiness (shastaranch, private).**
+  - `noetl-quantum-readiness` #1–#10: RFC 0001 orchestrator, Cisco and HPE crypto inventory → QS/QTRM scoring, CVE lookup, a signed self-update channel, and signed outbound site status reports.
+  - A portable control plane on an on-prem NoETL cluster (kind-validated).
+  - The hosted qready control plane at qnetmon.com `/api/qready` (qnetmon#36): ML-DSA-87-verified ingest and an operator API.
+  - Site registration and discovery follow build-plan item 9.
+
+**Still open.**
+- Item 4 is blocked on [#330](https://github.com/noetl/ai-meta/issues/330), the worker unpin from `noetl-tools =4.0.1`, which is being completed now.
+- Items 3, 6 and 8, the all-runtimes MCP/agents completion, are in progress.
+- Durable callbacks and a gateway `/noetl/agents` route are follow-ups.
+- Populating the trust allowlist and the callback origins is the owner's decision.
+
+**Docs.**
+- Build plan status: ai-meta `docs/rfc/interop-missing-tools-build-plan.md`.
+- noetl.dev: [docs#201](https://github.com/noetl/docs/pull/201), a new *Interop* page, the 6.0.0 local runtime, ehgraph Cypher, and the legacy Python MCP routes marked removed. Unmerged, because merging deploys noetl.dev.
+- ehgraph `docs/wiki/Cypher.md` and `Transactions.md`.
+
 ## 2026-11-07 — #517: Release B live — bloom scheme 2 on prod
 
 **Headline.** New EHDB parts on prod now carry scheme-2 blooms (independent probes), retiring the legacy probe collapse that pinned the retention floor. To make that safe, ehdb#440 (v0.15.1) first made an undecodable manifest **refuse** the open instead of silently falling back, and every reader moved to it, so no rollback image can mis-open a scheme-2 store.

@@ -3,7 +3,7 @@
 Per-repo release history with links to GitHub Releases pages.
 Maintained alongside submodule pointer bumps.
 
-**Last refreshed:** 2026-11-07 (ehdb **v0.15.1** → server **v3.151.4**, worker **v6.11.9** on prod everywhere; **Release B armed**: `EHDB_BLOOM_SCHEME=2` on the server and the cmdbus-writer)
+**Last refreshed:** 2026-11-10 (interop to prod: server **v3.156.2** (MCP / agents / instance registry, ehgraph `f200516`), gateway **v3.21.0**, cli **6.0.0**)
 
 > **How this page stays current.** Every `chore(sync): bump <repo>
 > to <sha>` commit in ai-meta should add a line here if the bumped
@@ -15,6 +15,16 @@ Maintained alongside submodule pointer bumps.
 
 | Date | Repo | Version | Headline |
 |---|---|---|---|
+| **2026-11-10** | `noetl/server` | **v3.156.2** | Embedded ehgraph → `f200516` (Cypher, Query API v2, transactions, subgraph fix; [server#571](https://github.com/noetl/server/pull/571)). **On prod.** Store format unchanged. |
+| **2026-11-10** | `noetl/server` | **v3.156.1** | Instance sweep: a missing topology namespace is debug, not WARN ([server#570](https://github.com/noetl/server/pull/570)). **On prod.** |
+| **2026-11-10** | `noetl/server` | **v3.156.0** | Instance registry, discovery and pull handoff behind `NOETL_INSTANCE_REGISTRY` ([server#566](https://github.com/noetl/server/pull/566)). |
+| **2026-11-10** | `noetl/server` | **v3.155.0** | Playbooks as agents with callbacks behind `NOETL_AGENT_ENDPOINT` ([server#565](https://github.com/noetl/server/pull/565)). |
+| **2026-11-10** | `noetl/server` | **v3.154.0** | Playbooks over MCP at `/api/mcp` behind `NOETL_MCP_SERVER` ([server#564](https://github.com/noetl/server/pull/564)). |
+| **2026-11-10** | `noetl/gateway` | **v3.21.0** | `/noetl/mcp` with per-user `tools/list` / `tools/call` authorization behind `GATEWAY_MCP_PROXY` ([gateway#65](https://github.com/noetl/gateway/pull/65)). |
+| **2026-11-10** | `noetl/cli` | **v6.0.0** | **Breaking:** the local runtime refuses unsupported tool kinds at load ([cli#104](https://github.com/noetl/cli/pull/104)). |
+| **2026-11-10** | `noetl/cli` | **v5.7.0** | `noetl instance` (ML-DSA-87 identity, register, discover, handoff, serve; [cli#105](https://github.com/noetl/cli/pull/105)). |
+| **2026-11-10** | `noetl/cli` | **v5.6.0** | `kind: playbook` `return_result` / `result_step` on the local runtime ([cli#103](https://github.com/noetl/cli/pull/103)). |
+| **2026-11-08** | `noetl/server` | **v3.153.0** | DSL-KB: `/api/dsl/*` and `POST /api/dsl/validate` behind `NOETL_DSL_KB` (off; [server#562](https://github.com/noetl/server/pull/562), [#563](https://github.com/noetl/server/pull/563)). |
 | **2026-11-07** | `noetl/worker` | **v6.11.9** | ehdb pins → v0.15.1 ([worker#396](https://github.com/noetl/worker/pull/396), ai-meta#517). AR `noetl-worker-rust@sha256:f866f614…` (GHCR multi-arch `ghcr.io/noetl/worker:6.11.9`). **On prod** user pool 15:11Z, `system-pool` 15:20Z, `-shard1` 15:31Z, writer 15:51Z; writer armed `EHDB_BLOOM_SCHEME=2` 16:34Z. This is the rollback image for a scheme-2 store; never go below v6.11.8. |
 | **2026-11-07** | `noetl/server` | **v3.151.4** | ehdb pins → v0.15.1 ([server#558](https://github.com/noetl/server/pull/558)); also ships the embedded ehgraph (#556/#557, OFF). AR `sha256:6cbf2fb2…`. **On prod** 15:43Z; armed `EHDB_BLOOM_SCHEME=2` 16:09Z. |
 | **2026-11-07** | `noetl/ehdb` | **v0.15.1** | [#440](https://github.com/noetl/ehdb/pull/440) (closes #439): a well-formed manifest this build cannot decode refuses the open instead of silently falling back. |
