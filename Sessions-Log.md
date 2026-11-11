@@ -8,6 +8,39 @@ pick up where the last one ended.
 
 
 
+## 2026-11-10 (night) — Distributed playbook catalog: RFC + phases 1–3 (#548)
+
+**Headline.** Playbooks are identified by content digest, executions are pinned, and catalogs find each other across clusters. All three phases are kind-validated as open PRs, flag-gated off, and nothing is on prod.
+
+- **RFC** [ai-meta#549](https://github.com/noetl/ai-meta/pull/549), `docs/rfc/distributed-playbook-catalog.md`.
+  - Identity is `dsl::digest` of the playbook's JSON value.
+  - Sources are references.
+  - A bloom advert rides the item-9 registration.
+  - Pins use a `catalog_id` watermark.
+  - Hot reload needs three controls.
+  - The WASM design is a purity check plus an embed-and-run module.
+  - §11 is the as-built REAL vs TARGET table.
+- **Phase 1** — [server#572](https://github.com/noetl/server/pull/572), [ops#371](https://github.com/noetl/ops/pull/371).
+  - Kind control: with pinning off, a child registered mid-flight runs inside the running parent. That is the defect, reproduced.
+  - With `NOETL_CATALOG_PINNING`, the root's child ran (v7 pinned while v8 existed). 18/18.
+  - It also fixes `ExecuteRequest` silently dropping `version`.
+- **Phase 2** — [server#573](https://github.com/noetl/server/pull/573), [ops#372](https://github.com/noetl/ops/pull/372).
+  - Two control planes in kind, each with its own DB, key and trust list; B has no buses.
+  - A locates B's playbook by name, version, digest or `noetl://<B>/…`, verifies it and imports it once, then runs it on A.
+  - A bloom miss queries no peer, and A is refused once untrusted.
+  - The S3-API fetch ran against S3Mock, because MinIO has no public images. 30/30.
+- **Phase 3** — [server#574](https://github.com/noetl/server/pull/574), [ops#373](https://github.com/noetl/ops/pull/373).
+  - Hot-reload loop: iterations ran `1,1,1,2,2,2`, against the control's `1×6`; without the policy it was refused.
+  - `plugins/playbook-wasm` compiles a pure playbook, its digest equals the catalog digest, and an impure one fails to build.
+  - The compiled playbook ran on the worker via `kind: wasm` (answer 50), then hot-reloaded by re-registering the same version (answer 500). 12/12.
+- **Open / TARGET:**
+  - worker wasmtime fuel limits;
+  - `db://` and `ehdb://` resolvers;
+  - keychain-alias source credentials;
+  - transitive import;
+  - executing on the peer;
+  - dropping the per-row content copy.
+
 ## 2026-11-08 → 2026-11-10 — Interop shipped to prod (MCP, agents, instance registry); ehgraph Cypher/Bolt/transactions
 
 **Headline.** The interop build plan's items 1, 2, 5, 7 and 9 are merged and rolled to prod in **server v3.156.2**. Their releases are **gateway v3.21.0** and **noetl CLI 6.0.0**.

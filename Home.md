@@ -1,4 +1,4 @@
-**Last refreshed:** 2026-11-10 (Claude session: **interop shipped to prod**: server v3.156.2 with `/api/mcp`, `/api/agents`, and `/api/instances` (registry + discovery) enabled; topology writer live; trust allowlist and callback origins empty. Gateway v3.21.0, cli 6.0.0. ehgraph Cypher / Query API v2 / Bolt / transactions in `f200516`)
+**Last refreshed:** 2026-11-10 (Claude session: **distributed playbook catalog** ([#548](https://github.com/noetl/ai-meta/issues/548)). The RFC is up, and phases 1–3 are built and kind-validated (18/18, 30/30, 12/12) as open PRs server#572→#573→#574 and ops#371–#373, flag-gated off. Before that, the same day: interop shipped to prod, server v3.156.2 with `/api/mcp`, `/api/agents` and `/api/instances`)
 **Refresh cadence:** every session that lands meaningful cross-repo work (per `agents/rules/wiki-maintenance.md` Rule 0a)
 
 > **Standing direction (2026-06-04).** Per [memory entry][m-rust-only],
@@ -118,6 +118,13 @@ creates it only after a first page is saved through the web UI. Content is stage
 `docs/wiki/Home.md` with publish instructions; **nothing claims the wiki is live.**
 
 ## Active umbrellas
+
+**Opened 2026-11-10** — **distributed, content-addressed playbook catalog** ([#548](https://github.com/noetl/ai-meta/issues/548); RFC [#549](https://github.com/noetl/ai-meta/pull/549); [Umbrella page](Umbrella-Distributed-Playbook-Catalog)). Built and kind-validated, **not merged, nothing on prod**:
+- **Phase 1**, [server#572](https://github.com/noetl/server/pull/572) + [ops#371](https://github.com/noetl/ops/pull/371), kind 18/18. A playbook's identity is its `sha256:` digest, with dedup and source references. Each execution pins a `catalog_id` watermark, and every sub-playbook resolves inside it. The control run reproduced today's defect: a child registered mid-flight reaches the running parent.
+- **Phase 2**, [#573](https://github.com/noetl/server/pull/573) + [ops#372](https://github.com/noetl/ops/pull/372), kind 30/30 on two control planes. A Mixed-scheme bloom rides the item-9 registration; peer resolve is signed; a peer's playbook is imported under `peer/<id>/` and runs locally. Object stores are reached through `object_store`.
+- **Phase 3**, [#574](https://github.com/noetl/server/pull/574) + [ops#373](https://github.com/noetl/ops/pull/373), kind 12/12. Opt-in hot reload for loops, and a compiled-playbook WASM prototype that ran on the worker and hot-reloaded there.
+
+⚠ Blocks real WASM use: the worker's wasmtime host sets no fuel limit.
 
 **Opened 2026-11-03, rolled to prod 2026-11-04** — **ehdb#426 design-review hardening** ([#516](https://github.com/noetl/ai-meta/issues/516), [ehdb#426](https://github.com/noetl/ehdb/issues/426); [Umbrella page](Umbrella-EHDB-426-Hardening)). ✅ **On prod, every consumer:** server **v3.151.2** and worker **v6.11.7** (user pool, both system pools, cmdbus-writer), all on ehdb **v0.14.12**. The read-only pre-flight found an **empty live active part next to a stale non-empty one** below the sealed range. v0.14.10/11 would have resumed the stale one and sealed a part overlapping a day of parts, so **v3.151.1 and v6.11.6 were never rolled**; ehdb#437 fixed it first. Travel + ranch smoke passed before and after every step, with one unexplained ranch read-back failure after the writer roll that passed 5/5 on retry. Pre-existing overlapping sealed parts (server store 2026-11-03; bus stores 2026-09-23) are in [#520](https://github.com/noetl/ai-meta/issues/520). **Still open on #426:** the remaining P1/P2 items (feed auth, error counters, table CRC, HLC seeding/M3, tenant isolation, MSRV).
 
@@ -657,6 +664,7 @@ production topology to match.
 
 ## Sessions log
 
+- **2026-11-10 (night)** — *Distributed playbook catalog: RFC + three phases.* Content addressing and execution pinning (kind 18/18). Cross-cluster discovery over item 9 with bloom adverts, signed peer resolve, import, and an S3-API fetch (kind 30/30, two control planes). Hot reload for loops, plus compiled playbooks in WASM that run on the worker and hot-reload by digest (kind 12/12). All PRs open and flag-gated off. [Details](Sessions-Log)
 - **2026-11-08 → 11-10** — *Interop to prod; ehgraph Cypher.* Build-plan items 1, 2, 5, 7 and 9 merged. Server v3.156.1 and v3.156.2 rolled to prod with the MCP, agent and instance-registry flags on and the topology writer live; the trust allowlist and callback origins are empty. Gateway v3.21.0 and cli 6.0.0 (breaking: unsupported local kinds refused at load). ehgraph gained openCypher, Query API v2, basic Bolt (standalone), serializable transactions and the subgraph fix; TCK 58.8% / 84.1%. Quantum-readiness orchestrator and control plane landed (shastaranch). [Details](Sessions-Log)
 - **2026-11-07** — *#517: Release B live — bloom scheme 2 on prod.* ehdb#440 merged → v0.15.1; server v3.151.4 + worker v6.11.9 kind-validated (incl. a Release B rehearsal on a persisted writer store), rolled one at a time (user → sysA → sysB → server → writer), then scheme 2 armed on the server and the writer. e2e 7/7 at every step; ranch FAIL only on the two writer restarts (#523), resamples clean.
 - **2026-11-06** — *#517: ehdb v0.15.0 Release A on prod.* Server v3.151.3, then the user pool, `system-pool`, `-shard1` and the writer on v6.11.8, one at a time. e2e 7/7 and travel passed at every step. One post-writer ranch turn lost its gateway owner record (#523). Writers still legacy; Release B gated.
