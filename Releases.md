@@ -3,7 +3,7 @@
 Per-repo release history with links to GitHub Releases pages.
 Maintained alongside submodule pointer bumps.
 
-**Last refreshed:** 2026-11-10 (interop to prod: server **v3.156.2** (MCP / agents / instance registry, ehgraph `f200516`), gateway **v3.21.0**, cli **6.0.0**)
+**Last refreshed:** 2026-11-12 (2026-11-11: catalog server **v3.157.0–v3.161.0**, worker **v6.12.0–v6.15.0** (6.12.0 on the prod user pool), tools **v4.5.0 / v4.6.0**, cli **v6.1.0–v6.4.0**, gateway **v3.22.0 / v3.22.1**; cross-instance execution in v3.161.0, all flags off)
 
 > **How this page stays current.** Every `chore(sync): bump <repo>
 > to <sha>` commit in ai-meta should add a line here if the bumped
@@ -15,6 +15,22 @@ Maintained alongside submodule pointer bumps.
 
 | Date | Repo | Version | Headline |
 |---|---|---|---|
+| **2026-11-11** | `noetl/server` | **v3.161.0** | Cross-instance execution: `remote: import\|delegate` on `kind: playbook`, version pin held across the remote call, behind `NOETL_CATALOG_REMOTE_CALLS` / `_MODE` / `_SERVE` / `_SERVE_ALLOW`, all off ([server#579](https://github.com/noetl/server/pull/579)). Kind 50/50 on two full runtimes. Not on prod; rollback v3.160.0. |
+| **2026-11-11** | `noetl/worker` | **v6.15.0** | Pins `noetl-tools =4.6.0` for remote calls ([worker#401](https://github.com/noetl/worker/pull/401)). Not on prod; rollback v6.14.0 (or re-pin tools `=4.5.0`). |
+| **2026-11-11** | `noetl/tools` | **v4.6.0** | `kind: playbook` forwards `remote` / `digest` and polls a delegated call at its same-server detail path ([tools#119](https://github.com/noetl/tools/pull/119)). On crates.io. |
+| **2026-11-11** | `noetl/cli` | **v6.4.0** | `noetl run` / `noetl serve` refuse a remote catalog reference by name ([cli#110](https://github.com/noetl/cli/pull/110)). |
+| **2026-11-11** | `noetl/worker` | **v6.14.0** | Item 8: playbook agent tools as child executions, `NOETL_WORKER_AGENT_PLAYBOOK_TOOLS` off ([worker#400](https://github.com/noetl/worker/pull/400)). |
+| **2026-11-11** | `noetl/gateway` | **v3.22.1** | Guest MCP run-limit bypass fixed ([gateway#68](https://github.com/noetl/gateway/pull/68)). |
+| **2026-11-11** | `noetl/gateway` | **v3.22.0** | `/noetl/agents` behind `GATEWAY_AGENTS_PROXY` ([gateway#67](https://github.com/noetl/gateway/pull/67)). |
+| **2026-11-11** | `noetl/cli` | **v6.3.0** | `noetl serve --task-db`, durable serve tasks ([cli#109](https://github.com/noetl/cli/pull/109)). |
+| **2026-11-11** | `noetl/worker` | **v6.13.0** | WASM host fuel / time / memory limits, default on ([worker#399](https://github.com/noetl/worker/pull/399)). |
+| **2026-11-11** | `noetl/server` | **v3.160.0** | Catalog `db://` and `ehdb://` resolvers ([server#577](https://github.com/noetl/server/pull/577)). Flags off. |
+| **2026-11-11** | `noetl/server` | **v3.159.0** | Catalog phase 3: hot reload + compiled-playbook WASM ([server#574](https://github.com/noetl/server/pull/574)). Flags off. |
+| **2026-11-11** | `noetl/server` | **v3.158.0** | Catalog phase 2: bloom discovery, signed peer resolve, import ([server#573](https://github.com/noetl/server/pull/573)). Flags off. |
+| **2026-11-11** | `noetl/server` | **v3.157.0** | Catalog phase 1: digest identity + execution pinning ([server#572](https://github.com/noetl/server/pull/572)). Flags off. |
+| **2026-11-11** | `noetl/cli` | **v6.2.0** / **v6.1.0** | `noetl serve` + `subscribe --serve` ([cli#108](https://github.com/noetl/cli/pull/108)); `kind: mcp` local/daemon + agent sources ([cli#107](https://github.com/noetl/cli/pull/107)). |
+| **2026-11-11** | `noetl/worker` | **v6.12.0** | #330 unpin: tools `=4.5.0`, async-nats 0.47, `NOETL_WORKER_AGENT_TOOL` ([worker#398](https://github.com/noetl/worker/pull/398)). **On prod user pool** with the flag on (`sha256:ac7cc50f…`); system pools + writer stay 6.11.9. |
+| **2026-11-11** | `noetl/tools` | **v4.5.0** | MCP auth/headers/`on_provider_error`, remote agent framework, `mcp_servers` / `agents` sources ([tools#118](https://github.com/noetl/tools/pull/118)). |
 | **2026-11-10** | `noetl/server` | **v3.156.2** | Embedded ehgraph → `f200516` (Cypher, Query API v2, transactions, subgraph fix; [server#571](https://github.com/noetl/server/pull/571)). **On prod.** Store format unchanged. |
 | **2026-11-10** | `noetl/server` | **v3.156.1** | Instance sweep: a missing topology namespace is debug, not WARN ([server#570](https://github.com/noetl/server/pull/570)). **On prod.** |
 | **2026-11-10** | `noetl/server` | **v3.156.0** | Instance registry, discovery and pull handoff behind `NOETL_INSTANCE_REGISTRY` ([server#566](https://github.com/noetl/server/pull/566)). |

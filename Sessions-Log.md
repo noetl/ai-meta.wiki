@@ -8,6 +8,84 @@ pick up where the last one ended.
 
 
 
+## 2026-11-11 (night) — Cross-instance execution: "run it on B" + sub-playbook import (#548, RFC §12)
+
+**Headline.** A playbook on instance A can call a playbook that instance B owns, by catalog reference, either **delegating** the run to B or **importing** the definition and running it on A. The execution's version pin holds across the remote call in both modes. Everything is merged and released, with every flag **off**, and **nothing is on prod**.
+
+- **Reference forms.**
+  - `noetl://<instance>/<path>[@<version>][#sha256:<digest>]`.
+  - The import name is `peer/<instance>/<path>` (the established convention).
+  - Example step: `tool: { kind: playbook, path: "noetl://<B>/xc/target", remote: delegate, return_result: true }`.
+- **Modes.** `remote:` on a `kind: playbook` step; `NOETL_CATALOG_REMOTE_MODE` sets the default for steps that don't say. The default default is `import`.
+  - `import`: the body is verified against its digest, imported under `peer/<B>/…` (content-addressed, deduplicated, source reference kept), and runs on A's workers. A bare sub-playbook name inside `peer/<B>/…` resolves to B's playbook (`peer/<B>/<name>`), never a same-named local one.
+  - `delegate`: A asks B to run the exact digest A pinned, on B's own workers. The requests are signed through the item-9 instance trust gate: `catalog.execute` (POST `/api/catalog/peer/execute`) and `catalog.execution` (POST `/api/catalog/peer/execution`). A's worker polls the result back through A (`/api/catalog/remote/calls/{id}`), so `return_result` / `result_step` work unchanged.
+- **Version-pin invariant.**
+  - On A, the first answer a reference gets in an execution tree is recorded in `noetl.execution_remote_pin`; it is first-writer-wins per root. Every later call in that tree gets the same digest, in both modes and however the reference is spelled.
+  - On B, every delegated run from the same A root shares one pin per (origin instance, origin root), in `noetl.catalog_remote_origin`. B's own sub-playbooks therefore hold their version across all of A's calls.
+  - A cached `peer/` import never outranks the owner in a new tree. It is used only when B can't answer.
+  - New tables: `execution_remote_pin`, `catalog_remote_call`, `catalog_remote_origin`, `catalog_remote_exec`. Each is created by best-effort DDL and then detected.
+- **Flags.** All are off, and all need `NOETL_CATALOG_CAS` and `NOETL_CATALOG_PINNING`.
+
+  | Flag | Side | Notes |
+  |---|---|---|
+  | `NOETL_CATALOG_REMOTE_CALLS` | caller | delegate also needs `NOETL_CATALOG_DISCOVERY` |
+  | `NOETL_CATALOG_REMOTE_MODE` | caller | `import` (default) or `delegate` |
+  | `NOETL_CATALOG_REMOTE_SERVE` | owner | answers peers |
+  | `NOETL_CATALOG_REMOTE_SERVE_ALLOW` | owner | path globs; fails closed (unset = serve nothing) |
+
+  With the flags off, `/api/execute` is unchanged, except that `remote: delegate` returns a 403 naming the flag.
+- **Releases** (merge commits, main CI green):
+  - [server#579](https://github.com/noetl/server/pull/579) → **v3.161.0**: `catalog_remote`, `resolve_execute` pin override, routes.
+  - [tools#119](https://github.com/noetl/tools/pull/119) → **v4.6.0**, on crates.io: `PlaybookConfig.remote` / `.digest` forwarded; a delegated call is polled at its detail path, which is same-server `/api/…` only.
+  - [worker#401](https://github.com/noetl/worker/pull/401) → **v6.15.0**: pins `noetl-tools =4.6.0`.
+  - [cli#110](https://github.com/noetl/cli/pull/110) → **v6.4.0**: `noetl run` and `noetl serve` refuse a remote reference by name.
+  - [ops#379](https://github.com/noetl/ops/pull/379): `ci/kind/e2e_catalog_remote_exec.sh`.
+  - RFC §12: [ai-meta#551](https://github.com/noetl/ai-meta/pull/551).
+  - Rollback pins: server 3.160.0, tools 4.5.0, worker 6.14.0 (or re-pin tools `=4.5.0`), cli 6.3.0.
+- **Proof.** Kind **50/50**. B was a full second runtime with its own Postgres DB (`noetl_b`), command-bus writer, server, user and system workers, and ML-DSA-87 key, and none of B's events reached A's DB.
+  - **Delegate:** a v2 of both the target and B's own leaf was registered on B between A's two calls. Both calls still ran v1 + v1, under one pin on B. A fresh root ran v2.
+  - **Import:** v2 held across a mid-run v3, with the leaf home-resolved from B. A fresh root saw v3.
+  - **Refusals:** a path outside B's allowlist was refused, a bad mode returned 422, and `delegate` with the flag off returned 403.
+  - **Tests:** server 1354 lib tests plus a new Postgres test of both sides of the pin (`tests/catalog_remote_postgres.rs`), tools 538, worker 1089, cli 106.
+- **Bug kind found (and fixed before merge).** On an earlier 49/50 run, a fresh import-mode root picked up a **stale cached `peer/` import** from an earlier tree, so delegate and import disagreed on the version. Fix: the owner's answer outranks the local copy, which is used only when the owner can't answer. Commit: "fix(catalog): a cached peer/ import never outranks the owner in a new tree".
+- **Open / TARGET:**
+  - push completion from B to A (today A's worker polls every 2 s, one signed request to B per poll);
+  - cancelling an A run doesn't cancel the run it delegated to B;
+  - delegation is refused in batch execute (`/api/execute` batch and dedup);
+  - the CLI and `noetl serve` can't call another instance: no instance key or peer registry in those runtimes, so they refuse by name;
+  - B's pin starts at B's first delegated call, not when A's root started;
+  - no ehgraph edge links A's call to B's execution.
+- **Housekeeping.** The podman store filled up (a build died with "no space left on device"). `podman image prune -f` removed only dangling layers (117 GB). Kind was restored to the `518-ehdb0.15.1` images, with no B objects left.
+
+## 2026-11-11 (day) — Catalog phases merged; MCP + agents in all runtimes, enabled on prod; item 8, gateway agents, durable serve tasks
+
+**Headline.** The #548 catalog stack is merged and released, with every flag off. MCP and agents now run on the CLI, the daemon and the cluster. The worker agent tool and the server's `kind: mcp` / `kind: agent` gates are **on in prod** (user-approved).
+
+- **Catalog (#548), merged with merge commits, nothing on prod:**
+  - [server#572](https://github.com/noetl/server/pull/572) → **v3.157.0** (phase 1);
+  - [#573](https://github.com/noetl/server/pull/573) → **v3.158.0** (phase 2);
+  - [#574](https://github.com/noetl/server/pull/574) → **v3.159.0** (phase 3);
+  - [#577](https://github.com/noetl/server/pull/577) → **v3.160.0**: the `db://` and `ehdb://` resolvers became REAL.
+  - [worker#399](https://github.com/noetl/worker/pull/399) → **v6.13.0**: WASM host limits, default on (`NOETL_WASM_FUEL`, `NOETL_WASM_TIMEOUT_MS`, `NOETL_WASM_MAX_MEMORY_MB`). This clears the "no fuel limit" blocker.
+  - ops: #371–#373, #375, #377.
+- **MCP + agents across all three runtimes** (merged ~00:04–01:00 UTC):
+  - [tools#118](https://github.com/noetl/tools/pull/118) → **v4.5.0**, on crates.io: MCP auth/headers/`on_provider_error`, the remote agent framework, and the `mcp_servers` / `agents` tool sources.
+  - [cli#107](https://github.com/noetl/cli/pull/107) → **v6.1.0**: `kind: mcp` local and daemon.
+  - [cli#108](https://github.com/noetl/cli/pull/108) → **v6.2.0**: `noetl serve` and `subscribe --serve`.
+  - [worker#398](https://github.com/noetl/worker/pull/398) → **v6.12.0**: the #330 unpin, tools `=4.5.0`, `NOETL_WORKER_AGENT_TOOL`.
+  - [ops#369](https://github.com/noetl/ops/pull/369): kind 32/32.
+- **Prod enable, ~01:13–01:23 UTC** ([ops#370](https://github.com/noetl/ops/pull/370) has the rollback commands):
+  - user pool `noetl-worker-rust` → worker **6.12.0** (`sha256:ac7cc50f…`) with `NOETL_WORKER_AGENT_TOOL=true`;
+  - server v3.156.2, `NOETL_TOOL_KIND_MCP=true`, then `NOETL_TOOL_KIND_AGENT=true`.
+  - The system pools and the cmdbus-writer stay on 6.11.9 (`f866f614`).
+  - Smokes were green after each step.
+- **Batch merged, flags off:**
+  - item 8: [worker#400](https://github.com/noetl/worker/pull/400) → **v6.14.0**, playbook agent tools as child executions (`NOETL_WORKER_AGENT_PLAYBOOK_TOOLS`);
+  - [gateway#67](https://github.com/noetl/gateway/pull/67) → **v3.22.0**, `/noetl/agents` (`GATEWAY_AGENTS_PROXY`);
+  - [gateway#68](https://github.com/noetl/gateway/pull/68) → **v3.22.1**, guest MCP run-limit bypass fixed;
+  - [cli#109](https://github.com/noetl/cli/pull/109) → **v6.3.0**, `noetl serve --task-db`.
+  - Plan doc: [ai-meta#550](https://github.com/noetl/ai-meta/pull/550).
+
 ## 2026-11-10 (night) — Distributed playbook catalog: RFC + phases 1–3 (#548)
 
 **Headline.** Playbooks are identified by content digest, executions are pinned, and catalogs find each other across clusters. All three phases are kind-validated as open PRs, flag-gated off, and nothing is on prod.
