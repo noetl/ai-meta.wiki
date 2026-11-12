@@ -3,7 +3,7 @@
 Per-repo release history with links to GitHub Releases pages.
 Maintained alongside submodule pointer bumps.
 
-**Last refreshed:** 2026-11-12 (2026-11-11: catalog server **v3.157.0–v3.161.0**, worker **v6.12.0–v6.15.0** (6.12.0 on the prod user pool), tools **v4.5.0 / v4.6.0**, cli **v6.1.0–v6.4.0**, gateway **v3.22.0 / v3.22.1**; cross-instance execution in v3.161.0, all flags off)
+**Last refreshed:** 2026-11-12 (noetl.ai site deploys `2dd9fb5c` + `714e219a` — DSL KB re-sync and resource model; server #578/#580 are `chore:`, no tag. Server **v3.156.2** on prod.)
 
 > **How this page stays current.** Every `chore(sync): bump <repo>
 > to <sha>` commit in ai-meta should add a line here if the bumped
@@ -31,6 +31,8 @@ Maintained alongside submodule pointer bumps.
 | **2026-11-11** | `noetl/cli` | **v6.2.0** / **v6.1.0** | `noetl serve` + `subscribe --serve` ([cli#108](https://github.com/noetl/cli/pull/108)); `kind: mcp` local/daemon + agent sources ([cli#107](https://github.com/noetl/cli/pull/107)). |
 | **2026-11-11** | `noetl/worker` | **v6.12.0** | #330 unpin: tools `=4.5.0`, async-nats 0.47, `NOETL_WORKER_AGENT_TOOL` ([worker#398](https://github.com/noetl/worker/pull/398)). **On prod user pool** with the flag on (`sha256:ac7cc50f…`); system pools + writer stay 6.11.9. |
 | **2026-11-11** | `noetl/tools` | **v4.5.0** | MCP auth/headers/`on_provider_error`, remote agent framework, `mcp_servers` / `agents` sources ([tools#118](https://github.com/noetl/tools/pull/118)). |
+| **2026-11-12** | `noetl/noetl.ai` | site deploy `714e219a` (no tag) | Resource and performance model at `/dsl/resource-model.json`, plus an `llms.txt` section and an explorer card ([noetl.ai#9](https://github.com/noetl/noetl.ai/pull/9); model from [server#580](https://github.com/noetl/server/pull/580), `chore:`, no server release). [#552](https://github.com/noetl/ai-meta/issues/552). |
+| **2026-11-11** | `noetl/noetl.ai` | site deploy `2dd9fb5c` (no tag) | DSL KB re-sync: `db://`/`ehdb://` source forms, WASM limits, playbook-bound agent tools, `agent.*` events ([noetl.ai#6](https://github.com/noetl/noetl.ai/pull/6), [#7](https://github.com/noetl/noetl.ai/pull/7); manifest from [server#578](https://github.com/noetl/server/pull/578), `chore:`, no server release). |
 | **2026-11-10** | `noetl/server` | **v3.156.2** | Embedded ehgraph → `f200516` (Cypher, Query API v2, transactions, subgraph fix; [server#571](https://github.com/noetl/server/pull/571)). **On prod.** Store format unchanged. |
 | **2026-11-10** | `noetl/server` | **v3.156.1** | Instance sweep: a missing topology namespace is debug, not WARN ([server#570](https://github.com/noetl/server/pull/570)). **On prod.** |
 | **2026-11-10** | `noetl/server` | **v3.156.0** | Instance registry, discovery and pull handoff behind `NOETL_INSTANCE_REGISTRY` ([server#566](https://github.com/noetl/server/pull/566)). |

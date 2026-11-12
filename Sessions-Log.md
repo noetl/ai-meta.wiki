@@ -86,6 +86,80 @@ pick up where the last one ended.
   - [cli#109](https://github.com/noetl/cli/pull/109) → **v6.3.0**, `noetl serve --task-db`.
   - Plan doc: [ai-meta#550](https://github.com/noetl/ai-meta/pull/550).
 
+## 2026-11-11 → 2026-11-12 — noetl.ai DSL KB re-sync + a resource and performance model for agents (#552)
+
+**Headline.** <https://noetl.ai/dsl/resource-model.json> is live: a machine-readable planning reference for an AI agent writing a playbook or budgeting a run. Every figure carries one of six labels, and every MEASURED figure cites a public source. Where nothing has been measured, the model lists the gap instead of inventing a number. Earlier the same day, the KB was re-synced to the server v3.160.0 / worker v6.13–v6.14 surface. No server roll; both server PRs are `chore:`, so no release.
+
+**What landed**
+
+**KB re-sync**
+- **Server** — [server#578](https://github.com/noetl/server/pull/578), merged as `4aa7b851`. The manifest gains three sections:
+  - `catalog_features.source_scheme_forms`: the `db://` and `ehdb://` forms;
+  - `worker_runtime.wasm_limits`, on by default: fuel 10e9, timeout 30000 ms, memory 1024 MiB;
+  - `worker_runtime.agent`: playbook-bound `tools:`, a budget of 32 tool calls and 180 s per tool, and the `agent.turn` / `agent.tool_call` / `agent.final` events.
+
+  The schema digest is unchanged.
+- **noetl.ai**:
+  - [noetl.ai#6](https://github.com/noetl/noetl.ai/pull/6) (`f450f8ce`) renders the new sections in `llms.txt` and the explorer.
+  - [noetl.ai#7](https://github.com/noetl/noetl.ai/pull/7) (`10db40d3`) re-pins to `4aa7b851`. The `sync-dsl` dispatch sat queued with no runner, so the same script ran locally instead.
+  - #8 was a duplicate re-pin, closed without merging.
+  - Deployed as `2dd9fb5c`.
+
+**Resource model**
+- **Server** — [server#580](https://github.com/noetl/server/pull/580), merged as `62137e65`:
+  - `orchestrate-core/src/resource_model.rs` produces `schema/resource-model.json`.
+  - The `dsl_artifacts` drift test now covers it, so a hand edit fails CI.
+  - Label tests reject an unlabelled figure, a MEASURED figure with no source, and a NOT_YET_MEASURED item that carries a number. A negative control shows each check can fail.
+  - 240 tests pass and clippy is clean.
+- **noetl.ai** — [noetl.ai#9](https://github.com/noetl/noetl.ai/pull/9), merged as `4ef8f263`:
+  - sync and provenance changes: `source.json` gains `resource_model_digest` and `resource_model_as_of`;
+  - a new `llms.txt` section, "Resource and performance model";
+  - an explorer card;
+  - the nightly `sync-dsl` job now diffs the model as well.
+- **Deploy** `714e219a-1215-4d60-a7a5-c9e753985deb` (2026-11-12 00:41Z):
+  - The WAITLIST KV binding (`c13f93db…`) was intact before and after, on both production and preview.
+  - All routes returned 200.
+  - The live model's digest equals the generated one, `sha256:5817db16…`.
+
+**Labels:** MEASURED · DEFAULT · DEPLOYED · GUIDANCE · TARGET · NOT_YET_MEASURED.
+- **MEASURED**, each with its environment, date and source:
+  - each sub-playbook hop costs about 9–15 s;
+  - each step costs about 4.5 s, and orchestration is about 82% of a planner turn;
+  - issued → claimed is p50 138.5 ms when workers are free and p50 2,123 ms when the pool is saturated;
+  - the KEDA user pool went 2 → 20 → 2 under load;
+  - a wasm cold start costs about 1.5 s;
+  - the writer failover window is 21 s;
+  - a system-pool roll stalls drives for 7–10 min;
+  - prod smoke turns: travel 17–21 s, ranch 6–7 s.
+- **DEFAULT:** code limits, each with its env var.
+- **DEPLOYED**, read from prod 2026-11-11:
+  - user pool: 2–20 replicas × 4 slots;
+  - system pool: 2 × 2 slots, fixed;
+  - catalog URI fetch, pinning and hot reload are off.
+- **GUIDANCE:** 10 heuristics.
+- **TARGET:** 1 (durable agent resume).
+- **NOT_YET_MEASURED (7):**
+  - prod per-step latency of http, duckdb, postgres and mcp steps;
+  - a hosted LLM call inside a real step;
+  - sustained executions/s on prod;
+  - worker slot occupancy over time;
+  - KEDA ramp-up and scale-down time on the EHDB trigger;
+  - catalog URI fetch latency;
+  - unsaturated command-bus latency after 2026-07-30.
+
+**Facts the model surfaced** (recorded in it, not fixed):
+- `loop.spec.max_in_flight` is parsed but read by nothing, so a parallel loop dispatches every item at once.
+- The worker has no per-command timeout, and `python`, `shell`, `postgres`, `duckdb` and `rhai` steps have no default timeout.
+- WASM execution is serialized per worker process.
+- `ops/ci/manifests` declares a system-pool ScaledObject (3–10) that is not on the prod cluster, so the system pool does not scale.
+
+**Caveat.** `/api/dsl/*` on noetl.ai passes through to the prod server, which still reports v3.156.2 until prod is rolled. The resource model is static only.
+
+**Pointers:**
+- [#552](https://github.com/noetl/ai-meta/issues/552)
+- server wiki [dsl-artifacts](https://github.com/noetl/server/wiki/dsl-artifacts)
+- noetl.ai has no GitHub wiki, so the per-repo record is the server page.
+
 ## 2026-11-10 (night) — Distributed playbook catalog: RFC + phases 1–3 (#548)
 
 **Headline.** Playbooks are identified by content digest, executions are pinned, and catalogs find each other across clusters. All three phases are kind-validated as open PRs, flag-gated off, and nothing is on prod.
