@@ -10,7 +10,7 @@ pick up where the last one ended.
 
 ## 2026-11-13 — Quantum readiness (shastaranch, private): adapter validation, openVuln hardening, key rotation, live-path fixes
 
-**Headline.** `noetl-quantum-readiness` PRs #13 to #23 are merged. Every one is flag-free or default-off, nothing was deployed, and no production key or credential was used.
+**Headline.** `noetl-quantum-readiness` PRs #13 to #28 are merged. Every one is flag-free or default-off, nothing was deployed, and no production key or credential was used.
 
 - **[#13](https://github.com/shastaranch/noetl-quantum-readiness/pull/13)** `control-plane/SPEC.md` §7.6: the operator redirect URI `http://127.0.0.1:8765/callback` is configured (env from #12, registered in Auth0). Gateway sign-in stays STAGED, not enabled.
 - **[#14](https://github.com/shastaranch/noetl-quantum-readiness/pull/14)** All 56 HPE adapter rules are `validated: fixture`. `tests/adapter_harness.py` runs the real normalizer SQL over positive and negative cases. The cases are SYNTHETIC, so every rule is still `verified: false` (no hardware capture). Two parser defects were fixed:
@@ -36,6 +36,12 @@ pick up where the last one ended.
   - OpenSSL 3.6.3 has no LMS (checked);
   - KB-split channel not built, with the reason;
   - owner list.
+
+- **[#24](https://github.com/shastaranch/noetl-quantum-readiness/pull/24)** `graph_post` is tested against a throwaway ehgraph; the live demo was never touched. RFC 8 PARTIAL → REAL.
+- **[#25](https://github.com/shastaranch/noetl-quantum-readiness/pull/25)** Peer-aware IKEv2: a tunnel is only as quantum-safe as its weaker end. Policy-mismatch detection, `IKE_PEER` graph edges; QS/QTRM unchanged.
+- **[#26](https://github.com/shastaranch/noetl-quantum-readiness/pull/26)** A sourced ASA row: RFC 8784 PPK from 9.18 (Cisco blog, 2026-04-13). ASA ML-KEM is roadmap only (9.25). The ASA adapter stays TARGET.
+- **[#27](https://github.com/shastaranch/noetl-quantum-readiness/pull/27)** HPE Aruba CSAF 2.0 as a vendor CVE source. Built and mock-tested; the live index is not configured (unverified). AOS-CX only, so Comware stays a gap.
+- **[#28](https://github.com/shastaranch/noetl-quantum-readiness/pull/28)** `tests/run_all_local.sh`; `run_control_plane` on-prem mode no longer needs a qnetmon checkout.
 
 **Needs the owner** (RFC §14 item 8).
 - Lab captures.
