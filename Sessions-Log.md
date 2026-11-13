@@ -10,7 +10,7 @@ pick up where the last one ended.
 
 ## 2026-11-13 — Quantum readiness (shastaranch, private): adapter validation, openVuln hardening, key rotation, live-path fixes
 
-**Headline.** `noetl-quantum-readiness` PRs #13 to #28 are merged. Every one is flag-free or default-off, nothing was deployed, and no production key or credential was used.
+**Headline.** `noetl-quantum-readiness` PRs #13 to #32 are merged. Every one is flag-free or default-off, nothing was deployed, and no production key or credential was used.
 
 - **[#13](https://github.com/shastaranch/noetl-quantum-readiness/pull/13)** `control-plane/SPEC.md` §7.6: the operator redirect URI `http://127.0.0.1:8765/callback` is configured (env from #12, registered in Auth0). Gateway sign-in stays STAGED, not enabled.
 - **[#14](https://github.com/shastaranch/noetl-quantum-readiness/pull/14)** All 56 HPE adapter rules are `validated: fixture`. `tests/adapter_harness.py` runs the real normalizer SQL over positive and negative cases. The cases are SYNTHETIC, so every rule is still `verified: false` (no hardware capture). Two parser defects were fixed:
@@ -42,6 +42,16 @@ pick up where the last one ended.
 - **[#26](https://github.com/shastaranch/noetl-quantum-readiness/pull/26)** A sourced ASA row: RFC 8784 PPK from 9.18 (Cisco blog, 2026-04-13). ASA ML-KEM is roadmap only (9.25). The ASA adapter stays TARGET.
 - **[#27](https://github.com/shastaranch/noetl-quantum-readiness/pull/27)** HPE Aruba CSAF 2.0 as a vendor CVE source. Built and mock-tested; the live index is not configured (unverified). AOS-CX only, so Comware stays a gap.
 - **[#28](https://github.com/shastaranch/noetl-quantum-readiness/pull/28)** `tests/run_all_local.sh`; `run_control_plane` on-prem mode no longer needs a qnetmon checkout.
+
+- **[#29](https://github.com/shastaranch/noetl-quantum-readiness/pull/29)** `bin/redact-capture` for lab captures. Secrets are removed and the crypto facts are provably unchanged on every fixture. A guard fails the tests if any fixture still looks secret.
+- **[#30](https://github.com/shastaranch/noetl-quantum-readiness/pull/30)** Fixes from an independent review of #14–#28:
+  - CSAF: a malformed document could crash the whole refresh; now isolated, and the merge is all-or-nothing.
+  - Binary-first: once per signed binary, so it cannot re-stage under a running supervisor.
+  - Exit-0 CLI errors are now failed commands (their facts unknown).
+  - Ambiguous IKE peers get no posture or edge.
+  - trust_chain fsync and corrupt-state handling.
+- **[#31](https://github.com/shastaranch/noetl-quantum-readiness/pull/31)** SNMPv3 auth/priv protocols come from the credential (SHA-2 / AES-256).
+- **[#32](https://github.com/shastaranch/noetl-quantum-readiness/pull/32)** The status report carries collection-problem and tunnel counts (counts only).
 
 **Needs the owner** (RFC §14 item 8).
 - Lab captures.
