@@ -8,6 +8,27 @@ pick up where the last one ended.
 
 
 
+## 2026-11-13 — Quantum readiness (shastaranch, private): adapter validation, openVuln hardening, key rotation
+
+**Headline.** `noetl-quantum-readiness` PRs #13 to #16 are merged. Every one is flag-free or default-off, nothing was deployed, and no production key or credential was used.
+
+- **[#13](https://github.com/shastaranch/noetl-quantum-readiness/pull/13)** `control-plane/SPEC.md` §7.6: the operator redirect URI `http://127.0.0.1:8765/callback` is configured (env from #12, registered in Auth0). Gateway sign-in stays STAGED, not enabled.
+- **[#14](https://github.com/shastaranch/noetl-quantum-readiness/pull/14)** All 56 HPE adapter rules are `validated: fixture`. `tests/adapter_harness.py` runs the real normalizer SQL over positive and negative cases. The cases are SYNTHETIC, so every rule is still `verified: false` (no hardware capture). Two parser defects were fixed:
+  - Comware multi-algorithm `esp encryption-algorithm`: only the first algorithm was kept.
+  - HPE RSA key size: a 1024-bit key scored `vulnerable`, not `broken`.
+- **[#15](https://github.com/shastaranch/noetl-quantum-readiness/pull/15)** Cisco openVuln hardening for its first credentialed run:
+  - A single openVuln error used to throw away the whole NVD refresh; it no longer can.
+  - Tokens are renewed on 401, `Retry-After` is honored, and advisories are validated.
+  - Advisories now reach `cve_finding.psirt` and the report.
+  - Tested against a loopback mock only. Live openVuln is still untested (D-18: no credentials yet).
+- **[#16](https://github.com/shastaranch/noetl-quantum-readiness/pull/16)** Release-key rotation: `trust_chain.json` links signed by both the old and the next key. Sites walk the chain before verifying the manifest. This is planned rotation only; recovering from a compromised key needs an offline root (TARGET, a custody decision). No production rotation has been made.
+
+**Needs the owner.**
+- Operator gateway sign-in enablement.
+- openVuln and NVD credentials in GSM.
+- HPE lab captures to flip `verified`.
+- D-21 `binary_upgrade` stays off.
+
 ## 2026-11-12 → 2026-11-13 — Coroutines RFC accepted; cancel/claim fix; prod server v3.156.2 → v3.161.2
 
 **Headline.** A queued command is no longer claimable after its execution is cancelled, and prod now runs the fix. Server **v3.161.2** has been on `sts/noetl-server-rust-embedded` since 2026-11-13T02:50:48Z.
