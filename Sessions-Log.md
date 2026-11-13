@@ -8,6 +8,40 @@ pick up where the last one ended.
 
 
 
+## 2026-11-12 → 2026-11-13 — Coroutines RFC accepted; cancel/claim fix; prod server v3.156.2 → v3.161.2
+
+**Headline.** A queued command is no longer claimable after its execution is cancelled, and prod now runs the fix. Server **v3.161.2** has been on `sts/noetl-server-rust-embedded` since 2026-11-13T02:50:48Z.
+
+- **RFC.** [ai-meta#554](https://github.com/noetl/ai-meta/pull/554) (`docs/rfc/coroutines.md`) is merged at `bf2b1ef7` and accepted with **leaf units**: a coroutine is one tool / ordered tool list or one child playbook, never a sub-graph (§11.1). Stage 1, the pure join-policy reducer behind `NOETL_COROUTINES` (off), is a **draft**: [server#582](https://github.com/noetl/server/pull/582).
+- **The bug.** `ExecutionService::cancel` writes `playbook_cancelled`. Three readers checked other spellings:
+  - `claim_command` checked only `execution.cancelled`, so the claim was not refused.
+  - `get_execution_status` checked only `playbook.cancelled`, so the status read RUNNING.
+  - The orphan sweep's terminal list held only `playbook.cancelled`, so a cancelled execution with a dead claim could be marked `playbook.failed`.
+
+  All three now read one shared `CANCELLED_EVENT_TYPES` list.
+- **Releases.**
+  - [server#581](https://github.com/noetl/server/pull/581) → **v3.161.1**: the claim.
+  - [server#583](https://github.com/noetl/server/pull/583) → **v3.161.2**: status + sweep.
+  - Both have Postgres regression tests that fail on the old code (`tests/claim_refused_after_cancel_postgres.rs`, `tests/cancel_spellings_status_and_sweep_postgres.rs`). There are also CI-runnable source guards.
+- **Prod roll.**
+  - **From:** v3.156.2 (`sha256:1433c321…`), so the roll also carried v3.157–v3.161: catalog CAS/pinning, discovery, hot reload, `db://`/`ehdb://` sources, cross-instance execution. Every one of those flags is unset on prod, and there is no schema change in the range.
+  - **How:** an image-only JSON patch by digest, guarded by a test op on the old digest, after a server-side dry-run whose diff was the image line alone. The pod was ready in 22 s, with 0 restarts.
+  - **Not done:** kind validation was skipped, because the kind rust worker was crash-looping and the cluster is shared.
+- **Smoke, before → after:**
+  - e2e smoke set: 7/7 COMPLETED → 7/7 COMPLETED.
+  - Cancel path (cancel a running execution, then probe-claim its command): `409 Command already claimed by noetl-worker-rust-…` for 93 s, i.e. **not refused as cancelled; the bug was visible in prod** → `409 Execution has been cancelled` at once, and the probe wrote no claim.
+- **Drift closed.** [ops#380](https://github.com/noetl/ops/pull/380) pins the manifest to the live digest. It had named `7c0b999d`, and the live last-applied annotation named the same old digest, so a re-apply of the old manifest would have rolled prod back. The ledger appends v3.156.2 + v3.161.2.
+- **Rollback:**
+  ```
+  kubectl -n noetl set image sts/noetl-server-rust-embedded noetl-server=us-central1-docker.pkg.dev/shastaratech-noetl-prod/noetl/server-rust@sha256:1433c32191277c66eae87ccf88b9e708d6c98cf38420f0f14f2b3b620efcec44
+  ```
+- **Open.**
+  - Smoke test data is still on prod: the catalog prefixes `prod-e2e-583-{pre,post}-*`, two `prod-smoke-583-*/cancel_probe` entries, and their executions.
+    - Archiving the entries needs the internal API token.
+    - The executions can't be removed without deleting event-log rows.
+  - A filtered execution-list query logs a `slow statement` WARN about every 5 s, at ~3.9 s each. The query is unchanged in the range.
+  - `noetl-orchestrate-core` on crates.io is still 0.1.0, which blocks CLI reuse of the reducer (RFC stage 4).
+
 ## 2026-11-11 (night) — Cross-instance execution: "run it on B" + sub-playbook import (#548, RFC §12)
 
 **Headline.** A playbook on instance A can call a playbook that instance B owns, by catalog reference, either **delegating** the run to B or **importing** the definition and running it on A. The execution's version pin holds across the remote call in both modes. Everything is merged and released, with every flag **off**, and **nothing is on prod**.
