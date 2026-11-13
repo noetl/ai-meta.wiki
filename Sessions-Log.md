@@ -10,7 +10,7 @@ pick up where the last one ended.
 
 ## 2026-11-13 — Quantum readiness (shastaranch, private): adapter validation, openVuln hardening, key rotation, live-path fixes
 
-**Headline.** `noetl-quantum-readiness` PRs #13 to #32 are merged. Every one is flag-free or default-off, nothing was deployed, and no production key or credential was used.
+**Headline.** `noetl-quantum-readiness` PRs #13 to #35 are merged. Every one is flag-free or default-off, nothing was deployed, and no production key or credential was used.
 
 - **[#13](https://github.com/shastaranch/noetl-quantum-readiness/pull/13)** `control-plane/SPEC.md` §7.6: the operator redirect URI `http://127.0.0.1:8765/callback` is configured (env from #12, registered in Auth0). Gateway sign-in stays STAGED, not enabled.
 - **[#14](https://github.com/shastaranch/noetl-quantum-readiness/pull/14)** All 56 HPE adapter rules are `validated: fixture`. `tests/adapter_harness.py` runs the real normalizer SQL over positive and negative cases. The cases are SYNTHETIC, so every rule is still `verified: false` (no hardware capture). Two parser defects were fixed:
@@ -52,6 +52,10 @@ pick up where the last one ended.
   - trust_chain fsync and corrupt-state handling.
 - **[#31](https://github.com/shastaranch/noetl-quantum-readiness/pull/31)** SNMPv3 auth/priv protocols come from the credential (SHA-2 / AES-256).
 - **[#32](https://github.com/shastaranch/noetl-quantum-readiness/pull/32)** The status report carries collection-problem and tunnel counts (counts only).
+
+- **[#33](https://github.com/shastaranch/noetl-quantum-readiness/pull/33)** Verified install: `QREADY_INSTALL_FROM` installs exactly a signed release. Before this, a site's first release was never signature-checked.
+- **[#34](https://github.com/shastaranch/noetl-quantum-readiness/pull/34)** Freeze/replay visibility: the newest verified manifest seen is recorded, a `stale` event is logged when an older one is served, and its age is in the status report.
+- **[#35](https://github.com/shastaranch/noetl-quantum-readiness/pull/35)** `docs/runbook-first-live-run.md`, for the first live audit and lab captures.
 
 **Needs the owner** (RFC §14 item 8).
 - Lab captures.
