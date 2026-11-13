@@ -8,9 +8,9 @@ pick up where the last one ended.
 
 
 
-## 2026-11-13 — Quantum readiness (shastaranch, private): adapter validation, openVuln hardening, key rotation
+## 2026-11-13 — Quantum readiness (shastaranch, private): adapter validation, openVuln hardening, key rotation, live-path fixes
 
-**Headline.** `noetl-quantum-readiness` PRs #13 to #16 are merged. Every one is flag-free or default-off, nothing was deployed, and no production key or credential was used.
+**Headline.** `noetl-quantum-readiness` PRs #13 to #23 are merged. Every one is flag-free or default-off, nothing was deployed, and no production key or credential was used.
 
 - **[#13](https://github.com/shastaranch/noetl-quantum-readiness/pull/13)** `control-plane/SPEC.md` §7.6: the operator redirect URI `http://127.0.0.1:8765/callback` is configured (env from #12, registered in Auth0). Gateway sign-in stays STAGED, not enabled.
 - **[#14](https://github.com/shastaranch/noetl-quantum-readiness/pull/14)** All 56 HPE adapter rules are `validated: fixture`. `tests/adapter_harness.py` runs the real normalizer SQL over positive and negative cases. The cases are SYNTHETIC, so every rule is still `verified: false` (no hardware capture). Two parser defects were fixed:
@@ -23,11 +23,28 @@ pick up where the last one ended.
   - Tested against a loopback mock only. Live openVuln is still untested (D-18: no credentials yet).
 - **[#16](https://github.com/shastaranch/noetl-quantum-readiness/pull/16)** Release-key rotation: `trust_chain.json` links signed by both the old and the next key. Sites walk the chain before verifying the manifest. This is planned rotation only; recovering from a compromised key needs an offline root (TARGET, a custody decision). No production rotation has been made.
 
-**Needs the owner.**
-- Operator gateway sign-in enablement.
-- openVuln and NVD credentials in GSM.
-- HPE lab captures to flip `verified`.
-- D-21 `binary_upgrade` stays off.
+- **[#17](https://github.com/shastaranch/noetl-quantum-readiness/pull/17)** All 89 vendor rules are exercised; the 19 unverified Cisco rules are `validated: fixture`. SNMPv3 credentials are now off argv (a private 0600 `snmp.conf`).
+- **[#18](https://github.com/shastaranch/noetl-quantum-readiness/pull/18)** Binary-first ordering, behind `binary_upgrade`: content that needs a newer noetl gets that binary canaried on both the current and the new content, swapped, and then applied.
+- **[#19](https://github.com/shastaranch/noetl-quantum-readiness/pull/19)** D-21 read-only preflight, `bin/qready-preflight`.
+- **[#20](https://github.com/shastaranch/noetl-quantum-readiness/pull/20)** Live collection paths now run against test doubles of ssh/nc/snmpget/curl, and the live audit must equal the fixture audit. This found two first-live-run bugs:
+  - `ssh` ate the plan loop, so only the first device would have been collected;
+  - REST password quoting broke the login.
+- **[#21](https://github.com/shastaranch/noetl-quantum-readiness/pull/21)** Per-command partial collection: a rejected command makes only its own facts unknown.
+- **[#22](https://github.com/shastaranch/noetl-quantum-readiness/pull/22)** The report lists collection problems.
+- **[#23](https://github.com/shastaranch/noetl-quantum-readiness/pull/23)** Docs:
+  - the Comware CVE gap is stated as TARGET;
+  - OpenSSL 3.6.3 has no LMS (checked);
+  - KB-split channel not built, with the reason;
+  - owner list.
+
+**Needs the owner** (RFC §14 item 8).
+- Lab captures.
+- GSM NVD and openVuln credentials.
+- D-21: `binary_upgrade` stays off; `bin/qready-preflight` gates it.
+- Offline root custody.
+- Control-plane features that need qnetmon Worker parity.
+- A Linux noetl build for Podman.
+- Gateway sign-in enablement.
 
 ## 2026-11-12 → 2026-11-13 — Coroutines RFC accepted; cancel/claim fix; prod server v3.156.2 → v3.161.2
 
