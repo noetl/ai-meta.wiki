@@ -42,6 +42,7 @@ ecosystem.  Use this when you don't know which repo to open.
 | Repo | Role | Wiki / Site | Last commit |
 |---|---|---|---|
 | [`noetl/docs`](https://github.com/noetl/docs) | Docusaurus site at <https://noetl.dev/docs> — engineer-facing architecture, ADRs, Appendix H | <https://noetl.dev/docs> | 2026-06-02 |
+| [`noetl/book`](https://github.com/noetl/book) | **The NoETL Book**: an mdBook guide to the whole ecosystem (Rust-Book structure + Brown CEL quizzes/visualizations). Outline `src/SUMMARY.md`, plan `docs/BOOK-PLAN.md`; every page is badged REAL / PARTIAL / TARGET. Registered 2026-11-13 ([ai-meta#563](https://github.com/noetl/ai-meta/issues/563)). No wiki repo | (not yet hosted) | 2026-11-13 |
 | `noetl-wiki` | Application reference wiki for noetl/noetl | [wiki](https://github.com/noetl/noetl/wiki) | (rolling) |
 
 ### Reference applications

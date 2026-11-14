@@ -8,6 +8,22 @@ pick up where the last one ended.
 
 
 
+## 2026-11-13 (late) — The NoETL Book started: repo registered, outline + plan
+
+- **Registered** `noetl/book` (public; initial commit only) as ai-meta submodule 35 at `3086d2d`: [ai-meta#564](https://github.com/noetl/ai-meta/pull/564) (`.gitmodules`, gitlink, `memory/current.md` track). Tracking issue [#563](https://github.com/noetl/ai-meta/issues/563), on the board.
+- **[book#1](https://github.com/noetl/book/pull/1)** adds:
+  - the mdBook skeleton (`book.toml`, builds with mdbook 0.4.40);
+  - `src/SUMMARY.md`: 9 Parts, 32 chapters (4 project chapters forming the tutorial track), 8 appendices, 134 badged stubs;
+  - `docs/BOOK-PLAN.md`: pedagogy (Rust Book + CEL quizzes and checkpoints, and a planned `mdbook-noetl-trace` event-log visualizer folded by orchestrate-core WASM), status discipline, per-chapter goals, authoring order, source map.
+- **Myths corrected in the plan** (Appendix F seed):
+  - local mode ignores `loop:` and has no python or postgres;
+  - a `tool:` list is one `task_sequence` command;
+  - `retry` and `max_in_flight` are parsed but inert;
+  - the edge proof is "embed + validate", not Rust codegen;
+  - ehgraph stores nothing in EHDB.
+- ⚠ Found: `agents/rules/execution-model.md` still says KEDA reads NATS consumer lag; the deployed trigger is `ehdb_feed_subject_lag`. Not fixed here.
+- Docs only. No code, no prod change.
+
 ## 2026-11-13 (evening) — Quantum readiness, resumed after a reboot: compromise recovery, fleet promotion, Comware path, Podman image
 
 **Headline.** The 8-hour session that produced #13–#35 was lost to a reboot. This session started from git, PRs and this log, confirmed #13–#35 merged, and redid nothing. `noetl-quantum-readiness` #36–#48 are merged. All are opt-in or default-off; nothing was deployed, no prod flag or key was touched, and no live vendor API was called. The repo has no CI, so every PR was gated on `tests/run_all_local.sh` (all suites PASS).
