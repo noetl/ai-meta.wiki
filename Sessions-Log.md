@@ -68,6 +68,7 @@ Tracking [#563](https://github.com/noetl/ai-meta/issues/563). Docs only; no code
 - **Ch. 7 Sub-Playbooks** [book#71](https://github.com/noetl/book/pull/71) → `e907c60`: child executions, async vs await (2 s poll, slot held), deadlock note, hop cost MEASURED 9–15 s (2026-08) vs ~3–5 s predicted (NOT_YET_MEASURED).
 - **Ch. 9 Daemon** [book#72](https://github.com/noetl/book/pull/72) → `8e7dae7`: `noetl subscribe` (timer run verified: 2 ticks → 2 runs, 10-event trail), local_disk spool, `--dispatch server`, `noetl serve` + `--task-db` (6.3.0).
 - **Ch. 11 Choosing a Runtime** [book#73](https://github.com/noetl/book/pull/73) → `8a91989`: cited 12-row local/daemon/distributed comparison + scenario quiz.
+- **Introduction** [book#74](https://github.com/noetl/book/pull/74) → `8c94347`. **All P0–P2 ready-now issues done except Ch. 3 (held for owner, #64).**
 <!-- book-content-end -->
 
 ## 2026-11-13 (late) — The NoETL Book started: repo registered, outline + plan
