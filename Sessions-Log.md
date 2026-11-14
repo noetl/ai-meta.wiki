@@ -8,6 +8,25 @@ pick up where the last one ended.
 
 
 
+## 2026-11-13 (evening) — Quantum readiness, resumed after a reboot: compromise recovery, fleet promotion, Comware path, Podman image
+
+**Headline.** The 8-hour session that produced #13–#35 was lost to a reboot. This session started from git, PRs and this log, confirmed #13–#35 merged, and redid nothing. `noetl-quantum-readiness` #36–#38 are merged so far. All are opt-in or default-off; nothing was deployed, no prod flag or key was touched, and no live vendor API was called. The repo has no CI, so every PR was gated on `tests/run_all_local.sh` (all suites PASS).
+
+- **[#36](https://github.com/shastaranch/noetl-quantum-readiness/pull/36)** Offline-root compromise recovery (RFC 10.3 TARGET → REAL on file://, opt-in).
+  - A stolen release key could rotate every site to an attacker's key (shown in test O1).
+  - Sites may now pin `trust/root.pub`. A root-signed `root_override.json` replaces the release pin whatever it is now and revokes keys; chain links to revoked keys are refused.
+  - `tests/run_root_override.sh` O1–O11.
+  - **No root key exists.** Custody is the owner's call.
+- **[#37](https://github.com/shastaranch/noetl-quantum-readiness/pull/37)** Comware CVE gap: a curated-bulletin path (`kb/src/comware_bulletins.yaml`), **empty on purpose**.
+  - Every entry needs a source URL, a checked date and `recorded_by`. Matching is on model (detection evidence) and Comware release, and coverage stays "partial".
+  - The KB digest is unchanged while the file is empty.
+  - Tests are synthetic only (HPESBNW99999 / CVE-2099-*).
+- **[#38](https://github.com/shastaranch/noetl-quantum-readiness/pull/38)** Fleet rollout (RFC 10.3 TARGET → REAL on file://).
+  - Manifests can carry several channels (`QREADY_KEEP_CHANNELS`).
+  - `bin/qready-promote` promotes canary → stable only after N soaked, healthy canary sites; one rollback anywhere blocks it.
+  - **Bug found and fixed:** after a promotion, canary sites would have logged a downgrade rejection on every tick.
+  - `tests/run_promote.sh` P1–P9.
+
 ## 2026-11-13 — Quantum readiness (shastaranch, private): adapter validation, openVuln hardening, key rotation, live-path fixes
 
 **Headline.** `noetl-quantum-readiness` PRs #13 to #35 are merged. Every one is flag-free or default-off, nothing was deployed, and no production key or credential was used.
