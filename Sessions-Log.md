@@ -59,6 +59,7 @@ Tracking [#563](https://github.com/noetl/ai-meta/issues/563). Docs only; no code
 - **Ch. 3** [book#64](https://github.com/noetl/book/pull/64) written, checks green, **HELD** for owner: spec says internal catalog is EHDB-only; server v3.161.2 serves it from Postgres `noetl.catalog` (EHDB = shadow + staged read).
 - **How to Read** [book#65](https://github.com/noetl/book/pull/65) → `397806c`: six labels from the resource model; removed a false present-tense claim about ▶ examples.
 - **Appendix E** [book#66](https://github.com/noetl/book/pull/66) → `368fa68`: status ledger generated from the pages' own badges (25/134 written), CI-gated.
+- **Appendix G** [book#67](https://github.com/noetl/book/pull/67) → `4eb64c0`: glossary (20 terms).
 <!-- book-content-end -->
 
 ## 2026-11-13 (late) — The NoETL Book started: repo registered, outline + plan
