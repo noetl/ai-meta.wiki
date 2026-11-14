@@ -10,7 +10,7 @@ pick up where the last one ended.
 
 ## 2026-11-13 (evening) — Quantum readiness, resumed after a reboot: compromise recovery, fleet promotion, Comware path, Podman image
 
-**Headline.** The 8-hour session that produced #13–#35 was lost to a reboot. This session started from git, PRs and this log, confirmed #13–#35 merged, and redid nothing. `noetl-quantum-readiness` #36–#38 are merged so far. All are opt-in or default-off; nothing was deployed, no prod flag or key was touched, and no live vendor API was called. The repo has no CI, so every PR was gated on `tests/run_all_local.sh` (all suites PASS).
+**Headline.** The 8-hour session that produced #13–#35 was lost to a reboot. This session started from git, PRs and this log, confirmed #13–#35 merged, and redid nothing. `noetl-quantum-readiness` #36–#45 are merged. All are opt-in or default-off; nothing was deployed, no prod flag or key was touched, and no live vendor API was called. The repo has no CI, so every PR was gated on `tests/run_all_local.sh` (all suites PASS).
 
 - **[#36](https://github.com/shastaranch/noetl-quantum-readiness/pull/36)** Offline-root compromise recovery (RFC 10.3 TARGET → REAL on file://, opt-in).
   - A stolen release key could rotate every site to an attacker's key (shown in test O1).
@@ -26,6 +26,17 @@ pick up where the last one ended.
   - `bin/qready-promote` promotes canary → stable only after N soaked, healthy canary sites; one rollback anywhere blocks it.
   - **Bug found and fixed:** after a promotion, canary sites would have logged a downgrade rejection on every tick.
   - `tests/run_promote.sh` P1–P9.
+- **[#39](https://github.com/shastaranch/noetl-quantum-readiness/pull/39)** Podman minimal profile (RFC 11.2 TARGET → REAL on podman 5.8).
+  - Site image: a pinned Debian 13 base (glibc 2.41, OpenSSL 3.5 ML-DSA) plus the noetl 5.4.0 Linux release binary (sha-checked). Ships with a Quadlet unit.
+  - The container audit equals the host audit (QS 23.6, QTRM 46.5).
+  - **Finding:** noetl's DuckDB auto-downloaded the `json` extension (and `icu` via `current_date`) at run time, contradicting RFC 10.7's "no internet at run time". Dev hosts had both cached. Fixed: the image bakes the extension, `as_of=today` is now the UTC date, and the RFC is corrected.
+- **[#40](https://github.com/shastaranch/noetl-quantum-readiness/pull/40)** Optional signed manifest expiry: `QREADY_MANIFEST_TTL_DAYS` to sign, `update.check:expired` past it, and `enforce_expiry` (default off) to refuse. The TTL cadence is the owner's call.
+- **[#41](https://github.com/shastaranch/noetl-quantum-readiness/pull/41)** Air-gapped bare hosts: `install-site QREADY_DUCKDB_EXT_DIR` places the sha-pinned extension; it refuses before creating anything if the media is wrong.
+- **[#42](https://github.com/shastaranch/noetl-quantum-readiness/pull/42)** The same image runs the on-prem control plane, with TLS from Podman secrets. Tested: a site container registers, the host operator approves it by fingerprint, and the fleet view shows it. The control-plane Quadlet is no longer TARGET.
+- **[#43](https://github.com/shastaranch/noetl-quantum-readiness/pull/43)** The base pin was the arm64-only manifest; it now pins the multi-arch index. The amd64 image passes K0–K10 **under emulation** (not on x86 hardware).
+- **[#44](https://github.com/shastaranch/noetl-quantum-readiness/pull/44)** `docs/runbook-release-operations.md`: publish, promote, expiry, rotation, root override, images, air-gap.
+- **[#45](https://github.com/shastaranch/noetl-quantum-readiness/pull/45)** `bin/qready-kb describe | schema | validate` (RFC 14 item 7).
+- Main as merged through #44: `run_all_local.sh` **15/15 PASS**, including the Podman harness.
 
 ## 2026-11-13 — Quantum readiness (shastaranch, private): adapter validation, openVuln hardening, key rotation, live-path fixes
 
