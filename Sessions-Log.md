@@ -15,7 +15,7 @@ pick up where the last one ended.
 - **Images → Google Cloud Build** (`shastaratech-noetl-prod`, us-central1) → `us-central1-docker.pkg.dev/shastaratech-noetl-prod/noetl/<image>`. Release tags use `release.yml` `publish-ar`. On demand, `gcb-build` (dev tag `v0.0.0-dev.<sha>`) is verified: `server-rust:v0.0.0-dev.765147ff@sha256:5c5ea52b…` in 25m51s.
 - **On-box compiles** (check/test/clippy, arm64 kind images) **→ `~/.cargo-queue`**: a machine-wide flock semaphore with N=2, plus `[build] jobs = 2`.
 - **Sizing:** the worst build at jobs=2 is 3.19 GiB (server `test --no-run`), down from 5.21 GiB at jobs=10. Two builds on a baseline of about 22 GiB come to about 28.4 of 32 GiB. **No bigger machine needed.** Verified with real builds: N=1 serialized 2 builds, and N=2 queued the third of 3.
-- **Limits:** E2_HIGHCPU_32 is still refused even though the 64-vCPU quota is granted; lifting it needs a Google Cloud Support case. GCB runs one 8-vCPU build at a time, with a 1 h queue TTL.
+- **Cloud Build:** the machine type is E2_HIGHCPU_8; E2_HIGHCPU_32 is refused in all three US regions tried. Cook-on-the-wrong-toolchain is fixed in [server#586](https://github.com/noetl/server/pull/586) and [worker#404](https://github.com/noetl/worker/pull/404): server 17m47s (same image digest), worker 34m26s cold / 7m47s warm (was TIMEOUT). Worker releases stay on GHA → GHCR → gcrane. One build per region at a time.
 - **Found:** noetl/server main tracks about 1.2 GB of build artifacts (`target-kind/`, `.g4`–`.gb`). `gcb-build` excludes them; the repo still needs cleaning.
 - Dev host only. Nothing deployed.
 
