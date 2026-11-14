@@ -15,6 +15,7 @@ Tracking [#563](https://github.com/noetl/ai-meta/issues/563). Docs only; no code
 - **T-01 CI** [book#53](https://github.com/noetl/book/pull/53) → `7b2b956`: pinned mdbook 0.4.40 + mdbook-linkcheck 0.7.7; internal links per PR, external weekly. Gate proven red (run 43563276047) then green.
 - **T-02 example runner** [book#54](https://github.com/noetl/book/pull/54) → `8e990a8`: every `examples/*/*/playbook.yaml` runs on pinned CLI **v6.4.0** (`--json` envelope diffed); red proven (run 43563620823). Verified: local `loop:` runs the step once, exit 0.
 - **T-03 quizzes + callouts** [book#55](https://github.com/noetl/book/pull/55) → `0835a13`: mdbook-quiz 0.3.12 (0.5.0 needs mdbook 0.5), mdbook-admonish 1.20.0 with `myth`/`not-yet`/`partial`; no telemetry (owner #51.3 open).
+- **Appendix H** [book#56](https://github.com/noetl/book/pull/56) → `c31d332`: contributing appendix (REAL) + quiz; Appendix E ledger and Appendix F corrections tables started.
 <!-- book-content-end -->
 
 ## 2026-11-13 (late) — The NoETL Book started: repo registered, outline + plan
