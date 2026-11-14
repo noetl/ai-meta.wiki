@@ -48,6 +48,7 @@ Tracking [#563](https://github.com/noetl/ai-meta/issues/563). Docs only; no code
 - **Appendix F** [book#61](https://github.com/noetl/book/pull/61) → `f3626b0`: 19 myths with sources (all 10 plan seeds that could be verified + Ch. 4–6 findings).
 - **Appendix A** [book#62](https://github.com/noetl/book/pull/62) → `3964061`: generated DSL reference with per-key chapter links.
 - **Appendix B** [book#63](https://github.com/noetl/book/pull/63) → `ec611f9`: generated tool-kind reference + local CI evidence column.
+- **Ch. 3** [book#64](https://github.com/noetl/book/pull/64) written, checks green, **HELD** for owner: spec says internal catalog is EHDB-only; server v3.161.2 serves it from Postgres `noetl.catalog` (EHDB = shadow + staged read).
 <!-- book-content-end -->
 
 ## 2026-11-13 (late) — The NoETL Book started: repo registered, outline + plan
