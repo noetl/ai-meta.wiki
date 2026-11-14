@@ -47,6 +47,7 @@ Tracking [#563](https://github.com/noetl/ai-meta/issues/563). Docs only; no code
 - **Ch. 6 Control Flow** [book#60](https://github.com/noetl/book/pull/60) → `c78b5e7` (6.0–6.4 REAL, 6.5 PARTIAL). Verified: no-match router **stalls** (sweep off); `max_in_flight`, `spec.on_error`, `spec.timeout`, `tool.eval` have **no readers**; no loop/back-edge cap. Local: bare-name `next` ignored, false step `when` ends branch, undefined guard truthy.
 - **Appendix F** [book#61](https://github.com/noetl/book/pull/61) → `f3626b0`: 19 myths with sources (all 10 plan seeds that could be verified + Ch. 4–6 findings).
 - **Appendix A** [book#62](https://github.com/noetl/book/pull/62) → `3964061`: generated DSL reference with per-key chapter links.
+- **Appendix B** [book#63](https://github.com/noetl/book/pull/63) → `ec611f9`: generated tool-kind reference + local CI evidence column.
 <!-- book-content-end -->
 
 ## 2026-11-13 (late) — The NoETL Book started: repo registered, outline + plan
