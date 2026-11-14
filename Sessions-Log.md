@@ -23,6 +23,13 @@ pick up where the last one ended.
 - **[#60](https://github.com/shastaranch/noetl-quantum-readiness/pull/60)** (closes #56) **Device assignment / failover** over discovery (RFC 11.4 TARGET → REAL, opt-in `etc/assign_pool.json`): rendezvous hashing over the live pool members; a quiet member's devices move, nobody else's; discovery failure fails open (audit everything). `playbooks/audit_assigned.yaml` assigns and audits in one execution for the timer. `run_assign.sh` A1–A7, `test_assign.py`.
 - **[#62](https://github.com/shastaranch/noetl-quantum-readiness/pull/62)** (closes #61, merged `92c9023`) **`binary_upgrade: auto`** (D-21 auto-apply prerequisites): the preflight decides per tick — `on` only when ready for `on` (one logged dry-run of this version + supervisor unit), else `dry-run`, else skip. Also: an unknown `binary_upgrade` value used to fall through to the `on` path; now refused. Not enabled anywhere; the mode for Shasta Ranch stays the owner's D-21 call. `run_binary_auto.sh` U1–U5.
 - **[#64](https://github.com/shastaranch/noetl-quantum-readiness/pull/64)** (merged `a6900c6`) `docs/runbook-opt-in-features.md`: how to turn each feature on/off, scope (one-box REAL; cluster + Worker TARGET; nothing enabled on Shasta Ranch or qnetmon.com), and the private-CA requirement.
+- **[#66](https://github.com/shastaranch/noetl-quantum-readiness/pull/66)** (merged `a3344de`) fixes from a **second independent review** of #59–#62. Nothing was enabled anywhere, so there was no exposure:
+  - **high:** `binary_upgrade=auto`'s preflight judged `stable` whatever channel the site followed, so a stable dry-run could authorise `on` for canary's never-dry-run binary;
+  - a dry-run counted for any artifact of that version; it is now bound to the signed sha256;
+  - assignment crashed (failed closed, no audit) on a missing control_url, a malformed pool or a non-object answer; it now fails open;
+  - the channel regex accepted a trailing newline;
+  - a site moved to a spool kept following a stale cohort.
+  - Tests: U6, U7, FailOpen ×6, H5b.
 - **[qnetmon#43](https://github.com/shastaranch/qnetmon/pull/43)** (OPEN, for the owner) hosted-Worker fleet-row parity: `channel`, `last_audit_at`, `update_installed`, `update_problems` (what `qready-promote` needs from hosted sites), `runtime_kind`/`substrate`, and the malformed-field guard. Read model only. Not merged, not deployed.
 
 **Not done, with reasons:** cluster-runtime ports of discovery / enrollment / cohorts / token issuer stay TARGET. `kind-noetl` is shared with a concurrent latency-benchmark session, so no cluster workloads were run. ASA / NX-OS / Junos adapters stay TARGET: there are no captures, and inventing CLI output would be fabrication.
