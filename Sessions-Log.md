@@ -63,6 +63,7 @@ Tracking [#563](https://github.com/noetl/ai-meta/issues/563). Docs only; no code
 - **Appendix E** [book#66](https://github.com/noetl/book/pull/66) → `368fa68`: status ledger generated from the pages' own badges (25/134 written), CI-gated.
 - **Appendix G** [book#67](https://github.com/noetl/book/pull/67) → `4eb64c0`: glossary (20 terms).
 - **Ch. 2 Project** [book#69](https://github.com/noetl/book/pull/69) → `c07729c`: http → duckdb → back-edge → CSV, local + CI-run. ⚠ Found: local `sink` writes an arbitrary step's result (HashMap `.values().last()`); local event trail records each step once.
+- **Ch. 1 Getting Started** [book#68](https://github.com/noetl/book/pull/68) → `9d147ee`. Install channels verified on clean runners: APT 6.4.0; PyPI **5.3.2 (lags since 2026-10-17)**; Homebrew 6.4.0 **only after `brew trust noetl/tap`** (documented commands fail on Homebrew 7.0.11).
 <!-- book-content-end -->
 
 ## 2026-11-13 (late) — The NoETL Book started: repo registered, outline + plan
