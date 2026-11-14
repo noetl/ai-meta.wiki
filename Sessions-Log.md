@@ -69,6 +69,7 @@ Tracking [#563](https://github.com/noetl/ai-meta/issues/563). Docs only; no code
 - **Ch. 9 Daemon** [book#72](https://github.com/noetl/book/pull/72) → `8e7dae7`: `noetl subscribe` (timer run verified: 2 ticks → 2 runs, 10-event trail), local_disk spool, `--dispatch server`, `noetl serve` + `--task-db` (6.3.0).
 - **Ch. 11 Choosing a Runtime** [book#73](https://github.com/noetl/book/pull/73) → `8a91989`: cited 12-row local/daemon/distributed comparison + scenario quiz.
 - **Introduction** [book#74](https://github.com/noetl/book/pull/74) → `8c94347`. **All P0–P2 ready-now issues done except Ch. 3 (held for owner, #64).**
+- Pointer bump [ai-meta#568](https://github.com/noetl/ai-meta/pull/568): `repos/book` → `8c94347` (verified on origin/main).
 <!-- book-content-end -->
 
 ## 2026-11-13 (late) — The NoETL Book started: repo registered, outline + plan
