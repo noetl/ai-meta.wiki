@@ -8,6 +8,41 @@ pick up where the last one ended.
 
 
 
+## 2026-11-14 (afternoon) — Latency plan, Stage 2: push completion + park the await, merged flag off ([#559](https://github.com/noetl/ai-meta/issues/559))
+
+An awaited child's completion is now pushed to its parent instead of found by a 2 s poll, and the parent can give its worker slot back while it waits. Shipped as:
+- server **v3.163.0** ([server#585](https://github.com/noetl/server/pull/585));
+- tools **v4.7.0** ([tools#120](https://github.com/noetl/tools/pull/120));
+- worker **v6.17.0** ([worker#403](https://github.com/noetl/worker/pull/403));
+- [ops#383](https://github.com/noetl/ops/pull/383) / [#384](https://github.com/noetl/ops/pull/384).
+
+**Flags.** `NOETL_EXECUTION_WAIT`, `NOETL_PLAYBOOK_AWAIT_PARK` and `NOETL_CATALOG_REMOTE_PUSH`, all off. They require `NOETL_STATE_BUILDER=offserver` ([#570](https://github.com/noetl/ai-meta/issues/570)). Rollback: flags off, or pin v3.162.0 / v6.16.0. Nothing is enabled in prod.
+
+**What each does.**
+- **Wait:** `GET /api/executions/{id}/wait` long-polls, woken when the terminal row is written.
+- **Remote push:** a held signed `catalog.execution` (`wait_secs`) per delegated call.
+- **Park:** `/api/execute` `await_park` + `noetl.execution_await_park`. The tool returns `pending_callback`, and the server resumes the step with today's envelope: `call.done` on success, `call.error` + `command.failed` on failure.
+
+**Measured** on kind (lat stack, interleaved A/B, prod CPU shape), off → on:
+
+| Measure | Off | On |
+|---|---|---|
+| Awaited hop p50 | 2040 ms | **108 ms** |
+| `hop.notice` | 1940 ms | **8.5 ms** |
+| await3 wall | 6.40 s | **0.53 s** |
+| 6 awaiting parents on 4 slots | 4/6 FAILED (deadlock) | **6/6** |
+
+Auth stays under 0.86 s against the 15 s budget, and the noop chain shows no regression.
+
+**Found on kind and fixed before merge:**
+- A failed resume advanced the DAG.
+- A parked entry step re-issued (on a server-side builder).
+- A resume could read the child before its result `call.done` landed.
+
+**Kind A notes.** Its 768Mi workers OOM on both A/B sides; the e2e now takes `E2E_WORKER_MEM`. Its server-side builder fails the flags-on delegate e2e, tracked in #570.
+
+**Next.** Stage 4 (#561, fusion) is with the owner; Stages 3 and 5 are on separate tracks.
+
 ## 2026-11-14 — Latency plan, Stage 1: worker-local drive merged, flag off ([#558](https://github.com/noetl/ai-meta/issues/558))
 
 The worker that completes a step now drives the next one itself and runs it on the same slot, instead of the server dispatching `__orchestrate__` to the system pool. Shipped as server **v3.162.0** ([server#584](https://github.com/noetl/server/pull/584)) and worker **v6.16.0** ([worker#402](https://github.com/noetl/worker/pull/402)).

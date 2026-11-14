@@ -3,7 +3,7 @@
 Per-repo release history with links to GitHub Releases pages.
 Maintained alongside submodule pointer bumps.
 
-**Last refreshed:** 2026-11-14 (server **v3.162.0** + worker **v6.16.0**: worker-local drive, flags off, [#558](https://github.com/noetl/ai-meta/issues/558). Prod unchanged: server v3.161.2.)
+**Last refreshed:** 2026-11-14 (server **v3.163.0** / tools **v4.7.0** / worker **v6.17.0**: push completion + park the await, flags off, [#559](https://github.com/noetl/ai-meta/issues/559). Prod unchanged: server v3.161.2.)
 
 > **How this page stays current.** Every `chore(sync): bump <repo>
 > to <sha>` commit in ai-meta should add a line here if the bumped
@@ -15,6 +15,10 @@ Maintained alongside submodule pointer bumps.
 
 | Date | Repo | Version | Headline |
 |---|---|---|---|
+| **2026-11-14** | `noetl/server` | **v3.163.0** | Push completion (`/api/executions/{id}/wait`, `NOETL_EXECUTION_WAIT`), park the await (`await_park`, `NOETL_PLAYBOOK_AWAIT_PARK`), held delegate wait (`NOETL_CATALOG_REMOTE_PUSH`), all off; require the offserver builder ([server#585](https://github.com/noetl/server/pull/585), [#559](https://github.com/noetl/ai-meta/issues/559), [#570](https://github.com/noetl/ai-meta/issues/570)). Kind: awaited hop 2040→108 ms, 6 parents on 4 slots 4/6 failed → 6/6. Not on prod; rollback v3.162.0. |
+| **2026-11-14** | `noetl/tools` | **v4.7.0** | `kind: playbook` await via `/wait` and parks its slot, both behind worker env flags, off ([tools#120](https://github.com/noetl/tools/pull/120)). On crates.io. |
+| **2026-11-14** | `noetl/worker` | **v6.17.0** | Pins `noetl-tools =4.7.0` ([worker#403](https://github.com/noetl/worker/pull/403)). Not on prod; rollback v6.16.0. |
+| **2026-11-14** | `noetl/ops` | [#383](https://github.com/noetl/ops/pull/383) / [#384](https://github.com/noetl/ops/pull/384) | Latency harness failing-child + entry-step fixtures; remote-exec e2e `E2E_SERVER_ENV` / `E2E_WORKER_ENV` / `E2E_WORKER_MEM`. Kind-only. |
 | **2026-11-14** | `noetl/server` | **v3.162.0** | Worker-local drive: `POST /api/executions/{id}/advance` (begin/apply/abort, next-command handoff), behind `NOETL_SERVER_ADVANCE_API` (off) ([server#584](https://github.com/noetl/server/pull/584), [#558](https://github.com/noetl/ai-meta/issues/558)). Kind: orchestration per step −21%, 8-concurrent wall p50 −36%, auth p50 800→357 ms. Not on prod; rollback v3.161.2. |
 | **2026-11-14** | `noetl/worker` | **v6.16.0** | Worker-local drive behind `NOETL_WORKER_LOCAL_DRIVE` (off): drives the next step with the system pool's builder + plug-in and runs it on the same slot, with a spare-slot gate and per-process claim-once ([worker#402](https://github.com/noetl/worker/pull/402)). Not on prod; rollback v6.15.0. |
 | **2026-11-14** | `noetl/ops` | [#382](https://github.com/noetl/ops/pull/382) `0288e74` | Latency harness: prod pool CPU shape by default, `slots` arm. Kind-only. |
