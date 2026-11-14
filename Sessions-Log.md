@@ -42,6 +42,7 @@ Tracking [#563](https://github.com/noetl/ai-meta/issues/563). Docs only; no code
 - **T-03 quizzes + callouts** [book#55](https://github.com/noetl/book/pull/55) → `0835a13`: mdbook-quiz 0.3.12 (0.5.0 needs mdbook 0.5), mdbook-admonish 1.20.0 with `myth`/`not-yet`/`partial`; no telemetry (owner #51.3 open).
 - **Appendix H** [book#56](https://github.com/noetl/book/pull/56) → `c31d332`: contributing appendix (REAL) + quiz; Appendix E ledger and Appendix F corrections tables started.
 - **T-04 generated appendices** [book#57](https://github.com/noetl/book/pull/57) → `d78e8b5`: Appendices A–D generated from noetl/server **v3.161.2** (`983e36e`) `orchestrate-core/schema/`; CI freshness gate red-proven.
+- **Ch. 4 Anatomy** [book#58](https://github.com/noetl/book/pull/58) → `75a10c9` (REAL; server v3.161.2, worker v6.15.0, tools v4.6.0, CLI v6.4.0). ⚠ Found: server ignores step `vars:` (only `set:` works) while local is the reverse; local templating is not Jinja; postgres tool has an **unenforced localhost default** (contradicts `no-default-connection.md`).
 <!-- book-content-end -->
 
 ## 2026-11-13 (late) — The NoETL Book started: repo registered, outline + plan
