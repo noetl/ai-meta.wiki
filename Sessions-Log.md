@@ -8,6 +8,38 @@ pick up where the last one ended.
 
 
 
+## 2026-11-14 — Latency plan, Stage 1: worker-local drive merged, flag off ([#558](https://github.com/noetl/ai-meta/issues/558))
+
+The worker that completes a step now drives the next one itself and runs it on the same slot, instead of the server dispatching `__orchestrate__` to the system pool. Shipped as server **v3.162.0** ([server#584](https://github.com/noetl/server/pull/584)) and worker **v6.16.0** ([worker#402](https://github.com/noetl/worker/pull/402)).
+
+**Flags.** `NOETL_SERVER_ADVANCE_API` and `NOETL_WORKER_LOCAL_DRIVE`, both off. Rollback: flags off, or pin v3.161.2 / v6.15.0. Nothing is enabled in prod.
+
+**How.**
+- The `command.completed` carries the `x-noetl-local-drive` header, and the server suppresses that one trigger.
+- `POST /api/executions/{id}/advance`:
+  - `begin` returns the same `__orchestrate__` args plus the tail ring;
+  - the worker runs the system pool's own builder and `system/orchestrate`;
+  - `apply` calls `apply_worker_orchestration` and hands the next same-pool command, claimed and unpublished, back to the worker;
+  - `abort` falls back to today's dispatch.
+- The worker drives locally only with a spare slot, and claims each command at most once per process.
+
+**Measured** on kind (ops harness, interleaved A/B, prod pool CPU shape), flags off → on, p50:
+
+| Arm | Metric | Off | On |
+|---|---|---|---|
+| seq noop | drive | 23.3 ms | 15.3 ms |
+| seq noop | orchestration per step | 41.4 ms | 32.6 ms |
+| auth | wall | 800 ms | 357 ms (worst 3.9 s; budget 15 s) |
+| 8-concurrent (3 reps) | wall | 31.0 s | 19.8 s |
+| 8-concurrent (3 reps) | orchestration per step | 809 ms | 134 ms |
+
+**Found on the way.**
+- A command could run twice (handed off and also delivered by the feed); fixed with per-process claim-once.
+- On a full pool, chaining starved queued executions; fixed with the capacity gate.
+- Kind caps the user pool at 500m, which throttled the moved drive; the harness now applies prod's shape ([ops#382](https://github.com/noetl/ops/pull/382)).
+
+**Next.** #559 (push completion + park the await) is built and unit-tested, and goes to kind next. Stage 4 (#561, WASM fusion) can now reuse the `advance` continuation.
+
 ## 2026-11-13 (night) — Quantum readiness, resumed after a second reboot: CI, discovery, enrollment, conditional GET, cohorts
 
 **Headline.** Started from git, PRs and this log; #1–#48 were already merged and nothing was open, so nothing was redone. Every TARGET named in the resume request (redirect-URI SPEC flip, HPE fixture validation, Comware gap, openVuln hardening, self-update/binary upgrade, portability, D-21 preflight) had landed in #13–#48. This session works down the remaining in-repo RFC TARGETs. Everything is opt-in or default-off; nothing deployed, no prod flag, key or vendor API touched. Tracking issues are now used in the repo (#49+).

@@ -3,7 +3,7 @@
 Per-repo release history with links to GitHub Releases pages.
 Maintained alongside submodule pointer bumps.
 
-**Last refreshed:** 2026-11-14 (ops#381: latency benchmark harness, kind-only, [#557](https://github.com/noetl/ai-meta/issues/557). Prod unchanged: server v3.161.2.)
+**Last refreshed:** 2026-11-14 (server **v3.162.0** + worker **v6.16.0**: worker-local drive, flags off, [#558](https://github.com/noetl/ai-meta/issues/558). Prod unchanged: server v3.161.2.)
 
 > **How this page stays current.** Every `chore(sync): bump <repo>
 > to <sha>` commit in ai-meta should add a line here if the bumped
@@ -15,6 +15,9 @@ Maintained alongside submodule pointer bumps.
 
 | Date | Repo | Version | Headline |
 |---|---|---|---|
+| **2026-11-14** | `noetl/server` | **v3.162.0** | Worker-local drive: `POST /api/executions/{id}/advance` (begin/apply/abort, next-command handoff), behind `NOETL_SERVER_ADVANCE_API` (off) ([server#584](https://github.com/noetl/server/pull/584), [#558](https://github.com/noetl/ai-meta/issues/558)). Kind: orchestration per step −21%, 8-concurrent wall p50 −36%, auth p50 800→357 ms. Not on prod; rollback v3.161.2. |
+| **2026-11-14** | `noetl/worker` | **v6.16.0** | Worker-local drive behind `NOETL_WORKER_LOCAL_DRIVE` (off): drives the next step with the system pool's builder + plug-in and runs it on the same slot, with a spare-slot gate and per-process claim-once ([worker#402](https://github.com/noetl/worker/pull/402)). Not on prod; rollback v6.15.0. |
+| **2026-11-14** | `noetl/ops` | [#382](https://github.com/noetl/ops/pull/382) `0288e74` | Latency harness: prod pool CPU shape by default, `slots` arm. Kind-only. |
 | **2026-11-14** | `noetl/ops` | [#381](https://github.com/noetl/ops/pull/381) `12aa4b4` (no tag) | Latency benchmark harness `ci/kind/latency/` ([#557](https://github.com/noetl/ai-meta/issues/557)), kind-only tooling. Baseline: ~35 ms per step idle, drive hand-off 125 ms p50 at C=8, awaited hop 2.04 s (1.95 s of it poll sleep), auth max 0.97 s. No prod change. |
 | **2026-11-13** | `noetl/server` | **v3.161.2** | **On prod** (rolled 02:50Z from v3.156.2). The execution-status lookup and the orphan sweep recognise every cancel spelling, from the shared list ([server#583](https://github.com/noetl/server/pull/583)). AR `server-rust@sha256:e4e49e787baf3927cd7ff7cfa17721f135bd7efef2e985c4838c648faea39cfd`. Rollback v3.156.2 `sha256:1433c32191277c66eae87ccf88b9e708d6c98cf38420f0f14f2b3b620efcec44`. |
 | **2026-11-12** | `noetl/server` | **v3.161.1** | A queued command is refused the claim once its execution is cancelled: the claim check now matches `playbook_cancelled`, which the cancel API writes ([server#581](https://github.com/noetl/server/pull/581)). On prod via v3.161.2. |
