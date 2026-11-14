@@ -23,6 +23,12 @@ pick up where the last one ended.
   - ehgraph stores nothing in EHDB.
 - ⚠ Found: `agents/rules/execution-model.md` still says KEDA reads NATS consumer lag; the deployed trigger is `ehdb_feed_subject_lag`. Not fixed here.
 - Docs only. No code, no prod change.
+- **Later the same session:**
+  - Merged book#1 (`977ba0b`) and book#2 (`1d3be03`), then [ai-meta#564](https://github.com/noetl/ai-meta/pull/564) (`62b08dd`, `repos/book` → `1d3be03`).
+  - Phase 0 in [book#52](https://github.com/noetl/book/pull/52) (`85c17ba`): spec-kit 1.4.0 scaffold, constitution v1.0.0, `specs/001-noetl-book/` (spec for 48 items + plan + tasks).
+  - Labels created, and issues noetl/book#3–#50 opened (one per chapter or task) plus #51 for owner decisions.
+  - Pointer bumped to `85c17ba` in [ai-meta#565](https://github.com/noetl/ai-meta/pull/565).
+  - ⚠ Deleting #1's head branch auto-closed the stacked #2 instead of retargeting it. Recovered by restoring the branch, reopening and retargeting. Next time, retarget stacked PRs *before* deleting their base branch.
 
 ## 2026-11-13 (evening) — Quantum readiness, resumed after a reboot: compromise recovery, fleet promotion, Comware path, Podman image
 
