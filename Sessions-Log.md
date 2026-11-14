@@ -8,6 +8,31 @@ pick up where the last one ended.
 
 
 
+## 2026-11-14 — Latency plan, Stage 0b: benchmark harness merged ([#557](https://github.com/noetl/ai-meta/issues/557))
+
+The harness for the latency-reduction plan ([RFC #556](https://github.com/noetl/ai-meta/pull/556)) is merged as [ops#381](https://github.com/noetl/ops/pull/381) (`12aa4b4`), at `ops/ci/kind/latency/`. Kind only; nothing changes on prod.
+
+**What it is**
+- `stack.sh` stands up an isolated runtime in the shared kind cluster: database `noetl_lat`, its own writer, server and both pools. The server is overlaid with prod's dispatch path: offserver state builder, publish-only ingest, retrigger-on-clear.
+- `bench.sh` and `report.py` give per-transition p50/p95: drive, pickup, tool and overhead per step, and spawn, child, notice and total per awaited hop.
+- `auth.sh` runs the real `check_playbook_access` against the 15 s budget.
+- `suite.sh` runs the matrix, and `ab.sh` runs interleaved A/B reps.
+
+**Baseline** (server 3.161.2, worker 6.15.0, two reps)
+
+| Arm | Result |
+|---|---|
+| Orchestration per step, idle | 32–36 ms p50 |
+| Drive hand-off, idle | 19–21 ms |
+| Drive hand-off, 8 concurrent | ~125 ms p50, p95 250 ms (rep 1) |
+| Pickup | 6–12 ms, flat under load |
+| Awaited hop | ~2.04 s, of which ~1.95 s is the parent's pre-poll sleep |
+| Auth arm | max 0.97 s against the 15 s budget |
+
+A multi-tool step is already one in-process `task_sequence` command, so #558's batching half needs no build. Kind idle (~35 ms per step) is not prod (~0.95 s), so stages are judged on kind by their relative effect on the segment they target.
+
+**Next:** #558 (worker-local drive) and #559 (push completion, park the await) are built and unit-tested; their kind images are building.
+
 ## 2026-11-13 (night) — The NoETL Book: tooling + Foundations chapters (autonomous)
 
 Tracking [#563](https://github.com/noetl/ai-meta/issues/563). Docs only; no code, no prod.

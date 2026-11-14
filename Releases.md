@@ -3,7 +3,7 @@
 Per-repo release history with links to GitHub Releases pages.
 Maintained alongside submodule pointer bumps.
 
-**Last refreshed:** 2026-11-13 (server **v3.161.2** rolled to prod 02:50Z, from v3.156.2: the cancel fixes [server#581](https://github.com/noetl/server/pull/581) + [#583](https://github.com/noetl/server/pull/583). Rollback v3.156.2 `sha256:1433c321…`.)
+**Last refreshed:** 2026-11-14 (ops#381: latency benchmark harness, kind-only, [#557](https://github.com/noetl/ai-meta/issues/557). Prod unchanged: server v3.161.2.)
 
 > **How this page stays current.** Every `chore(sync): bump <repo>
 > to <sha>` commit in ai-meta should add a line here if the bumped
@@ -15,6 +15,7 @@ Maintained alongside submodule pointer bumps.
 
 | Date | Repo | Version | Headline |
 |---|---|---|---|
+| **2026-11-14** | `noetl/ops` | [#381](https://github.com/noetl/ops/pull/381) `12aa4b4` (no tag) | Latency benchmark harness `ci/kind/latency/` ([#557](https://github.com/noetl/ai-meta/issues/557)), kind-only tooling. Baseline: ~35 ms per step idle, drive hand-off 125 ms p50 at C=8, awaited hop 2.04 s (1.95 s of it poll sleep), auth max 0.97 s. No prod change. |
 | **2026-11-13** | `noetl/server` | **v3.161.2** | **On prod** (rolled 02:50Z from v3.156.2). The execution-status lookup and the orphan sweep recognise every cancel spelling, from the shared list ([server#583](https://github.com/noetl/server/pull/583)). AR `server-rust@sha256:e4e49e787baf3927cd7ff7cfa17721f135bd7efef2e985c4838c648faea39cfd`. Rollback v3.156.2 `sha256:1433c32191277c66eae87ccf88b9e708d6c98cf38420f0f14f2b3b620efcec44`. |
 | **2026-11-12** | `noetl/server` | **v3.161.1** | A queued command is refused the claim once its execution is cancelled: the claim check now matches `playbook_cancelled`, which the cancel API writes ([server#581](https://github.com/noetl/server/pull/581)). On prod via v3.161.2. |
 | **2026-11-11** | `noetl/server` | **v3.161.0** | Cross-instance execution: `remote: import\|delegate` on `kind: playbook`, version pin held across the remote call, behind `NOETL_CATALOG_REMOTE_CALLS` / `_MODE` / `_SERVE` / `_SERVE_ALLOW`, all off ([server#579](https://github.com/noetl/server/pull/579)). Kind 50/50 on two full runtimes. Not on prod; rollback v3.160.0. |
