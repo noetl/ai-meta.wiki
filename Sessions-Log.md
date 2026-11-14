@@ -10,7 +10,7 @@ pick up where the last one ended.
 
 ## 2026-11-13 (evening) — Quantum readiness, resumed after a reboot: compromise recovery, fleet promotion, Comware path, Podman image
 
-**Headline.** The 8-hour session that produced #13–#35 was lost to a reboot. This session started from git, PRs and this log, confirmed #13–#35 merged, and redid nothing. `noetl-quantum-readiness` #36–#45 are merged. All are opt-in or default-off; nothing was deployed, no prod flag or key was touched, and no live vendor API was called. The repo has no CI, so every PR was gated on `tests/run_all_local.sh` (all suites PASS).
+**Headline.** The 8-hour session that produced #13–#35 was lost to a reboot. This session started from git, PRs and this log, confirmed #13–#35 merged, and redid nothing. `noetl-quantum-readiness` #36–#48 are merged. All are opt-in or default-off; nothing was deployed, no prod flag or key was touched, and no live vendor API was called. The repo has no CI, so every PR was gated on `tests/run_all_local.sh` (all suites PASS).
 
 - **[#36](https://github.com/shastaranch/noetl-quantum-readiness/pull/36)** Offline-root compromise recovery (RFC 10.3 TARGET → REAL on file://, opt-in).
   - A stolen release key could rotate every site to an attacker's key (shown in test O1).
@@ -37,6 +37,24 @@ pick up where the last one ended.
 - **[#44](https://github.com/shastaranch/noetl-quantum-readiness/pull/44)** `docs/runbook-release-operations.md`: publish, promote, expiry, rotation, root override, images, air-gap.
 - **[#45](https://github.com/shastaranch/noetl-quantum-readiness/pull/45)** `bin/qready-kb describe | schema | validate` (RFC 14 item 7).
 - Main as merged through #44: `run_all_local.sh` **15/15 PASS**, including the Podman harness.
+- **[#46](https://github.com/shastaranch/noetl-quantum-readiness/pull/46)** Sites report their update channel, and fleet rows show it (cohort visibility).
+- **[#47](https://github.com/shastaranch/noetl-quantum-readiness/pull/47)** Fixes from an independent review of #36–#45. It found no trust or signature bypass. Fixed:
+  - **A refused or failed `build-bundle` corrupted the published release:** the bundle was overwritten before signing. Files are now staged and swapped in after signing.
+  - **New `bin/refresh-manifest`** re-signs the current release for an expiry cadence without rebuilding.
+  - **`publish-oci|github --dir`** pushes a promoted directory without rebuilding it. The OCI path is tested; the GitHub path is not.
+  - **The promotion gate** now requires an audit that finished after the apply, the signed canary `kb_digest`, and counts duplicate rows once.
+  - **Smaller fixes:** the container signal trap and stop timeout, `qready-kb validate` no longer runs code from a foreign path, and Comware model regexes must match within one detection source.
+  - Suite: 15/15 PASS with podman.
+- **[#48](https://github.com/shastaranch/noetl-quantum-readiness/pull/48)** `bin/qready-kb-mcp`: the KB read tools over MCP (stdio, read-only).
+
+**Needs the owner** (unchanged from #35, plus):
+- whether to have an offline root, and its custody;
+- a signed-expiry cadence before setting `QREADY_MANIFEST_TTL_DAYS`;
+- the first Comware bulletins, read at HPE;
+- hosted-Worker parity for the new fleet fields (`channel`, `last_audit_at`, `update_installed`);
+- running the Podman image / Quadlets on the Shasta Ranch box under systemd.
+
+Deferred with a reason: CDP/LLDP links. They need new collection commands on every platform, all parsed from synthetic output, and would show only device-level MACsec.
 
 ## 2026-11-13 — Quantum readiness (shastaranch, private): adapter validation, openVuln hardening, key rotation, live-path fixes
 
