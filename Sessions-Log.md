@@ -8,6 +8,14 @@ pick up where the last one ended.
 
 
 
+## 2026-11-13 (night) — Quantum readiness, resumed after a second reboot: CI, discovery, enrollment, conditional GET, cohorts
+
+**Headline.** Started from git, PRs and this log; #1–#48 were already merged and nothing was open, so nothing was redone. Every TARGET named in the resume request (redirect-URI SPEC flip, HPE fixture validation, Comware gap, openVuln hardening, self-update/binary upgrade, portability, D-21 preflight) had landed in #13–#48. This session works down the remaining in-repo RFC TARGETs. Everything is opt-in or default-off; nothing deployed, no prod flag, key or vendor API touched. Tracking issues are now used in the repo (#49+).
+
+- **[#50](https://github.com/shastaranch/noetl-quantum-readiness/pull/50)** (closes #49, merged `9e34be8`) **CI**: GitHub Actions runs `tests/run_all_local.sh` on every PR in the pinned Debian 13 base, with the sha-pinned noetl 5.4.0 linux x86_64 binary and the pinned DuckDB `json` extension. The first Linux runs found two real bugs, fixed in the same PR:
+  - **Python 3.13 strict X.509** rejects a private CA without `keyUsage` (`qready-cp-admin`, registry federation and discovery use urllib). Test CAs are now RFC 5280-conformant; the README states the requirement for customer CAs.
+  - **Zombie daemons blocked binary upgrades** under a PID 1 that does not reap orphans (GitHub job containers): `kill -0` succeeds on a zombie, so `site-daemon stop` failed and `qready-supervisor` aborted. Liveness now requires a non-Z state; reproduced and verified in a container with the same PID 1.
+
 ## 2026-11-14 — Latency plan, Stage 0b: benchmark harness merged ([#557](https://github.com/noetl/ai-meta/issues/557))
 
 The harness for the latency-reduction plan ([RFC #556](https://github.com/noetl/ai-meta/pull/556)) is merged as [ops#381](https://github.com/noetl/ops/pull/381) (`12aa4b4`), at `ops/ci/kind/latency/`. Kind only; nothing changes on prod.
