@@ -8,6 +8,13 @@ pick up where the last one ended.
 
 
 
+## 2026-11-13 (night) — The NoETL Book: tooling + Foundations chapters (autonomous)
+
+Tracking [#563](https://github.com/noetl/ai-meta/issues/563). Docs only; no code, no prod.
+
+- **T-01 CI** [book#53](https://github.com/noetl/book/pull/53) → `7b2b956`: pinned mdbook 0.4.40 + mdbook-linkcheck 0.7.7; internal links per PR, external weekly. Gate proven red (run 43563276047) then green.
+<!-- book-content-end -->
+
 ## 2026-11-13 (late) — The NoETL Book started: repo registered, outline + plan
 
 - **Registered** `noetl/book` (public; initial commit only) as ai-meta submodule 35 at `3086d2d`: [ai-meta#564](https://github.com/noetl/ai-meta/pull/564) (`.gitmodules`, gitlink, `memory/current.md` track). Tracking issue [#563](https://github.com/noetl/ai-meta/issues/563), on the board.
