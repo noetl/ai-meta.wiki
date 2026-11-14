@@ -66,6 +66,7 @@ Tracking [#563](https://github.com/noetl/ai-meta/issues/563). Docs only; no code
 - **Ch. 1 Getting Started** [book#68](https://github.com/noetl/book/pull/68) → `9d147ee`. Install channels verified on clean runners: APT 6.4.0; PyPI **5.3.2 (lags since 2026-10-17)**; Homebrew 6.4.0 **only after `brew trust noetl/tap`** (documented commands fail on Homebrew 7.0.11).
 - **Ch. 8 Local Runtime** [book#70](https://github.com/noetl/book/pull/70) → `f716e93`: runtime ladder, 11 local kinds, one table of all 13 local-vs-server differences found, three CI-run alternatives to `loop:`.
 - **Ch. 7 Sub-Playbooks** [book#71](https://github.com/noetl/book/pull/71) → `e907c60`: child executions, async vs await (2 s poll, slot held), deadlock note, hop cost MEASURED 9–15 s (2026-08) vs ~3–5 s predicted (NOT_YET_MEASURED).
+- **Ch. 9 Daemon** [book#72](https://github.com/noetl/book/pull/72) → `8e7dae7`: `noetl subscribe` (timer run verified: 2 ticks → 2 runs, 10-event trail), local_disk spool, `--dispatch server`, `noetl serve` + `--task-db` (6.3.0).
 <!-- book-content-end -->
 
 ## 2026-11-13 (late) — The NoETL Book started: repo registered, outline + plan
