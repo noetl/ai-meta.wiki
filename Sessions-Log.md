@@ -8,6 +8,12 @@ pick up where the last one ended.
 
 
 
+## 2026-11-15 (midday UTC) — #559 rolled back and re-enabled on evidence; #561 slice 1 live in prod ([ops#386](https://github.com/noetl/ops/pull/386), [ops#387](https://github.com/noetl/ops/pull/387))
+
+- **#559 rollback → root cause → re-enable.** ~4 s next-step stalls after the #559 enable got it rolled back at 08:57Z. Controls showed they were not #559's: flags-off had them too, and they sat on pod restarts and KEDA scale events. Causes: (1) a fresh local-drive user-pool pod compiled `system/orchestrate` on its first drive (4.75 s) → `NOETL_WARM_ORCHESTRATE_PLUGIN=true` on the user pool; (2) a pod that exits after claiming a drive left the step waiting for the claim TTL + reconcile tick. Interleaved prod A/B (2 reps/side) then favoured #559 everywhere (await3 11.9 → 6.2 s p50, awaited hop 2.71 → 0.96 s, turn 13.5 → 11.1 s) → re-enabled 10:05Z.
+- **#561 slice 1** — server **v3.163.1** ([server#587](https://github.com/noetl/server/pull/587), abandoned-claim sweeper) and worker **v6.18.0** ([worker#405](https://github.com/noetl/worker/pull/405): warm on local-drive pools, `NOETL_WASM_RESOLVE_TTL_MS`, `NOETL_WASM_FLUSH_UNLOCKED`, stop local drive on drain). Kind churn stalls 11/400 → 0/400. Prod with `NOETL_WASM_RESOLVE_TTL_MS=30000`: drive segment 65.7 → 34.3 ms p50 (each drive had re-fetched the module, 61 ms). Auth fallback max 4.64 s. Rollback v3.163.0 / 6.17.0.
+- **Found:** `GET /api/executions` (~5 s list query) is polled every ~5 s by an unidentified client; one auth fallback run read 15.0 s during a scale-out while it loaded the DB (20 reruns max 4.55 s). Split out as its own task.
+
 ## 2026-11-15 (early UTC) — Latency plan live in PROD: #283 index, #558 local drive, #559 wait + park ([ops#385](https://github.com/noetl/ops/pull/385))
 
 Owner-authorized prod rollout, one change at a time with a prod before/after at each step.

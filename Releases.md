@@ -15,6 +15,8 @@ Maintained alongside submodule pointer bumps.
 
 | Date | Repo | Version | Headline |
 |---|---|---|---|
+| **2026-11-15** | `noetl/worker` | **v6.18.0** | Warm `system/orchestrate` on local-drive pools; `NOETL_WASM_RESOLVE_TTL_MS` (prod 30 s: drive 65.7→34.3 ms); `NOETL_WASM_FLUSH_UNLOCKED` (off); stop local drive on drain ([worker#405](https://github.com/noetl/worker/pull/405), [#561](https://github.com/noetl/ai-meta/issues/561)). On prod user pool; rollback 6.17.0. |
+| **2026-11-15** | `noetl/server` | **v3.163.1** | Abandoned local-drive claim sweeper (kind churn stalls 11/400 → 0/400) ([server#587](https://github.com/noetl/server/pull/587)). On prod; rollback v3.163.0. |
 | **2026-11-15** | `noetl/ops` | prod rollout | Server v3.163.0 + user worker 6.17.0 rolled to PROD by digest; #558 + #559 (wait, park) flags ON; #283 index applied. seq10 noop 10.4→3.4 s, awaited hop 2.47→1.02 s, auth max 4.7 s. Rollback v3.161.2 / 6.12.0 ([ops#385](https://github.com/noetl/ops/pull/385)). |
 | **2026-11-14** | `noetl/server` | **v3.163.0** | Push completion (`/api/executions/{id}/wait`, `NOETL_EXECUTION_WAIT`), park the await (`await_park`, `NOETL_PLAYBOOK_AWAIT_PARK`), held delegate wait (`NOETL_CATALOG_REMOTE_PUSH`), all off; require the offserver builder ([server#585](https://github.com/noetl/server/pull/585), [#559](https://github.com/noetl/ai-meta/issues/559), [#570](https://github.com/noetl/ai-meta/issues/570)). Kind: awaited hop 2040→108 ms, 6 parents on 4 slots 4/6 failed → 6/6. Not on prod; rollback v3.162.0. |
 | **2026-11-14** | `noetl/tools` | **v4.7.0** | `kind: playbook` await via `/wait` and parks its slot, both behind worker env flags, off ([tools#120](https://github.com/noetl/tools/pull/120)). On crates.io. |
