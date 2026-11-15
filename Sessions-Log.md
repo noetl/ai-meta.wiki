@@ -25,6 +25,20 @@ The owner authorized merging and deploying qnetmon#43, the item that was waiting
   - `qready-promote --publish` makes stable the signed canary entry, and the stable site applies it;
   - `/quantum/` returns 200 "Quantum Security Readiness" behind the gate.
 - **[noetl-quantum-readiness#67](https://github.com/shastaranch/noetl-quantum-readiness/pull/67)**: status rows updated (SPEC §4/§8, RFC Fleet rollout). Hosted fleet parity is REAL, and live promotion is not yet exercised because no hosted sites exist.
+- **[qnetmon#45](https://github.com/shastaranch/qnetmon/pull/45)** merged `91db720`. **Not deployed.** Ports SPEC §4.1 enrollment tokens, §4.2 operator cohort and §8 signed discovery to the Worker.
+  - Enrollment and discovery are off unless the Worker vars `QREADY_ENROLL` / `QREADY_DISCOVER` are `on`.
+  - Lazy tables keep the D1 migration equal to the shared `schema.sql`.
+  - Tests: `npm test` 15 pass, going through `handleQready` and `d1Driver`; mutation-checked. `hosted-features.e2e.sh` F1–F5 passes under `wrangler dev --local` with the real site tooling.
+  - **Independent review found:** a token spent earlier in the same millisecond, followed by a purge, could re-approve a key without the secret. The INSERT is now gated on `changes() = 1` plus the full token predicate, with a regression test, checked on D1. `ttl_s` is now parsed like Python `int()`.
+  - qnetmon main is now ahead of live: the next `wrangler deploy` ships #45, with both switches off.
+- **[noetl-quantum-readiness#68](https://github.com/shastaranch/noetl-quantum-readiness/pull/68)**: status docs for #45. Issues #51, #52 and #55 have progress comments.
+- **Still TARGET:** cluster-runtime ports, because kind-noetl is shared with another session. Vendor adapters, because there are no captures.
+- **Needs the owner:**
+  - deploy #45, and whether to turn on hosted enrollment or discovery;
+  - D-21 `binary_upgrade` mode;
+  - offline-root custody and expiry cadence;
+  - the first Comware bulletins;
+  - Podman under systemd at Shasta Ranch.
 <!-- quantum-0215-end -->
 
 ## 2026-11-15 — The NoETL Book: CLI `sink` fix (v6.4.1), Ch. 3 landed, pin bump ([#563](https://github.com/noetl/ai-meta/issues/563))
