@@ -8,6 +8,22 @@ pick up where the last one ended.
 
 
 
+## 2026-11-15 (evening UTC) — Quantum readiness: qnetmon#45 deployed with enroll/cohort/discover switches OFF
+
+**Agent:** Claude
+**Repos touched:** shastaranch/qnetmon (deploy only), shastaranch/noetl-quantum-readiness, ai-meta
+
+### Highlights
+
+1. **qnetmon#45 deployed** (owner-authorized: "deploy what's done"). Main `91db720`, `npm test` 15/15, `wrangler deploy` 2026-11-15 18:38 UTC: qnetmon-web version **`a668c5de-a6ce-43e5-9c38-4428eb2ad8b0`** at 100%, message "qnetmon#45 enroll/cohort/discover, switches OFF (91db720)". Live now equals main.
+2. **Switches stay OFF.** `QREADY_ENROLL` / `QREADY_DISCOVER` deployed empty. Live checks: health 200 (`target: cloud`, ML-DSA-87), `/v1/sites`, `/v1/pending`, `/v1/enrollments` 401 without token, cohort POST 401, discover answers 404 "discovery not enabled", unsigned report 400, `/quantum/` and `/` redirect to `/login` (200). The new lazy tables were not created (no traffic); live D1 still has 0 sites.
+3. **Rollback pin:** `npx wrangler rollback d5e83815-7202-4858-b994-dd9c8a11c240` (the #43 version). Older pin `25ba7855` still available.
+4. Docs updated: [noetl-quantum-readiness#69](https://github.com/shastaranch/noetl-quantum-readiness/pull/69) (SPEC 4.1/4.2/8, RFC 0001 rows, runbook; also corrects the #43 deploy date to 2026-11-15).
+
+### Open from this session
+
+- Turning on hosted enrollment or discovery is a separate owner decision. Operator token and site password are owner-held; seeing live fleet rows needs a real enrolled site.
+
 ## 2026-11-15 (midday UTC) — #559 rolled back and re-enabled on evidence; #561 slice 1 live in prod ([ops#386](https://github.com/noetl/ops/pull/386), [ops#387](https://github.com/noetl/ops/pull/387))
 
 - **#559 rollback → root cause → re-enable.** ~4 s next-step stalls after the #559 enable got it rolled back at 08:57Z. Controls showed they were not #559's: flags-off had them too, and they sat on pod restarts and KEDA scale events. Causes: (1) a fresh local-drive user-pool pod compiled `system/orchestrate` on its first drive (4.75 s) → `NOETL_WARM_ORCHESTRATE_PLUGIN=true` on the user pool; (2) a pod that exits after claiming a drive left the step waiting for the claim TTL + reconcile tick. Interleaved prod A/B (2 reps/side) then favoured #559 everywhere (await3 11.9 → 6.2 s p50, awaited hop 2.71 → 0.96 s, turn 13.5 → 11.1 s) → re-enabled 10:05Z.
