@@ -13,6 +13,7 @@ pick up where the last one ended.
 Book docs plus one CLI bug fix (noetl/cli#111, released by semantic-release). Nothing deployed.
 
 - **noetl/cli#111 merged → v6.4.1**: the local `sink` wrote an arbitrary step's result (`HashMap::values().last()`); now the most recent completion. Repro 8 runs: 6.4.0 `alpha delta delta charlie …`, fixed `delta` ×8. **homebrew-tap#2 merged**: README adds `brew trust noetl/tap`.
+- **Ch. 3 landed** ([book#64](https://github.com/noetl/book/pull/64), closes book#13): five pages (3.0–3.3 REAL, 3.4 PARTIAL). Spec CH-03 AC3 refined (book#51): EHDB-only internal catalog is the TARGET; Postgres by default at server v3.161.2. Book now 50/134 pages.
 <!-- book-0215-end -->
 
 ## 2026-11-14 — Dev-host build policy: images on Cloud Build, on-box compiles through a capped queue ([ai-meta#572](https://github.com/noetl/ai-meta/pull/572))
