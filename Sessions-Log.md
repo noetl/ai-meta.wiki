@@ -8,6 +8,25 @@ pick up where the last one ended.
 
 
 
+## 2026-11-15 — Quantum readiness: qnetmon#43 merged + deployed (owner-authorized); hosted promotion proven on the deployed code
+
+The owner authorized merging and deploying qnetmon#43, the item that was waiting, with no approval gate.
+
+- **[qnetmon#43](https://github.com/shastaranch/qnetmon/pull/43)** merged `1c16e5d`. Re-tested first: `npm test` 9/0/0 with a sibling noetl-quantum-readiness checkout at `a3344de`, so the schema and vector parity tests ran.
+- **Deploy** (`wrangler deploy`, 2026-11-15 07:47 UTC): qnetmon-web version **`d5e83815-7202-4858-b994-dd9c8a11c240`** at 100%. Rollback: `npx wrangler rollback 25ba7855-39fc-4250-ad29-583b75a09dfa`.
+- **Live checks:**
+  - `/api/qready/health` 200 (`target: cloud`);
+  - `/v1/sites` 401 without a token;
+  - `/quantum/` 302 → `/login`, and `/login` 200.
+  - **Live hosted D1 has 0 sites / 0 reports**, so promotion on the live plane has no sites to act on. No test data was written to prod D1. The agent has no operator token or site password, and did not use either.
+- **[qnetmon#44](https://github.com/shastaranch/qnetmon/pull/44)** merged `98fa2f0`: `web/test/hosted-promote.e2e.sh` runs the deployed code under `wrangler dev --local` (local D1, throwaway keys) with real sites, update, audit and signed reports. **ALL PASS:**
+  - fleet parity fields;
+  - `lib/promote.py` holds while soaking, promotes at +25 h, is blocked by a rollback, and promotes after a revoke;
+  - `qready-promote --publish` makes stable the signed canary entry, and the stable site applies it;
+  - `/quantum/` returns 200 "Quantum Security Readiness" behind the gate.
+- **[noetl-quantum-readiness#67](https://github.com/shastaranch/noetl-quantum-readiness/pull/67)**: status rows updated (SPEC §4/§8, RFC Fleet rollout). Hosted fleet parity is REAL, and live promotion is not yet exercised because no hosted sites exist.
+<!-- quantum-0215-end -->
+
 ## 2026-11-15 — The NoETL Book: CLI `sink` fix (v6.4.1), Ch. 3 landed, pin bump ([#563](https://github.com/noetl/ai-meta/issues/563))
 
 Book docs plus one CLI bug fix (noetl/cli#111, released by semantic-release). Nothing deployed.
@@ -116,7 +135,7 @@ The worker that completes a step now drives the next one itself and runs it on t
   - the channel regex accepted a trailing newline;
   - a site moved to a spool kept following a stale cohort.
   - Tests: U6, U7, FailOpen ×6, H5b.
-- **[qnetmon#43](https://github.com/shastaranch/qnetmon/pull/43)** (OPEN, for the owner) hosted-Worker fleet-row parity: `channel`, `last_audit_at`, `update_installed`, `update_problems` (what `qready-promote` needs from hosted sites), `runtime_kind`/`substrate`, and the malformed-field guard. Read model only. Not merged, not deployed.
+- **[qnetmon#43](https://github.com/shastaranch/qnetmon/pull/43)** (merged + deployed 2026-11-15 by owner authorization; see the 2026-11-15 quantum entry) hosted-Worker fleet-row parity: `channel`, `last_audit_at`, `update_installed`, `update_problems` (what `qready-promote` needs from hosted sites), `runtime_kind`/`substrate`, and the malformed-field guard. Read model only. Not merged, not deployed.
 
 **Not done, with reasons:** cluster-runtime ports of discovery / enrollment / cohorts / token issuer stay TARGET. `kind-noetl` is shared with a concurrent latency-benchmark session, so no cluster workloads were run. ASA / NX-OS / Junos adapters stay TARGET: there are no captures, and inventing CLI output would be fabrication.
 
