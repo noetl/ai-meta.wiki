@@ -8,6 +8,13 @@ pick up where the last one ended.
 
 
 
+## 2026-11-15 — The NoETL Book: CLI `sink` fix (v6.4.1), Ch. 3 landed, pin bump ([#563](https://github.com/noetl/ai-meta/issues/563))
+
+Book docs plus one CLI bug fix (noetl/cli#111, released by semantic-release). Nothing deployed.
+
+- **noetl/cli#111 merged → v6.4.1**: the local `sink` wrote an arbitrary step's result (`HashMap::values().last()`); now the most recent completion. Repro 8 runs: 6.4.0 `alpha delta delta charlie …`, fixed `delta` ×8. **homebrew-tap#2 merged**: README adds `brew trust noetl/tap`.
+<!-- book-0215-end -->
+
 ## 2026-11-14 — Dev-host build policy: images on Cloud Build, on-box compiles through a capped queue ([ai-meta#572](https://github.com/noetl/ai-meta/pull/572))
 
 **Headline.** The Mac Studio dev host (M1 Max, 32 GB) hung and needed a forced reset on 2026-11-13 (`btn_rst`, JetsamEvent, swap 10.7/12 GB used) after several agent sessions built Rust at once. Policy from now on, in the new rule `agents/rules/build-queue.md`:
