@@ -3,7 +3,7 @@
 Per-repo release history with links to GitHub Releases pages.
 Maintained alongside submodule pointer bumps.
 
-**Last refreshed:** 2026-11-14 (server **v3.163.0** / tools **v4.7.0** / worker **v6.17.0**: push completion + park the await, flags off, [#559](https://github.com/noetl/ai-meta/issues/559). Prod unchanged: server v3.161.2.)
+**Last refreshed:** 2026-11-15
 
 > **How this page stays current.** Every `chore(sync): bump <repo>
 > to <sha>` commit in ai-meta should add a line here if the bumped
@@ -15,6 +15,7 @@ Maintained alongside submodule pointer bumps.
 
 | Date | Repo | Version | Headline |
 |---|---|---|---|
+| **2026-11-15** | `noetl/ops` | prod rollout | Server v3.163.0 + user worker 6.17.0 rolled to PROD by digest; #558 + #559 (wait, park) flags ON; #283 index applied. seq10 noop 10.4→3.4 s, awaited hop 2.47→1.02 s, auth max 4.7 s. Rollback v3.161.2 / 6.12.0 ([ops#385](https://github.com/noetl/ops/pull/385)). |
 | **2026-11-14** | `noetl/server` | **v3.163.0** | Push completion (`/api/executions/{id}/wait`, `NOETL_EXECUTION_WAIT`), park the await (`await_park`, `NOETL_PLAYBOOK_AWAIT_PARK`), held delegate wait (`NOETL_CATALOG_REMOTE_PUSH`), all off; require the offserver builder ([server#585](https://github.com/noetl/server/pull/585), [#559](https://github.com/noetl/ai-meta/issues/559), [#570](https://github.com/noetl/ai-meta/issues/570)). Kind: awaited hop 2040→108 ms, 6 parents on 4 slots 4/6 failed → 6/6. Not on prod; rollback v3.162.0. |
 | **2026-11-14** | `noetl/tools` | **v4.7.0** | `kind: playbook` await via `/wait` and parks its slot, both behind worker env flags, off ([tools#120](https://github.com/noetl/tools/pull/120)). On crates.io. |
 | **2026-11-14** | `noetl/worker` | **v6.17.0** | Pins `noetl-tools =4.7.0` ([worker#403](https://github.com/noetl/worker/pull/403)). Not on prod; rollback v6.16.0. |

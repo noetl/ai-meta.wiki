@@ -8,6 +8,26 @@ pick up where the last one ended.
 
 
 
+## 2026-11-15 (early UTC) — Latency plan live in PROD: #283 index, #558 local drive, #559 wait + park ([ops#385](https://github.com/noetl/ops/pull/385))
+
+Owner-authorized prod rollout, one change at a time with a prod before/after at each step.
+
+- **#283 index** applied as `postgres` (table owner) over the cloud-sql-proxy session path, `CONCURRENTLY` per partition: claim lookup 72–106 ms → **0.25 ms** (77,769 → 33 buffers). #283 closed.
+- **Images by digest:** server v3.161.2 → **v3.163.0** (`f850267d…`); user worker 6.12.0 → **6.17.0** (`70c2b675…`, tools 4.7.0). System pools + cmdbus-writer unchanged (6.11.9).
+- **Flags on:** `NOETL_SERVER_ADVANCE_API` + `NOETL_WORKER_LOCAL_DRIVE` (#558), then `NOETL_EXECUTION_WAIT` + `NOETL_PLAYBOOK_AWAIT_PARK` (#559, server and worker). Prod runs `NOETL_STATE_BUILDER=offserver`, so #570 does not apply. `NOETL_CATALOG_REMOTE_PUSH` left **off** (no cross-instance calls in prod).
+
+| Prod, p50 / p95 | Before anything | After all |
+|---|---|---|
+| seq10 noop wall | 10.41 / 11.39 s | **3.39 / 7.47 s** (3.06 / 4.05 after #558) |
+| overhead per step | 712 / 1483 ms | **217 / 546 ms** |
+| awaited child hop | 2468 / 4942 ms | **1024 / 1456 ms** |
+| await3 wall | 13.71 / 15.65 s | **5.23 / 7.45 s** |
+| load 16 runs C=4 wall | 23.76 / 39.20 s | **4.51 / 5.82 s** |
+| auth fallback playbook (max) | 5.68 s (7.26) | 2.87 s (4.73) — 15 s budget |
+| real travel turn | 11.52 s (flags off, new images) | 9.57 / 11.57 s (n=15) |
+
+The index alone took the noop wall 10.4 → 6.1 s (its prod effect was far larger than the ~1 % predicted). Watch item: 2 of the first 5 real turns after the #559 enable stalled ~4 s before a next step (not parked); 25 following turns clean. Rollback commands and the full step table: `ops/ci/manifests/noetl/latency-prod/README.md`.
+
 ## 2026-11-15 — Quantum readiness: qnetmon#43 merged + deployed (owner-authorized); hosted promotion proven on the deployed code
 
 The owner authorized merging and deploying qnetmon#43, the item that was waiting, with no approval gate.
