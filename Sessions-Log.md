@@ -13,6 +13,7 @@ pick up where the last one ended.
 Docs only, written from code at named releases and the dated public record. Nothing deployed.
 
 - Ch. 30 Observability and Alerting merged ([book#86](https://github.com/noetl/book/pull/86)), REAL, 71/134 pages. The trace is the event log keyed by `execution_id` (no span exporter at server v3.161.2); all three `/metrics` routes are unauthenticated; 26 alert policies at noetl/ops `3f63656`, applied by hand, file vs live unsynced (#471); scrape coverage from the 2026-10-04 selector fix.
+- Ch. 28 Releases and Version Pinning merged ([book#88](https://github.com/noetl/book/pull/88)), REAL, 72/134. From the pipelines, not the rule: every commit since the last tag is analysed; perf/revert release a patch; `Cargo.toml` is a floor below the tag on server/worker/tools; server v3.153.0 was cut by manual dispatch after semantic-release declined four `chore:` PRs.
 <!-- book-ops-end -->
 
 ## 2026-11-16 (04:30 UTC) — book unblock: prod trace capture + EHDB fence prod mode (read-only)
