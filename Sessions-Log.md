@@ -8,6 +8,21 @@ pick up where the last one ended.
 
 
 
+## 2026-11-16 (evening): auth worker pool live, system-pool autoscaler held, fused step events (flag off), 45-min incident
+
+- **Auth pool LIVE.** Server v3.164.0 ([server#591](https://github.com/noetl/server/pull/591)) adds `NOETL_POOL_ROUTES=api_integration/auth0/=auth`, served by `deploy/noetl-worker-auth-pool` (2 fixed replicas, filter `noetl.commands.auth.>`).
+  - Under a saturating shared-pool load (load wall p50 14.5 s), auth fallback max was 7.62 s (budget 15 s). Standalone max: 3.39 s.
+  - Recorded in [ops#389](https://github.com/noetl/ops/pull/389) and [#562](https://github.com/noetl/ai-meta/issues/562).
+- **System-pool ScaledObject: DEFERRED** by owner decision. It is a topology change; the system pools stay fixed at 1 + 1 ([#562](https://github.com/noetl/ai-meta/issues/562)).
+- **Fused ingest ([#561](https://github.com/noetl/ai-meta/issues/561)):**
+  - No ehdb API or cmdbus-writer roll was needed: the writer already group-commits.
+  - Finding: every `emit_events` call had 1 row. The fix fuses `step.enter` with `command.issued` into one pipelined burst.
+  - Prod: 6.59 ms per fused burst vs 12.53 ms per row.
+  - Wall A/B inconclusive, so `NOETL_EVENT_PUBLISH_BATCH` is left OFF.
+- **INCIDENT 22:12–22:57Z.** The server was down because a script set `NOETL_EVENT_PUBLISH_BATCH=''`. That failed the envy bool parse, the server fell back to default config, the command bus was unset, and the pod crashlooped (the StatefulSet stayed wedged).
+  - Fixed by removing the var and deleting the pod. The hotelbeds 22:17 run failed.
+  - Rule: turn flags off with `NAME-`, never `NAME=`.
+
 ## 2026-11-16: latency roadmap round 2 (archive keyset fix, #561 slice 2, #562 measured)
 
 - **Slow executions-list query: fixed** (server#589 → v3.163.2).
