@@ -8,6 +8,13 @@ pick up where the last one ended.
 
 
 
+## 2026-11-15 — The NoETL Book: P4 operations chapters (Ch. 30, 27, 28, 29, 31) ([#563](https://github.com/noetl/ai-meta/issues/563))
+
+Docs only, written from code at named releases and the dated public record. Nothing deployed.
+
+- Ch. 30 Observability and Alerting merged ([book#86](https://github.com/noetl/book/pull/86)), REAL, 71/134 pages. The trace is the event log keyed by `execution_id` (no span exporter at server v3.161.2); all three `/metrics` routes are unauthenticated; 26 alert policies at noetl/ops `3f63656`, applied by hand, file vs live unsynced (#471); scrape coverage from the 2026-10-04 selector fix.
+<!-- book-ops-end -->
+
 ## 2026-11-16 (04:30 UTC) — book unblock: prod trace capture + EHDB fence prod mode (read-only)
 
 **Agent:** Claude
