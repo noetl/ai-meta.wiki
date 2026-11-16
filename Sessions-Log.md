@@ -8,6 +8,18 @@ pick up where the last one ended.
 
 
 
+## 2026-11-16: latency roadmap round 2 (archive keyset fix, #561 slice 2, #562 measured)
+
+- **Slow executions-list query: fixed** (server#589 → v3.163.2).
+  - It was the server's own archive pass paging its listing by offset, which made each pass quadratic.
+  - DB: listing query active 120/120 → 0/120 sampled seconds; pass time 4–5 min → 7 s.
+- **#561 slice 2** (server#590 → v3.163.3): `NOETL_INGEST_CATALOG_FROM_DESCRIPTOR` and `NOETL_PLAYBOOK_PARSE_CACHE` on in prod.
+  - catalog_id per event: 14.6 → 0.04 ms. Worker `apply`: 171 → 109 ms.
+  - seq10 noop wall: 3.46 → 2.39 s. Awaited hop: 1.21 → 0.83 s. Travel turn p50: 7.6 s.
+  - Rollback: v3.163.2. Record: ops#388.
+- **True fused append is blocked on ehdb**: the feed client has no batch append (11–14 ms per row). Next slice.
+- **#562: nothing applied.** Autopilot's own balloon pods absorb a 16-pod burst (≤9 s), and warm-before-claim already shipped in 6.18.0. The system-pool ScaledObject is held for the owner.
+
 ## 2026-11-15 — The NoETL Book: P4 operations chapters (Ch. 30, 27, 28, 29, 31) ([#563](https://github.com/noetl/ai-meta/issues/563))
 
 Docs only, written from code at named releases and the dated public record. Nothing deployed.
