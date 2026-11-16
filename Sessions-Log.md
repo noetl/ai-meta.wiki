@@ -8,6 +8,18 @@ pick up where the last one ended.
 
 
 
+## 2026-11-16 (04:30 UTC) — book unblock: prod trace capture + EHDB fence prod mode (read-only)
+
+**Agent:** Claude
+**Repos touched:** noetl/book (draft [#85](https://github.com/noetl/book/pull/85)), ai-meta wiki
+
+1. **Fence prod mode = `enforce`, armed** (fence_active 2, epoch 33 = election epoch, writer
+   worker 6.11.9). See [Umbrella-EHDB-Primary-Serve](Umbrella-EHDB-Primary-Serve) (2026-11-16).
+2. **One benign prod run:** `bench/seq10_noop`. It completed in 4.27 s with 74 events on server
+   v3.163.1, worker 6.18.0, writer 6.11.9 and gateway v3.21.0. The scrubbed trace is in book
+   draft #85, and the scrub is digest-neutral.
+   ⚠ The execution API omits `context`/`meta`/`attempt`, so this trace doesn't yet meet T-05 AC1.
+
 ## 2026-11-15 (evening UTC) — Quantum readiness: qnetmon#45 deployed with enroll/cohort/discover switches OFF
 
 **Agent:** Claude

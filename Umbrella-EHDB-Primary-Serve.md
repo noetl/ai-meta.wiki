@@ -2,6 +2,31 @@
 
 ## Recent activity
 
+### 2026-11-16 (04:30 UTC) — fence prod mode, read live: `enforce`, armed, election minting
+
+⚠ This supersedes the older "C2+C3 stay HELD" items below: both are live on prod. Everything
+here was read only; nothing was changed.
+
+- **Configured:** the writer StatefulSet sets `NOETL_EHDB_FENCING=enforce` and
+  `NOETL_EHDB_ELECTION=true`. That holds in every retained revision, the oldest dated
+  2026-10-21, so the true start date is earlier and isn't recorded here.
+- **Running binary:** worker **6.11.9** (`noetl_worker_build_info`), pod up since 2026-11-07
+  16:34 UTC, 0 restarts.
+- **Armed** (writer `/metrics`, 2026-11-16 04:30 UTC):
+  - `ehdb_engine_fence_active` = **2** (enforce) on both `command-bus` and `event-bus`
+  - `ehdb_engine_fence_epoch` = **33**, equal to `ehdb_election_epoch`
+  - `ehdb_election_holds_lease` 1, `ehdb_election_token_valid` 1
+  - outcomes: `lost` 0, `renewed` 145,493
+  - `writes_checked_total` 795,620 / 886,063
+- **What enforce has refused so far:** `stale_refused_total` 7 and 5. In the boot log those are
+  the age-seal sweeps from 16:34:23 to 16:34:29 UTC (about 10 s), refused at epoch 0, before
+  the first token reached the fence. The log calls the election "SHADOW", but the fence
+  enforces independently of that.
+- **For the book (Ch. 13.5):** "prod runs the EHDB fence in **enforce**, armed, with the
+  election minting epochs (writer worker 6.11.9; read 2026-11-16)." The worker v6.15.0 code note
+  ("enforce was not armed" while the election started late) describes code, not the binary
+  prod runs.
+
 ### 2026-10-10 (evening) — B3+D2 LIVE on prod
 
 Server **v3.143.0** / ehdb **v0.9.0**. `NOETL_EHDB_TAIL_REPLICATION=true`,
