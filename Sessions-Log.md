@@ -16,6 +16,7 @@ Docs only, written from code at named releases and the dated public record. Noth
 - Ch. 28 Releases and Version Pinning merged ([book#88](https://github.com/noetl/book/pull/88)), REAL, 72/134. From the pipelines, not the rule: every commit since the last tag is analysed; perf/revert release a patch; `Cargo.toml` is a floor below the tag on server/worker/tools; server v3.153.0 was cut by manual dispatch after semantic-release declined four `chore:` PRs.
 - Ch. 27 Deployment Modes merged ([book#90](https://github.com/noetl/book/pull/90)), REAL (read, not run), 4 pages, 76/134. Kind via `automation/ehdb/ehdb_platform.yaml` (profile guards the context); the `development/noetl.yaml` the rules name is stale (Python image, NATS); shape-only prod manifests, committed ≠ live (#267); deploy by digest, the 2026-09-08 apply outage.
 - Ch. 29 Rollout and Rollback merged ([book#91](https://github.com/noetl/book/pull/91)), REAL, 77/134: smoke before/after proving the cluster it hit; one pool at a time (#504); SIGTERM drain v6.11.3 (#511); four dated rollbacks; readers before writers, moving rollback floor (#517); restart costs (#523).
+- Ch. 13.5 PARTIAL → REAL ([book#92](https://github.com/noetl/book/pull/92)) from the dated 2026-11-16 read: the EHDB fence runs in enforce, armed on both buses (writer worker 6.11.9).
 <!-- book-ops-end -->
 
 ## 2026-11-16 (04:30 UTC) — book unblock: prod trace capture + EHDB fence prod mode (read-only)
