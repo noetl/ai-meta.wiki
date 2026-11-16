@@ -17,6 +17,7 @@ Docs only, written from code at named releases and the dated public record. Noth
 - Ch. 27 Deployment Modes merged ([book#90](https://github.com/noetl/book/pull/90)), REAL (read, not run), 4 pages, 76/134. Kind via `automation/ehdb/ehdb_platform.yaml` (profile guards the context); the `development/noetl.yaml` the rules name is stale (Python image, NATS); shape-only prod manifests, committed ≠ live (#267); deploy by digest, the 2026-09-08 apply outage.
 - Ch. 29 Rollout and Rollback merged ([book#91](https://github.com/noetl/book/pull/91)), REAL, 77/134: smoke before/after proving the cluster it hit; one pool at a time (#504); SIGTERM drain v6.11.3 (#511); four dated rollbacks; readers before writers, moving rollback floor (#517); restart costs (#523).
 - Ch. 13.5 PARTIAL → REAL ([book#92](https://github.com/noetl/book/pull/92)) from the dated 2026-11-16 read: the EHDB fence runs in enforce, armed on both buses (writer worker 6.11.9).
+- Ch. 31 Credentials and Secrets merged ([book#94](https://github.com/noetl/book/pull/94)), REAL, 78/134. At code defaults the credential-route gate is shadow, sealed delivery and mTLS are opt-in, and `noetl.secret_audit` has no writer; the page names the setting that closes each. P4 operations chapters complete (Ch. 22 deferred).
 <!-- book-ops-end -->
 
 ## 2026-11-16 (04:30 UTC) — book unblock: prod trace capture + EHDB fence prod mode (read-only)
