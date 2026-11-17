@@ -3,7 +3,7 @@
 Per-repo release history with links to GitHub Releases pages.
 Maintained alongside submodule pointer bumps.
 
-**Last refreshed:** 2026-11-16 (server v3.164.0)
+**Last refreshed:** 2026-11-17 (server v3.165.1, worker 6.19.0)
 
 > **How this page stays current.** Every `chore(sync): bump <repo>
 > to <sha>` commit in ai-meta should add a line here if the bumped
@@ -15,6 +15,9 @@ Maintained alongside submodule pointer bumps.
 
 | Date | Repo | Version | Headline |
 |---|---|---|---|
+| 2026-11-17 | server | v3.165.1 | await-park settles on a child-detail NotFound (await p95 tail fix); on prod |
+| 2026-11-17 | worker | 6.19.0 | NOETL_WORKER_FUSE_LIFECYCLE (one tool's call.done + command.completed in one write); ON in prod (user pool) |
+| 2026-11-17 | server | v3.165.0 | POST /api/events/seq (fused lifecycle ingest); NOETL_EVENT_PUBLISH_BATCH turned ON in prod |
 | 2026-11-16 | server | v3.164.0 | NOETL_POOL_ROUTES auth pool (on in prod); NOETL_EVENT_PUBLISH_BATCH fused step events (off) |
 | 2026-11-16 | server | v3.163.2 / v3.163.3 | archive keyset paging (DB load fix); #561 slice 2 ingest cuts, flags on in prod |
 | **2026-11-15** | `noetl/worker` | **v6.18.0** | Warm `system/orchestrate` on local-drive pools; `NOETL_WASM_RESOLVE_TTL_MS` (prod 30 s: drive 65.7→34.3 ms); `NOETL_WASM_FLUSH_UNLOCKED` (off); stop local drive on drain ([worker#405](https://github.com/noetl/worker/pull/405), [#561](https://github.com/noetl/ai-meta/issues/561)). On prod user pool; rollback 6.17.0. |

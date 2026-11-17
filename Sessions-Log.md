@@ -8,6 +8,18 @@ pick up where the last one ended.
 
 
 
+## 2026-11-17: batch flag ON, worker lifecycle fusion ON (multi-tool/jump proven), await-park fix
+
+- **Safety:** every prod flag change used a guarded setter. Off means *remove the variable*. After each change: rollout, all pods Ready with 0 restarts, no config fallback, health, smoke. Nothing restarted in the :17 cron window. 14 changes, 0 aborts.
+- **`NOETL_EVENT_PUBLISH_BATCH` ON** (04:08Z). Interleaved prod A/B, 3 blocks per side: server publish time −21%, p95 better on every arm, p50 within noise.
+- **Worker lifecycle fusion ON** (06:53Z): server v3.165.0 ([server#592](https://github.com/noetl/server/pull/592)) + worker 6.19.0 ([worker#406](https://github.com/noetl/worker/pull/406)), flag `NOETL_WORKER_FUSE_LIFECYCLE`.
+  - Fuses only one in-process tool's `call.done` + `command.completed`. Multi-tool lists, `cases`, `do:` jumps, sinks, failures, parked steps and the drive stay per event.
+  - Kind byte-compare (multi-runtime tool list, jump loop, guarded back-edge, exclusive branch): identical apart from two pre-existing, explained sources. Harness: `ops/ci/kind/latency/fusion/`.
+  - Pooled p50 across two prod A/Bs: noop −135 ms, py −436 ms, await −371 ms.
+- **Await tail fixed:** server v3.165.1 ([server#593](https://github.com/noetl/server/pull/593)). An await-park resolve that hit a child-detail NotFound waited for the 5 s sweep. Resolve failures went 9 vs 4 → 0 vs 0.
+- Records: [ops#390](https://github.com/noetl/ops/pull/390), [#561 comment](https://github.com/noetl/ai-meta/issues/561#issuecomment-6941131019).
+- Rollback: `NOETL_WORKER_FUSE_LIFECYCLE-` on the user worker; `NOETL_EVENT_PUBLISH_BATCH-` on the server; images v3.165.0 `0709d7c2` / v3.164.0 `898313da`, worker 6.18.0 `e5b1d72c`.
+
 ## 2026-11-16 (evening): auth worker pool live, system-pool autoscaler held, fused step events (flag off), 45-min incident
 
 - **Auth pool LIVE.** Server v3.164.0 ([server#591](https://github.com/noetl/server/pull/591)) adds `NOETL_POOL_ROUTES=api_integration/auth0/=auth`, served by `deploy/noetl-worker-auth-pool` (2 fixed replicas, filter `noetl.commands.auth.>`).
