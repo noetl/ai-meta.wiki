@@ -8,6 +8,18 @@ pick up where the last one ended.
 
 
 
+## 2026-11-17: The NoETL Book — Part X "In Practice: Case Studies" outlined ([#563](https://github.com/noetl/ai-meta/issues/563))
+
+Docs only. Nothing deployed.
+
+- Owner asked for a worked-examples track built from four ecosystem projects. Proposed as **Part X — In Practice: Case Studies** (Ch. 33 travel playbooks, 34 auth, 35 quantum pipeline on the local runtime, 36 standing up the platform). It follows the spec-kit flow: spec CH-33–36 + clarifications, ROADMAP, BOOK-PLAN §2.8 placement map, tasks, stubs. PR [book#100](https://github.com/noetl/book/pull/100) (CI green, **awaiting owner review, not merged**); issues [book#95–#99](https://github.com/noetl/book/issues/99).
+- Two sample sections written to the full bar: **33.2 The Profile Flow** (`noetl/travel` `cd210d7`) and **35.2 Validate Before You Run** (`noetl/quantum` `9208fa2`, plus live probes of the public DSL API).
+- Findings:
+  - The travel profile playbook's "suggestions never fail the save" relies on a `spec.policy.rules → continue` on a **single `kind: playbook` tool**. Rule application is verified only for ordered tool lists, so this is unverified ([book#95](https://github.com/noetl/book/issues/95)).
+  - The public `noetl.ai` validate endpoint drops `x-noetl-schema-digest`, so the coded `schema_drift` never arrives.
+  - `grant_role` / verified-email role inheritance are on branches only, not on `main` ([book#96](https://github.com/noetl/book/issues/96)).
+  - Ch. 35 is offered as a public alternative for the private Ch. 26 ([book#51](https://github.com/noetl/book/issues/51) Q4).
+
 ## 2026-11-17: RFCs merged — worker cells + Firecracker (#584), interstate runtime bus (#586)
 
 - **Docs only.** No code, manifest or prod change.
