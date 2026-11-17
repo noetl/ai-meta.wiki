@@ -8,6 +8,17 @@ pick up where the last one ended.
 
 
 
+## 2026-11-17: RFCs merged — worker cells + Firecracker (#584), interstate runtime bus (#586)
+
+- **Docs only.** No code, manifest or prod change.
+- **[#585](https://github.com/noetl/ai-meta/pull/585) merged** as `1190bf4a`: `docs/rfc/firecracker-cells-worker-pool.md`. [Umbrella page](Umbrella-Worker-Cells-Firecracker).
+- **[#587](https://github.com/noetl/ai-meta/pull/587) merged** as `df2752ef`: `docs/rfc/interstate-runtime-bus.md`. [Umbrella page](Umbrella-Interstate-Runtime-Bus).
+- **Q1 decided by the owner** (2026-11-16): result references carry the runtime id, `noetl://<ni>/results/<tenant>/…`. Tenant names that look like a runtime id or a reserved authority are forbidden. RFC §3.4 has the migration R0–R4.
+  - ⚠ Found while writing it: today's `parse_result_ref` would read a runtime id as a tenant and count the parse as success. So readers ship before any producer.
+- **Docs check:** each PR failed `docs sanity` only on its link to the other's file. #585 merged first; #587 was updated from main, re-checked green (`links=13, 0 problems`), then merged. On main, both docs have 0 broken relative links (7 and 12 distinct).
+- **Dashboard:** Home was missing the latency-plan rows #560–#562; added alongside #584/#586.
+- Issues #584 and #586 stay open (implementation not started); board 3 status Todo.
+
 ## 2026-11-17: batch flag ON, worker lifecycle fusion ON (multi-tool/jump proven), await-park fix
 
 - **Safety:** every prod flag change used a guarded setter. Off means *remove the variable*. After each change: rollout, all pods Ready with 0 restarts, no config fallback, health, smoke. Nothing restarted in the :17 cron window. 14 changes, 0 aborts.
