@@ -8,6 +8,21 @@ pick up where the last one ended.
 
 
 
+## 2026-11-19 (later): The NoETL Book — "when not to use NoETL" + Part XI data pipelines outlined ([#563](https://github.com/noetl/ai-meta/issues/563))
+
+Docs only. Nothing deployed.
+
+- **book#101 merged by the owner.** Pointer bump [ai-meta#592](https://github.com/noetl/ai-meta/pull/592) is gitlink-only: `repos/book` → `b834a75`. Book main is now 80/152 pages.
+- **Owner asked for two honest threads.** Outline in [book#107](https://github.com/noetl/book/pull/107) (CI green, **awaiting owner review, not merged**); issues [book#102–#106](https://github.com/noetl/book/issues/106).
+  - **Ch. 11** grows to "Choosing a Runtime, and When Not to Use NoETL" (11.1–11.7: a program, an existing tool, AI agents, MCP servers, microservices, a decision guide).
+  - **Part XI** is new: Ch. 36 lineage, Ch. 37 governance, Ch. 38 data mesh.
+  - Samples **11.2** and **36.1** are written.
+- **Findings:**
+  - *Measured* (book, CLI 6.4.1, Apple M1 Max, n=10): a trivial local `rhai` step costs ~259 ms, against ~3.3 ms for `shell` (CLI start ~166 ms). The cause is not traced.
+  - NoETL records **execution lineage** for every run (`catalog_id` → `(path, version, content)`, `parent_execution_id`). It records no dataset or column lineage and has no lineage emitter anywhere (server, worker, tools, CLI, gateway).
+  - The typed `noetl.registry`, with declared `lineage`, is built but off (`NOETL_REGISTRY_ENABLED`).
+  - `GET /api/executions/{id}` caps at the 2,000 most recent events.
+
 ## 2026-11-19: The NoETL Book — Part X merged; Ch. 26 becomes the public quantum case study ([#563](https://github.com/noetl/ai-meta/issues/563))
 
 Docs only. Nothing deployed.
