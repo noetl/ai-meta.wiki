@@ -8,6 +8,35 @@ pick up where the last one ended.
 
 
 
+## 2026-11-21 — Quantum readiness: UniFi adapter, first real (read-only) evaluation of the ranch gear; monitor secret-stripping fix
+
+**Agent:** Claude
+**Repos touched:** shastaranch/noetl-quantum-readiness, shastaranch/qnetmon, ai-meta
+
+### Highlights
+
+1. **UniFi adapter: [noetl-quantum-readiness#70](https://github.com/shastaranch/noetl-quantum-readiness/pull/70), open for review, NOT deployed.**
+   - **Sources, all read-only:**
+     - config from the UniFi controller export qnetmon already writes (allow-listed; no UniFi API call, no key held);
+     - SSH algorithm offer from a no-login KEXINIT probe;
+     - HTTPS from TLS handshakes only.
+   - **Labels:** Wi-Fi and WireGuard surfaces are informational, not scored. `verified: true` only for rules whose input appeared in the ranch capture.
+2. **Real run over all 6 ranch devices** (UDM Pro, USW Pro Max, 3x U7 Pro, U5G):
+   - **Site:** QS 15.9%, QTRM 15.4%, CNSA 2.0 0%, coverage 45.8%.
+   - **SSH:** every server offers hybrid ML-KEM-768/sntrup761 with classical fallback. ssh-rsa (SHA-1) host keys everywhere.
+   - **UDM HTTPS:** 443 accepts X25519MLKEM768; 8443 is classical only; RSA-2048 certificate. UDM SSH is closed, so unknown.
+   - **WireGuard:** peer PSK is unobservable, so unknown.
+   - **CVEs:** no Ubiquiti CVE source, so coverage "no" and nothing hand-filled.
+   - **Tests:** the fixture audit equals the live run (96/96 surfaces); `run_all_local` passes 23/23.
+3. **Monitor secret fix: [qnetmon#46](https://github.com/shastaranch/qnetmon/pull/46), open, NOT deployed.**
+   - **Fix:** the collector strips `x_*` secrets (Wi-Fi passphrases, WireGuard private key, device auth keys) before the raw files are written.
+   - **New end-to-end test:** runs the real collector on secret-laden input, scans every written file, and fails against a no-op filter.
+   - **Already on disk:** the live checkout's 3 raw files and `var/qnetmon.duckdb` still hold the secrets. They are overwritten after #46 is pulled; run a DuckDB CHECKPOINT/VACUUM to be sure. Rotation is the owner's call.
+
+### Open from this session
+
+- **Owner:** review and merge #70 and #46; pull #46 into the live monitor checkout; decide on secret rotation; approve before the `/quantum/` page shows real ranch data.
+
 ## 2026-11-19 (later): The NoETL Book — "when not to use NoETL" + Part XI data pipelines outlined ([#563](https://github.com/noetl/ai-meta/issues/563))
 
 Docs only. Nothing deployed.
