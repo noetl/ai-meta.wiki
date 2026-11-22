@@ -3,7 +3,7 @@
 Per-repo release history with links to GitHub Releases pages.
 Maintained alongside submodule pointer bumps.
 
-**Last refreshed:** 2026-11-17 (server v3.165.1, worker 6.19.0)
+**Last refreshed:** 2026-11-22 (server v3.165.2 on prod, verified against the pod; worker 6.19.1 released, not on prod)
 
 > **How this page stays current.** Every `chore(sync): bump <repo>
 > to <sha>` commit in ai-meta should add a line here if the bumped
@@ -15,6 +15,9 @@ Maintained alongside submodule pointer bumps.
 
 | Date | Repo | Version | Headline |
 |---|---|---|---|
+| 2026-11-18 | server | v3.165.2 | Execution routes' body cap lifted to 64 MB ([server#594](https://github.com/noetl/server/pull/594)); stop tracking local kind build output ([server#588](https://github.com/noetl/server/pull/588)). **On prod**: STS revision created 2026-11-19 12:39Z, digest `3d5e6959`, `build_info` 3.165.2 verified 2026-11-22. Who rolled it is not recorded |
+| 2026-11-18 | worker | 6.19.1 | noetl-tools 4.7.1: a playbook inside a tool list awaits inline and never parks ([worker#407](https://github.com/noetl/worker/pull/407)). **Not on prod** as of 2026-11-22 (user pool 6.19.0, auth pool 6.18.0, writer + system 6.11.9) |
+| 2026-11-18 | tools | v4.7.1 | `task_sequence`: a playbook sub-task awaits inline and never parks ([tools#121](https://github.com/noetl/tools/pull/121)) |
 | 2026-11-17 | server | v3.165.1 | await-park settles on a child-detail NotFound (await p95 tail fix); on prod |
 | 2026-11-17 | worker | 6.19.0 | NOETL_WORKER_FUSE_LIFECYCLE (one tool's call.done + command.completed in one write); ON in prod (user pool) |
 | 2026-11-17 | server | v3.165.0 | POST /api/events/seq (fused lifecycle ingest); NOETL_EVENT_PUBLISH_BATCH turned ON in prod |

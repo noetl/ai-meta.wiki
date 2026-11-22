@@ -14,6 +14,8 @@ Land the review's P0s (crash/restart paths that can lose acked data or leave a s
 | worker pools | ehdb v0.14.12 in worker **v6.11.7** | ✅ **on prod**: user 06:53Z, system 07:01Z, shard1 07:15Z (rollbacks `c78ae572` / `8d6b2c69`) |
 | `noetl-cmdbus-writer` (both bus engines) | worker **v6.11.7** | ✅ **on prod** 07:27Z, owner-approved; Ready in 23 s, election epoch 28→29 (rollback `3395fe0c`) ([#460](https://github.com/noetl/ai-meta/issues/460)) |
 
+> **Superseded on prod (verified 2026-11-22):** server **v3.165.2** (ehdb **v0.15.1**); cmdbus-writer + system pools **6.11.9**; user pool **6.19.0**; auth pool **6.18.0**. The rows above record the 2026-11-04 #426 rollout.
+
 ## Recent activity
 
 | Date | What |

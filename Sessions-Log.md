@@ -8,6 +8,25 @@ pick up where the last one ended.
 
 
 
+## 2026-11-22 — EHDB + ehgraph progress survey (read-only); Home version facts re-verified against prod
+
+**Agent:** Claude
+**Repos touched:** ai-meta wiki only (Home, Sessions-Log, Releases, Umbrella-EHDB-426-Hardening). Nothing deployed; prod read with `--context noetl-prod`, no writes.
+
+### Highlights
+
+1. **Prod versions, read from the pods (2026-11-22):**
+   - server **v3.165.2** (`noetl_server_build_info`; STS revision 154 created 2026-11-19 12:39Z, digest `3d5e6959`), pinning ehdb **v0.15.1** and embedded ehgraph git **`f200516`** (crate 0.1.0).
+   - worker: cmdbus-writer + system pools **6.11.9**, user pool **6.19.0**, auth pool **6.18.0** (`noetl_worker_build_info`). Latest worker release **6.19.1** (2026-11-18) is not on prod.
+2. **EHDB survey:** both buses on EHDB (`NOETL_EVENT_BUS=ehdb`), but every event is still a Postgres `noetl.event` INSERT plus an async mirror append, so Postgres remains the event log of record. The state substrate ([#560](https://github.com/noetl/ai-meta/issues/560) / RFC PR [#355](https://github.com/noetl/ai-meta/pull/355)) is not started; none of its flags are set. Catalog reads stay on Postgres (`NOETL_CATALOG_READ_SOURCE=postgres`, `NOETL_CATALOG_LOG=shadow`); credential/keychain and gateway sessions are Postgres-only.
+3. **ehgraph survey:** embedded with `NOETL_EHGRAPH_TOPOLOGY_WRITER=true`, but `noetl_instance_total{outcome="graph_written"}` = 0 and the backup loop ships 0 new objects: wired, idle. openCypher TCK 2024.3: 84.1% of in-model scenarios (2,292 pass). Only open issue: [ehgraph#9](https://github.com/noetl/ehgraph/issues/9).
+4. **Wiki sync:** Home *Verified state* + *Ecosystem map* corrected from server v3.151.2 / worker v6.11.7 / ehdb v0.14.12 (`d2b6dc4`); ehgraph rows added; Releases gains server v3.165.2, worker 6.19.1, tools 4.7.1.
+
+### Open from this session
+
+- The ai-meta `repos/ai-meta-wiki` pointer was not bumped (read-only session).
+- Rollback digests for the current prod images were not re-verified.
+
 ## 2026-11-21 — Quantum readiness: UniFi adapter, first real (read-only) evaluation of the ranch gear; monitor secret-stripping fix
 
 **Agent:** Claude
