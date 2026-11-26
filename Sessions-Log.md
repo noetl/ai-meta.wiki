@@ -8,6 +8,23 @@ pick up where the last one ended.
 
 
 
+## 2026-11-26 — The NoETL Book: #107 bookkeeping; Ch. 15 ehgraph outlined ([#563](https://github.com/noetl/ai-meta/issues/563))
+
+Docs only. Nothing deployed.
+
+- **book#107 merged by the owner (2026-11-20).** Pointer bump [ai-meta#595](https://github.com/noetl/ai-meta/pull/595) is gitlink-only: `repos/book` → `2777082`. Book main is now 82/175 pages.
+- **ehgraph coverage.** Outline in [book#109](https://github.com/noetl/book/pull/109) (**awaiting owner review, not merged**); issues [book#108](https://github.com/noetl/book/issues/108) and [book#25](https://github.com/noetl/book/issues/25).
+  - Ch. 15 keeps its Part IV slot and grows to 7 sections. Part IV is renamed "The Substrate: EHDB and ehgraph".
+  - Samples written: **15.1 Three Stores, Three Jobs** and **15.3 Querying**.
+  - Facts are pinned to ehgraph `f200516`.
+- **Findings:**
+  - openCypher TCK 2024.3 recounted from `tck-results.json`: 2,292/434/1,170 of 3,896, i.e. 84.1% in-model. 391 of the failures are unlabeled nodes.
+  - ehgraph `docs/wiki/Roadmap.md` is stale: GCS backup and compaction are in the code.
+  - The embedded graph opens no Bolt listener.
+  - Nothing in the server reads the graph.
+  - RFC #586's "written on prod" conflicts with the 2026-11-22 reading (`graph_written` = 0).
+- **Book 11.2 note:** the ~259 ms local rhai step is now traced (tools#123 / ai-meta#594, unreleased). The page needs a one-line update when the fix ships.
+
 ## 2026-11-22 — EHDB + ehgraph progress survey (read-only); Home version facts re-verified against prod
 
 **Agent:** Claude
