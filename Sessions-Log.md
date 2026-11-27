@@ -44,6 +44,21 @@ Docs only. Nothing deployed.
 - The ai-meta `repos/ai-meta-wiki` pointer was not bumped (read-only session).
 - Rollback digests for the current prod images were not re-verified.
 
+## 2026-11-26 — Quantum readiness: owner-approved merges of the UniFi adapter and the monitor secret fix
+
+**Agent:** Claude
+**Repos touched:** shastaranch/noetl-quantum-readiness, shastaranch/qnetmon (merges only)
+
+### Highlights
+
+1. **[noetl-quantum-readiness#70](https://github.com/shastaranch/noetl-quantum-readiness/pull/70) merged** as `7bcc404` (CI `local-suites` green). Nothing deployed; `/quantum/` keeps the synthetic lab page.
+2. **[qnetmon#46](https://github.com/shastaranch/qnetmon/pull/46) merged** as `89845b2`. The repo has no CI; `run_fixtures.sh` passed locally on the merged head `569f61b`.
+3. **Not yet in the live monitor.** The checkout `/Volumes/X10/projects/shastaranch/qnetmon` is on main `7ba55fe`, clean, and 10 commits behind. Outside `web/`, the pull changes only the collector (`unifi.yaml`, `strip_secrets.jq`) plus tests and docs. The `web/` commits (#43, #45) are already deployed.
+
+### Open from this session
+
+- **Owner:** run a fast-forward pull of the live checkout. One cycle (60 s) later, confirm `var/raw` holds no secret keys, then CHECKPOINT/VACUUM `var/qnetmon.duckdb`. Rotating the WireGuard key and Wi-Fi passphrases is still the owner's call.
+
 ## 2026-11-21 — Quantum readiness: UniFi adapter, first real (read-only) evaluation of the ranch gear; monitor secret-stripping fix
 
 **Agent:** Claude
