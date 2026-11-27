@@ -24264,3 +24264,10 @@ Top of this file.  Template:
 Keep entries tight — the **changes** + **links** are the value;
 prose narrative belongs in PR descriptions and issue comments,
 not here.
+
+### 2026-11-26 23:13 PST — qnetmon#46 applied to the live monitor (owner-approved)
+- **Pull:** fast-forwarded the live checkout `/Volumes/X10/projects/shastaranch/qnetmon` from 7ba55fe to 89845b2. It now includes `strip_secrets.jq`.
+- **Collector:** the launchd daemon (io.noetl.qnetmon.subscribe) used the new collector on the next tick (23:13:49). No restart was needed.
+- **Raw files:** the `var/raw` secret-key grep count is **0**. The only `x_*` keys left are x_has_ssh_hostkey and x_ssh_hostkey_fingerprint, which are allow-listed.
+- **DuckDB:** ran `CHECKPOINT; VACUUM;` on `var/qnetmon.duckdb`, and the scan found 0 secret key names in any live table. The file stays 1.2 GB, because DuckDB doesn't truncate it, so freed blocks may still hold old bytes. Rebuilding into a new file is the owner's call.
+- **Not changed:** the WireGuard key and the Wi-Fi passphrases were NOT rotated (owner decision). No web deploy; /quantum/ is unchanged.
