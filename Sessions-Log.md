@@ -24271,3 +24271,12 @@ not here.
 - **Raw files:** the `var/raw` secret-key grep count is **0**. The only `x_*` keys left are x_has_ssh_hostkey and x_ssh_hostkey_fingerprint, which are allow-listed.
 - **DuckDB:** ran `CHECKPOINT; VACUUM;` on `var/qnetmon.duckdb`, and the scan found 0 secret key names in any live table. The file stays 1.2 GB, because DuckDB doesn't truncate it, so freed blocks may still hold old bytes. Rebuilding into a new file is the owner's call.
 - **Not changed:** the WireGuard key and the Wi-Fi passphrases were NOT rotated (owner decision). No web deploy; /quantum/ is unchanged.
+
+### 2026-11-26 23:19 PST — qnetmon DuckDB rebuilt to scrub freed pages (owner-approved)
+- **Stop and copy:** stopped io.noetl.qnetmon.subscribe with `launchctl bootout`, then copied the database into a fresh file with `CHECKPOINT; ATTACH new; COPY FROM DATABASE qnetmon TO newdb`.
+- **Row counts:** 33 tables, 379,644 rows and 6 macros, identical in the old and new files.
+- **Swap and restart:** swapped the files and restarted the monitor with `launchctl bootstrap`. **Downtime about 1 s** (23:19:56 to 23:19:57).
+- **Size:** `var/qnetmon.duckdb` went from 1,214,525,440 bytes to 37,761,024 bytes, and the dead space is gone. A raw byte scan of the new file finds 0 secret key names.
+- **After restart:** the 23:20:59 collection wrote raw files with 0 secret keys, and new rows reached the rebuilt database.
+- **Old file:** removed with rm. There was no WAL sidecar and no APFS snapshots on /Volumes/X10. rm on APFS doesn't overwrite the blocks.
+- **Not changed:** no keys or passphrases rotated (owner decision); no deploy.
